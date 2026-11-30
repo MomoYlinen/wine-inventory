@@ -4,14 +4,14 @@ import { AppError } from './errors';
 
 const cfg = { supabaseUrl: 'http://x', publishableKey: 'k', functionUrl: 'http://fn/wine-mcp' };
 
-interface Fake { client: ApiClient; calls: { fn: string; args: unknown }[]; signed: string[][]; singles: string[] }
+interface Fake { client: ApiClient; signOuts: unknown[]; calls: { fn: string; args: unknown }[]; signed: string[][]; singles: string[] }
 function fake(opts: {
-  rpc?: Record<string, { data?: unknown; error?: { message: string } | Error }>;
+  rpc?: Record<string, { data?: unknown; error?: { message: string; code?: string } | Error }>;
   session?: { access_token: string; user: { id: string } } | null;
   member?: { id: string; name: string } | null;
   signFails?: boolean;
 } = {}): Fake {
-  const calls: Fake['calls'] = []; const signed: string[][] = []; const singles: string[] = [];
+  const signOuts: unknown[] = []; const calls: Fake['calls'] = []; const signed: string[][] = []; const singles: string[] = [];
   const session = opts.session === undefined ? { access_token: 'tok', user: { id: 'u1' } } : opts.session;
   const client = {
     rpc: async (fn: string, args: unknown) => {
@@ -23,7 +23,7 @@ function fake(opts: {
     from: (table: string) => ({ select: () => ({ eq: (col: string, v: string) => ({
       maybeSingle: async () => { calls.push({ fn: `from:${table}`, args: [col, v] }); return { data: opts.member ?? null, error: null }; },
     }) }) }),
-    auth: { getSession: async () => ({ data: { session } }) },
+    auth: { getSession: async () => ({ data: { session } }), signOut: async (o: unknown) => { signOuts.push(o); return {}; } },
     storage: { from: (b: string) => ({
       createSignedUrls: async (paths: string[]) => {
         signed.push(paths);
@@ -36,7 +36,7 @@ function fake(opts: {
       },
     }) },
   } as unknown as ApiClient;
-  return { client, calls, signed, singles };
+  return { client, calls, signed, singles, signOuts };
 }
 
 const row = (o: Record<string, unknown> = {}) => ({
@@ -152,6 +152,42 @@ describe('writes', () => {
     const r = await createApi(g.client, cfg).addBottles({ quantity: 1, wineId: 'c' });
     expect(g.calls[0].args).toEqual({ p_quantity: 1, p_wine_id: 'c' });
     expect(r).toMatchObject({ status: 'possible_duplicates', candidates: [{ wine_id: 'c' }] });
+  });
+});
+
+describe('auth rejection and unclassified errors', () => {
+  const blob = new Blob(['x'], { type: 'image/png' });
+  it('signs out locally and throws session_expired on a JWT rejection', async () => {
+    for (const error of [{ code: 'PGRST301', message: 'JWT expired' }, { code: 'PGRST303', message: 'x' }, { message: 'Invalid JWT' }]) {
+      const f = fake({ rpc: { drink_bottle: { error } } });
+      const err = await createApi(f.client, cfg).drinkBottle('w1').catch((e) => e);
+      expect(err.code).toBe('session_expired');
+      expect(f.signOuts).toEqual([{ scope: 'local' }]);
+    }
+  });
+  it('readLabel and uploadLabel 401 responses do the same', async () => {
+    const f = fake({ rpc: { create_photo_upload_token: { data: 't' } } });
+    const fetchFn = vi.fn(async () => new Response(JSON.stringify({ error: 'x' }), { status: 401 }));
+    const api = createApi(f.client, cfg, fetchFn as unknown as typeof fetch);
+    expect((await api.readLabel(blob).catch((e) => e)).code).toBe('session_expired');
+    expect((await api.uploadLabel('w1', blob).catch((e) => e)).code).toBe('session_expired');
+    expect(f.signOuts).toEqual([{ scope: 'local' }, { scope: 'local' }]);
+  });
+  it('a failing signOut does not change the error', async () => {
+    const f = fake({ rpc: { drink_bottle: { error: { code: 'PGRST301', message: 'JWT expired' } } } });
+    (f.client.auth as unknown as { signOut: () => Promise<never> }).signOut = async () => { throw new Error('x'); };
+    expect((await createApi(f.client, cfg).drinkBottle('w1').catch((e) => e)).code).toBe('session_expired');
+  });
+  it('maps browser fetch failures to network and other unknown errors to generic, without signing out', async () => {
+    const net = fake({ rpc: { drink_bottle: { error: { message: 'TypeError: Failed to fetch' } } } });
+    expect((await createApi(net.client, cfg).drinkBottle('w1').catch((e) => e)).code).toBe('network');
+    const other = fake({ rpc: { drink_bottle: { error: { message: 'permission denied for table x' } } } });
+    const err = await createApi(other.client, cfg).drinkBottle('w1').catch((e) => e);
+    expect(err.code).toBe('generic');
+    expect(err.message).toBe('Jokin meni vikaan. Yritä uudelleen.');
+    const coded = fake({ rpc: { drink_bottle: { error: { message: 'out_of_stock' } } } });
+    await createApi(coded.client, cfg).drinkBottle('w1').catch(() => {});
+    expect(net.signOuts.length + other.signOuts.length + coded.signOuts.length).toBe(0);
   });
 });
 

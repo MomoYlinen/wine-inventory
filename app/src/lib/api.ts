@@ -9,7 +9,10 @@ type DbResult = { data: any; error: { message: string } | null }; // eslint-disa
 export interface ApiClient {
   rpc(fn: string, args?: Record<string, unknown>): PromiseLike<DbResult>;
   from(table: string): any; // eslint-disable-line @typescript-eslint/no-explicit-any
-  auth: { getSession(): PromiseLike<{ data: { session: { access_token: string; user: { id: string } } | null } }> };
+  auth: {
+    getSession(): PromiseLike<{ data: { session: { access_token: string; user: { id: string } } | null } }>;
+    signOut(opts?: { scope: 'local' }): PromiseLike<unknown>;
+  };
   storage: {
     from(bucket: string): {
       createSignedUrls(paths: string[], expiresIn: number): PromiseLike<{ data: { path: string | null; signedUrl: string }[] | null; error: unknown }>;
@@ -20,14 +23,30 @@ export interface ApiClient {
 
 const PHOTO_SECONDS = 3600;
 
-/** Database errors carry the code as the message; anything else is a network failure. */
-function toAppError(e: unknown): AppError {
-  if (e instanceof AppError) return e;
-  const message = typeof e === 'object' && e !== null && 'message' in e ? String((e as { message: unknown }).message) : '';
-  return /^[a-z][a-z_]*$/.test(message) ? new AppError(message) : new AppError('network');
-}
-
 export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fetch = (...a) => fetch(...a)) {
+  /** The server rejected our token: drop the local session (SIGNED_OUT then returns the user to login). */
+  function sessionExpired(): AppError {
+    try {
+      Promise.resolve(client.auth.signOut({ scope: 'local' })).catch(() => {});
+    } catch {
+      // ignored: the error below is what matters
+    }
+    return new AppError('session_expired');
+  }
+
+  /**
+   * Database errors carry the code as the message. Auth rejections sign out. Browser fetch
+   * failures are `network`; anything else is the generic fallback.
+   */
+  function toAppError(e: unknown): AppError {
+    if (e instanceof AppError) return e;
+    const o = (typeof e === 'object' && e !== null ? e : {}) as { message?: unknown; code?: unknown; status?: unknown };
+    const message = typeof o.message === 'string' ? o.message : '';
+    if (o.code === 'PGRST301' || o.code === 'PGRST303' || o.status === 401 || /jwt/i.test(message)) return sessionExpired();
+    if (/^[a-z][a-z_]*$/.test(message)) return new AppError(message);
+    return /fetch|network|load failed/i.test(message) ? new AppError('network') : new AppError('generic');
+  }
+
   async function rpc<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
     let res: DbResult;
     try {
@@ -76,6 +95,7 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
   }
 
   async function serverError(res: Response): Promise<AppError> {
+    if (res.status === 401) return sessionExpired();
     const body = (await res.json().catch(() => ({}))) as { error?: unknown };
     return typeof body.error === 'string' && body.error ? new AppError('server', body.error) : new AppError('generic');
   }
