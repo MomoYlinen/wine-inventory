@@ -16,7 +16,7 @@ vi.mock('motion', () => ({
   },
 }));
 
-import { project, rubberband, shouldCommit, shrinkBack, swipeDown } from './gestures';
+import { project, rubberband, shouldCommit, shrinkBack, swipeBack, swipeDown } from './gestures';
 
 describe('project', () => {
   it('projects where a release at this velocity would come to rest', () => {
@@ -188,6 +188,70 @@ describe('gesture attach', () => {
       pointer(el, 'pointermove', 200, 200);
       pointer(el, 'pointerup', 200, 200);
       expect(h.onMove).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('swipeBack (the Viiniapuri screen)', () => {
+    beforeEach(() => mockReducedMotion(false));
+
+    it('follows the finger from the left edge and commits past half way', () => {
+      const el = layer();
+      const h = handlers();
+      swipeBack(el, h);
+      pointer(el, 'pointerdown', 10, 300);
+      pointer(el, 'pointermove', 25, 302); // decides: horizontal, starts tracking here
+      pointer(el, 'pointermove', 125, 304);
+      expect(el.style.transform).toBe('translateX(100px)'); // 1:1 from where it was grabbed
+      expect(h.onProgress).toHaveBeenLastCalledWith(100 / 390);
+      pointer(el, 'pointermove', 265, 304, 200);
+      pointer(el, 'pointerup', 265, 304, 200); // slow release at 240 px
+      expect(spring.calls[0]).toMatchObject({ from: 240, to: 390, opts: { type: 'spring', bounce: 0, visualDuration: 0.35 } });
+      expect(h.onCommit).toHaveBeenCalledTimes(1);
+      expect(h.onCancel).not.toHaveBeenCalled();
+    });
+
+    it('can be reversed: a release short of half way springs back and leaves no inline transform', () => {
+      const el = layer();
+      const h = handlers();
+      swipeBack(el, h);
+      pointer(el, 'pointerdown', 5, 300);
+      pointer(el, 'pointermove', 20, 300);
+      pointer(el, 'pointermove', 220, 300);
+      pointer(el, 'pointermove', 80, 300, 200); // back towards the edge
+      pointer(el, 'pointerup', 80, 300, 200);
+      expect(spring.calls[0]).toMatchObject({ from: 60, to: 0 });
+      expect(h.onCancel).toHaveBeenCalledTimes(1);
+      expect(h.onCommit).not.toHaveBeenCalled();
+      expect(el.style.transform).toBe('');
+    });
+
+    it('does not start away from the edge, on a vertical move, or on a horizontal scroller', () => {
+      const el = layer();
+      const h = handlers();
+      swipeBack(el, h);
+      pointer(el, 'pointerdown', 60, 300);
+      pointer(el, 'pointermove', 200, 300);
+      pointer(el, 'pointerup', 200, 300);
+
+      pointer(el, 'pointerdown', 10, 300);
+      pointer(el, 'pointermove', 14, 340);
+      pointer(el, 'pointermove', 200, 340);
+      pointer(el, 'pointerup', 200, 340);
+
+      const strip = document.createElement('div');
+      strip.style.overflowX = 'auto';
+      Object.defineProperty(strip, 'scrollWidth', { value: 900 });
+      Object.defineProperty(strip, 'clientWidth', { value: 390 });
+      const chip = document.createElement('button');
+      strip.appendChild(chip);
+      el.appendChild(strip);
+      pointer(chip, 'pointerdown', 10, 300);
+      pointer(chip, 'pointermove', 200, 300);
+      pointer(chip, 'pointerup', 200, 300);
+
+      expect(h.onProgress).not.toHaveBeenCalled();
+      expect(el.style.transform).toBe('');
+      expect(spring.calls).toEqual([]);
     });
   });
 

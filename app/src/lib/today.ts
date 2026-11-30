@@ -8,11 +8,11 @@ export function recentlyAdded(wines: WineListItem[]): WineListItem[] {
     .slice(0, 3);
 }
 
-export function mainCard(wines: WineListItem[]): { title: string; body: string; target: 'cellar' | 'add' } {
+export function mainCard(wines: WineListItem[]): { title: string; body: string; target: 'chat' | 'add' } {
   const stocked = wines.filter((w) => w.inStock > 0);
   if (stocked.length === 0) {
     return { title: 'Kellari on tyhjä', body: 'Lisää ensimmäinen viini kuvaamalla etiketti.', target: 'add' };
   }
   const n = stocked.reduce((s, w) => s + w.inStock, 0);
-  return { title: 'Mitä avataan tänään?', body: `${bottles(n)} · ${wineCount(stocked.length)} kellarissa`, target: 'cellar' };
+  return { title: 'Mitä avataan tänään?', body: `${bottles(n)} · ${wineCount(stocked.length)} kellarissa`, target: 'chat' };
 }

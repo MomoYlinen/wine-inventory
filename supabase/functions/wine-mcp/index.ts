@@ -1,3 +1,4 @@
+import Anthropic from "@anthropic-ai/sdk";
 import { createClient } from "@supabase/supabase-js";
 import { loadEnv } from "./env.ts";
 import {
@@ -12,10 +13,16 @@ import { helsinkiDate, readLabel } from "./label_reader.ts";
 import { handleUpload, storeLabelPhotoIfEmpty } from "./upload.ts";
 import { handlePhotoFromUrl } from "./photo_route.ts";
 import { fetchPhoto } from "./photo_fetch.ts";
+import { handlePairing } from "./pairing_route.ts";
+import { runPairing } from "./pairing_agent.ts";
 import type { Db } from "./tools.ts";
 
 const env = loadEnv();
 const verify = supabaseVerifier(env);
+/** Built only when the key is set; without it /pairing answers 503 before any model call. */
+const anthropic = env.anthropicApiKey
+  ? new Anthropic({ apiKey: env.anthropicApiKey })
+  : null;
 
 const json = (
   body: unknown,
@@ -83,6 +90,26 @@ Deno.serve(async (req) => {
       fetchFn: fetch,
       fetchPhoto,
       store: storeLabelPhotoIfEmpty,
+    });
+  }
+
+  if (path === "/pairing") {
+    return handlePairing(req, env, {
+      verify,
+      dbFor: (token) =>
+        createClient(env.supabaseUrl, env.anonKey, {
+          auth: { persistSession: false, autoRefreshToken: false },
+          global: { headers: { Authorization: `Bearer ${token}` } },
+        }) as unknown as Db,
+      admin: createClient(env.supabaseUrl, env.serviceRoleKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      }) as unknown as Db,
+      run: runPairing,
+      stream: (p, o) => {
+        if (!anthropic) throw new Error("no_key");
+        return anthropic.messages.stream(p, o);
+      },
+      now: () => Date.now(),
     });
   }
 

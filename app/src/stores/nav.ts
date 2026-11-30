@@ -1,26 +1,30 @@
 import { writable } from 'svelte/store';
 
 export type Tab = 'today' | 'cellar';
-export interface NavState { tab: Tab; wineId: string | null; from: Tab; add: boolean }
+/** `chat`: the Viiniapuri chat is open over Tänään (a wine opened from it sits over the chat). */
+export interface NavState { tab: Tab; wineId: string | null; from: Tab; add: boolean; chat: boolean }
 
 const tabHash = (t: Tab) => (t === 'cellar' ? '#/kellari' : '#/');
+const CHAT_HASH = '#/apuri';
+const today: NavState = { tab: 'today', wineId: null, from: 'today', add: false, chat: false };
 
 /** Reads the hash into a state. `prev` decides which tab a wine or the add modal sits over. */
 function parse(hash: string, prev: NavState, coldWineTab?: Tab): NavState {
   const wine = /^#\/viini\/([^/]+)$/.exec(hash);
   if (wine) {
     const from = prev.wineId ? prev.from : (coldWineTab ?? prev.tab);
-    return { tab: from, wineId: decodeURIComponent(wine[1]), from, add: false };
+    return { tab: from, wineId: decodeURIComponent(wine[1]), from, add: false, chat: prev.chat };
   }
-  if (hash === '#/lisaa') return { tab: prev.tab, wineId: null, from: prev.tab, add: true };
+  if (hash === '#/lisaa') return { tab: prev.tab, wineId: null, from: prev.tab, add: true, chat: false };
+  if (hash === CHAT_HASH) return { ...today, chat: true };
   const tab: Tab = hash === '#/kellari' ? 'cellar' : 'today';
-  return { tab, wineId: null, from: tab, add: false };
+  return { tab, wineId: null, from: tab, add: false, chat: false };
 }
 
 export function createNav(win: Window = window) {
   const hash = () => win.location.hash;
-  const initial: NavState = { tab: 'today', wineId: null, from: 'today', add: false };
-  // A wine link opened cold sits over the cellar; anything else starts on Tänään.
+  const initial: NavState = today;
+  // A wine link opened cold sits over the cellar; anything else starts on Tänään (the chat over it).
   const state = writable<NavState>(parse(hash(), initial, 'cellar'));
   let current = initial;
   state.subscribe((s) => (current = s));
@@ -28,7 +32,10 @@ export function createNav(win: Window = window) {
 
   win.addEventListener('hashchange', () => {
     const next = parse(hash(), current);
-    if (pushed > 0 && !next.wineId && !next.add) pushed = 0;
+    if (pushed > 0 && !next.wineId && !next.add && !next.chat) pushed = 0;
+    // The browser's back button took a wine off the chat: its entry is gone. (In-app back() has already
+    // closed the wine in the state before history.back(), so this does not count it twice.)
+    else if (pushed > 0 && current.wineId && !next.wineId && next.chat) pushed--;
     state.set(next);
   });
 
@@ -48,10 +55,14 @@ export function createNav(win: Window = window) {
 
   function goTab(tab: Tab, opts: { focusSearch?: boolean } = {}): void {
     focusSearch = tab === 'cellar' && opts.focusSearch === true;
-    go(tabHash(tab), { tab, wineId: null, from: tab, add: false }, false);
+    go(tabHash(tab), { tab, wineId: null, from: tab, add: false, chat: false }, false);
   }
+  /** A wine opened from the chat keeps `chat`, so closing it returns to the conversation. */
   function openWine(id: string): void {
-    go(`#/viini/${encodeURIComponent(id)}`, { tab: current.tab, wineId: id, from: current.tab, add: false }, true);
+    go(`#/viini/${encodeURIComponent(id)}`, { tab: current.tab, wineId: id, from: current.tab, add: false, chat: current.chat }, true);
+  }
+  function openChat(): void {
+    go(CHAT_HASH, { ...today, chat: true }, true);
   }
   function openAdd(): void {
     go('#/lisaa', { ...current, add: true }, true);
@@ -62,17 +73,18 @@ export function createNav(win: Window = window) {
       state.set(to);
       win.history.back();
     } else {
-      go(tabHash(to.tab), to, false);
+      go(to.chat ? CHAT_HASH : tabHash(to.tab), to, false);
     }
   }
+  /** From a wine: to the chat if it was opened from there, else to its tab. From the chat: to Tänään. */
   function back(): void {
-    leave({ tab: current.from, wineId: null, from: current.from, add: false });
+    leave({ tab: current.from, wineId: null, from: current.from, add: false, chat: !!current.wineId && current.chat });
   }
   function closeAdd(): void {
-    leave({ tab: current.tab, wineId: null, from: current.tab, add: false });
+    leave({ tab: current.tab, wineId: null, from: current.tab, add: false, chat: current.chat });
   }
 
-  return { nav: { subscribe: state.subscribe }, goTab, consumeFocusSearch, openWine, back, openAdd, closeAdd };
+  return { nav: { subscribe: state.subscribe }, goTab, consumeFocusSearch, openWine, openChat, back, openAdd, closeAdd };
 }
 
-export const { nav, goTab, consumeFocusSearch, openWine, back, openAdd, closeAdd } = createNav();
+export const { nav, goTab, consumeFocusSearch, openWine, openChat, back, openAdd, closeAdd } = createNav();

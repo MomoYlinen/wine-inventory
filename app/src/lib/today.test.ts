@@ -14,7 +14,7 @@ describe('today', () => {
     expect(mainCard([])).toEqual({ title: 'Kellari on tyhjä', body: 'Lisää ensimmäinen viini kuvaamalla etiketti.', target: 'add' });
   });
   it('mainCard for a stocked cellar', () => {
-    expect(mainCard(demo)).toEqual({ title: 'Mitä avataan tänään?', body: '10 pulloa · 6 viiniä kellarissa', target: 'cellar' });
+    expect(mainCard(demo)).toEqual({ title: 'Mitä avataan tänään?', body: '10 pulloa · 6 viiniä kellarissa', target: 'chat' });
     expect(mainCard(one).body).toBe('1 pullo · 1 viini kellarissa');
   });
 });

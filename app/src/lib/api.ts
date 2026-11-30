@@ -1,7 +1,9 @@
 import { AppError } from './errors';
 import { typeFromDb } from './wineTypes';
+import { title } from './names';
+import { createSseParser } from './pairingStream';
 import type {
-  Candidate, Member, PhotoKind, ReadLabelResponse, RefPriceFields, WineDetail, WineDraft, WineEvent, WineListItem, WineReview,
+  Candidate, Member, PairingCard, PairingEvent, PhotoKind, ReadLabelResponse, RefPriceFields, WineDetail, WineDraft, WineEvent, WineListItem, WineReview,
 } from './types';
 import type { AppConfig } from './config';
 
@@ -27,6 +29,8 @@ const PHOTO_SECONDS = 3600;
 export const RPC_TIMEOUT_MS = 20_000;
 export const READ_LABEL_TIMEOUT_MS = 60_000; // the server's own budget for the reader is 45 s
 export const UPLOAD_TIMEOUT_MS = 30_000;
+/** The pairing answer streams: this is the longest silence between two pieces of it (the server's own budget is 60 s). */
+export const PAIRING_TIMEOUT_MS = 75_000;
 /** The server spends up to 15 s fetching a web photo and then stores it; giving up sooner would race it. */
 export const PHOTO_FETCH_TIMEOUT_MS = 30_000;
 /** A signed photo link is reused for the first half of its life, so a reload shows the same (cached) picture. */
@@ -160,6 +164,45 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
     return typeof body.error === 'string' && body.error ? new AppError('server', body.error) : new AppError('generic');
   }
 
+  /** One server-sent event as the app's `PairingEvent`; null for an event we do not know or cannot read. */
+  async function toPairingEvent(name: string, data: string): Promise<PairingEvent | null> {
+    let d: any; // eslint-disable-line @typescript-eslint/no-explicit-any
+    try {
+      d = JSON.parse(data);
+    } catch {
+      return null;
+    }
+    if (typeof d !== 'object' || d === null) return null;
+    switch (name) {
+      case 'status':
+        if (d.phase === 'scan') return { type: 'status', phase: 'scan', total: d.total };
+        if (d.phase === 'details') return { type: 'status', phase: 'details', names: d.names ?? [], more: d.more ?? 0 };
+        if (d.phase === 'web') return { type: 'status', phase: 'web' };
+        if (d.phase === 'done') return { type: 'status', phase: 'done', total: d.total, looked: d.looked };
+        return null;
+      case 'text':
+        return typeof d.delta === 'string' ? { type: 'text', delta: d.delta } : null;
+      case 'proposals': {
+        const rows: any[] = Array.isArray(d.cards) ? d.cards : []; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const urls = await signMany([...new Set(rows.map((r) => r.photo_path).filter(Boolean))]);
+        const cards: PairingCard[] = rows.map((r) => ({
+          wineId: r.wine_id, label: r.label, reason: r.reason,
+          title: title({ producer: r.producer ?? '', name: r.name ?? '' } as WineListItem),
+          vintage: r.vintage ?? null, type: typeFromDb(r.color), region: r.region ?? null, inStock: r.in_stock,
+          photoUrl: r.photo_path ? urls.get(r.photo_path) ?? null : null,
+          photoKind: r.photo_path ? r.photo_kind ?? null : null,
+        }));
+        return { type: 'proposals', cards, followUps: Array.isArray(d.follow_ups) ? d.follow_ups : [] };
+      }
+      case 'done':
+        return { type: 'done', conversationId: d.conversation_id };
+      case 'error':
+        return { type: 'error', code: d.code === 'limit' || d.code === 'too_long' ? d.code : 'failed' };
+      default:
+        return null;
+    }
+  }
+
   return {
     async currentMember(): Promise<Member | null> {
       const { data } = await client.auth.getSession();
@@ -277,6 +320,64 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
         body: JSON.stringify({ wine_id: wineId, url }),
       }, PHOTO_FETCH_TIMEOUT_MS);
       if (!res.ok) throw await serverError(res);
+    },
+
+    /**
+     * Asks the pairing chat. `on` gets each event in order, with photo paths already signed. Resolves
+     * after `done` or `error`; rejects with `network` when the stream ends without either, or goes
+     * silent for PAIRING_TIMEOUT_MS. A caller's abort rejects with that abort.
+     */
+    async pairing(message: string, conversationId: string | null, on: (e: PairingEvent) => void, signal?: AbortSignal): Promise<void> {
+      const token = await bearer();
+      const ctrl = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const arm = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => ctrl.abort(new DOMException('signal timed out', 'TimeoutError')), PAIRING_TIMEOUT_MS);
+      };
+      const follow = () => ctrl.abort(signal!.reason);
+      if (signal?.aborted) follow();
+      else signal?.addEventListener('abort', follow, { once: true });
+      const failed = (): AppError => new AppError('network');
+      try {
+        arm();
+        let res: Response;
+        try {
+          res = await fetchFn(`${cfg.functionUrl}/pairing`, {
+            method: 'POST', headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+            body: JSON.stringify({ message, conversation_id: conversationId }), signal: ctrl.signal,
+          });
+        } catch {
+          throw signal?.aborted ? signal.reason : failed();
+        }
+        if (res.status !== 200) throw await serverError(res);
+        if (!res.body) throw failed();
+        const reader = res.body.getReader();
+        const parser = createSseParser();
+        try {
+          for (;;) {
+            let chunk: ReadableStreamReadResult<Uint8Array>;
+            try {
+              chunk = await reader.read();
+            } catch {
+              throw signal?.aborted ? signal.reason : failed();
+            }
+            if (chunk.done) throw failed();
+            arm();
+            for (const raw of parser.push(chunk.value)) {
+              const event = await toPairingEvent(raw.event, raw.data);
+              if (!event) continue;
+              on(event);
+              if (event.type === 'done' || event.type === 'error') return;
+            }
+          }
+        } finally {
+          reader.cancel().catch(() => {});
+        }
+      } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', follow);
+      }
     },
 
     /** Removes the wine's photo (the file stays). Returns what was removed, for "Kumoa". */

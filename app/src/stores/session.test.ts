@@ -11,6 +11,7 @@ import { createSession, resetApp, type SessionClient } from './session';
 import * as offlineCache from '../lib/offline';
 import { show, toast } from './toast';
 import { listState, wines } from './wines';
+import { pairing } from './pairing';
 
 type Sess = { access_token: string; user: { id: string } };
 const SESSION: Sess = { access_token: 't', user: { id: 'u' } };
@@ -266,5 +267,12 @@ describe('session', () => {
     expect(get(listState).status).toBe('idle');
     expect(get(toast)).toBeNull();
     expect(window.location.hash).toBe('#/');
+  });
+
+  it('resetApp also resets the pairing conversation', () => {
+    const reset = vi.spyOn(pairing, 'reset');
+    resetApp();
+    expect(reset).toHaveBeenCalledTimes(1);
+    reset.mockRestore();
   });
 });

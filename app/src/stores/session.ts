@@ -2,6 +2,7 @@ import { get, writable } from 'svelte/store';
 import * as offlineCache from '../lib/offline';
 import type { Member } from '../lib/types';
 import { api as realApi, supabase } from '../lib/supabase';
+import { pairing } from './pairing';
 import { dismiss } from './toast';
 import { wines } from './wines';
 
@@ -132,9 +133,10 @@ export function createSession(client: SessionClient, api: SessionApi, env: Sessi
   return { session: { subscribe: state.subscribe }, signIn, signOut };
 }
 
-/** After an explicit sign-out: no list, no toast, and the next login starts on Tänään. */
+/** After an explicit sign-out: no list, no conversation, no toast, and the next login starts on Tänään. */
 export function resetApp(): void {
   wines.reset();
+  pairing.reset();
   dismiss();
   if (location.hash !== '#/') location.hash = '#/';
 }

@@ -6,7 +6,7 @@
   import { title, vintageLabel } from '../lib/names';
   import { mainCard, recentlyAdded } from '../lib/today';
   import { TYPES } from '../lib/wineTypes';
-  import { goTab, openAdd, openWine } from '../stores/nav';
+  import { goTab, openAdd, openChat, openWine } from '../stores/nav';
   import { session } from '../stores/session';
   import { listState, wines } from '../stores/wines';
 
@@ -39,7 +39,7 @@
       <button class="glass pill" onclick={() => void wines.ensureLoaded()}>Yritä uudelleen</button>
     </div>
   {:else}
-    <button class="cta" onclick={() => (card.target === 'add' ? openAdd() : goTab('cellar'))}>
+    <button class="cta" onclick={() => (card.target === 'add' ? openAdd() : openChat())}>
       <span class="cta-text">
         <span class="cta-title">{card.title}</span>
         <span class="cta-body">{card.body}</span>

@@ -30,6 +30,13 @@ function leaveSkipped(dir?: Dir): boolean {
   return true;
 }
 
+/** Viiniapuri (chat) screen: slides in from the right and leaves to the right, 380 ms on the drawer curve. */
+export function push(_node: Element, _p: unknown = {}, dir?: Dir): TransitionConfig {
+  if (leaveSkipped(dir)) return { duration: 0 };
+  if (prefersReducedMotion()) return calm();
+  return { duration: 380, easing: drawer, css: (t) => `transform: translateX(${(1 - t) * 100}%)` };
+}
+
 /** Add modal and sheets: rise from the bottom and leave downward, 500 ms on the drawer curve. */
 export function rise(_node: Element, { offset = '100%' }: { offset?: string } = {}, dir?: Dir): TransitionConfig {
   if (leaveSkipped(dir)) return { duration: 0 };

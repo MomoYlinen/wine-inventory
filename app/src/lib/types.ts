@@ -29,3 +29,18 @@ export type ReadLabelResponse =
   | { status: 'read'; wine: WineDraft; price: RefPriceFields | null; candidates: Candidate[]; photo_page_url: string | null; label_box: Box | null }
   | { status: 'unreadable' };
 export interface Member { id: string; name: string }
+
+/** A wine the pairing chat proposes; built by the server from the database, only `label` and `reason` come from the model. */
+export interface PairingCard {
+  wineId: string; label: string; reason: string; title: string; vintage: number | null; type: WineType;
+  region: string | null; inStock: number; photoUrl: string | null; photoKind: PhotoKind | null;
+}
+export type PairingEvent =
+  | { type: 'status'; phase: 'scan'; total: number }
+  | { type: 'status'; phase: 'details'; names: string[]; more: number }
+  | { type: 'status'; phase: 'web' }
+  | { type: 'status'; phase: 'done'; total: number; looked: number }
+  | { type: 'text'; delta: string }
+  | { type: 'proposals'; cards: PairingCard[]; followUps: string[] }
+  | { type: 'done'; conversationId: string }
+  | { type: 'error'; code: 'limit' | 'too_long' | 'failed' };

@@ -38,6 +38,60 @@ function mockRead(page: Page, body: unknown) {
   );
 }
 
+type SseEvent = [name: string, data: unknown];
+const sse = (events: SseEvent[]) => events.map(([name, data]) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`).join('');
+
+/**
+ * Answers the chat's /pairing requests with event streams, one per request in order (the last one repeats).
+ * A stream with no `done` or `error` at its end is a cut connection. Returns the request bodies it has seen.
+ */
+async function mockPairing(page: Page, ...streams: SseEvent[][]) {
+  const seen: { message: string; conversation_id: string | null }[] = [];
+  await page.route('**/functions/v1/wine-mcp/pairing', (route) => {
+    const body = sse(streams[Math.min(seen.length, streams.length - 1)]);
+    seen.push(route.request().postDataJSON());
+    return route.fulfill({
+      status: 200, contentType: 'text/event-stream', headers: { 'access-control-allow-origin': '*' }, body,
+    });
+  });
+  return seen;
+}
+
+/** The ids of the seeded wines, read from the database, and a full answer proposing them. */
+async function seededAnswer(): Promise<{ events: SseEvent[]; text: string }> {
+  const c = await db();
+  const { data } = await c.rpc('list_wines');
+  const wines = data as { wine_id: string; producer: string; name: string; vintage: number | null; color: string; region: string | null; in_stock: number }[];
+  const card = (producer: string, label: string, reason: string) => {
+    const w = wines.find((x) => x.producer === producer)!;
+    return {
+      wine_id: w.wine_id, label, reason, producer: w.producer, name: w.name, vintage: w.vintage, color: w.color,
+      region: w.region, in_stock: w.in_stock, photo_path: null, photo_kind: null,
+    };
+  };
+  const text = 'Grilliruoalle sopii täyteläinen punaviini.';
+  return {
+    text,
+    events: [
+      ['status', { phase: 'scan', total: 20 }],
+      ['status', { phase: 'details', names: ['Rouge', 'Crémant de Loire'], more: 0 }],
+      ['status', { phase: 'done', total: 20, looked: 2 }],
+      ['text', { delta: 'Grilliruoalle sopii ' }],
+      ['text', { delta: 'täyteläinen punaviini.' }],
+      ['proposals', {
+        cards: [card(env('E2E_RED'), 'Varma valinta', 'Pehmeät tanniinit sopivat grilliin.'), card(env('E2E_SPARK'), 'Yllätys', 'Kupla keventää rasvaisen ruoan.')],
+        follow_ups: ['Entä jälkiruoaksi?'],
+      }],
+      ['done', { conversation_id: '11111111-1111-4111-8111-111111111111' }],
+    ],
+  };
+}
+
+const openChat = async (page: Page) => {
+  await page.locator('button.cta').click();
+  await expect(page.getByRole('heading', { name: 'Mitä avataan tänään?' })).toBeVisible();
+};
+
 test('(a) wrong password shows the error', async ({ page }) => {
   await page.goto('./');
   await page.getByPlaceholder('Sähköposti').fill(env('E2E_EMAIL'));
@@ -237,6 +291,74 @@ test.describe('signed in', () => {
     await scrollTo(0);
     await scrollTo(200);
     expect(await transform()).toBe('none');
+  });
+
+  test('(s) Viiniapuri: a ready-made question gets the status, the answer, two cards and a follow-up; a card opens its wine and back returns', async ({ page }) => {
+    const { events, text } = await seededAnswer();
+    const seen = await mockPairing(page, events);
+    await openChat(page);
+    await page.getByRole('button', { name: 'Mitä grilliruoalle?' }).click();
+    await expect(page.locator('.chat .me')).toHaveText('Mitä grilliruoalle?');
+    // the earlier status lines fade out while the last one rises in
+    await expect(page.locator('.chat .status .lt')).toHaveCount(1);
+    await expect(page.locator('.chat .status .lt')).toHaveText('Kävin läpi 20 viiniä, joista 2 tarkemmin');
+    await expect(page.locator('.chat .text')).toHaveText(text);
+    await expect(page.getByRole('button', { name: /^Varma valinta: / })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Yllätys: / })).toBeVisible();
+    await expect(page.locator('.chat button.card')).toHaveCount(2);
+    await expect(page.getByRole('button', { name: 'Entä jälkiruoaksi?' })).toBeVisible();
+    expect(seen).toEqual([{ message: 'Mitä grilliruoalle?', conversation_id: null }]);
+
+    await page.getByRole('button', { name: /^Varma valinta: / }).click();
+    await expect(page.getByRole('heading', { name: /Rouge/ })).toBeVisible();
+    await page.getByRole('button', { name: 'Viiniapuri', exact: true }).click();
+    await expect(page.locator('.chat .me')).toHaveText('Mitä grilliruoalle?');
+    await expect(page.locator('.chat .text')).toHaveText(text);
+    await expect(page.locator('.chat button.card')).toHaveCount(2);
+    await expect(page.locator('.chat .me')).toHaveCount(1);
+  });
+
+  test('(t) Viiniapuri: a cut answer offers a retry that fills the same turn', async ({ page }) => {
+    const { events } = await seededAnswer();
+    const seen = await mockPairing(page, [['text', { delta: 'Grilliruoalle sopii ' }]], events);
+    await openChat(page);
+    await page.getByRole('button', { name: 'Mitä grilliruoalle?' }).click();
+    await expect(page.locator('.chat .err span', { hasText: 'Yhteys katkesi kesken vastauksen.' })).toBeVisible();
+    await expect(page.locator('.chat .me')).toHaveCount(1);
+    await page.getByRole('button', { name: 'Yritä uudelleen' }).click();
+    await expect(page.locator('.chat button.card')).toHaveCount(2);
+    await expect(page.locator('.chat .err span', { hasText: 'Yhteys katkesi kesken vastauksen.' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Yritä uudelleen' })).toHaveCount(0);
+    await expect(page.locator('.chat .me')).toHaveCount(1);
+    await expect(page.locator('.chat .text')).toHaveText('Grilliruoalle sopii täyteläinen punaviini.');
+    expect(seen.map((r) => r.message)).toEqual(['Mitä grilliruoalle?', 'Mitä grilliruoalle?']);
+  });
+
+  test('(q) Viiniapuri: the daily limit shows its text and no retry button', async ({ page }) => {
+    await mockPairing(page, [['error', { code: 'limit' }]]);
+    await openChat(page);
+    await page.getByRole('button', { name: 'Mitä grilliruoalle?' }).click();
+    await expect(page.locator('.chat .err span', { hasText: 'Tämän päivän kysymykset on käytetty. Uusia voi kysyä taas huomenna.' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Yritä uudelleen' })).toHaveCount(0);
+    await expect(page.locator('.chat .me')).toHaveCount(1);
+  });
+
+  test('(r) Viiniapuri: no horizontal scroll and no English UI words, empty and with an answer', async ({ page }) => {
+    const { events } = await seededAnswer();
+    await mockPairing(page, events);
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth && document.body.scrollWidth <= window.innerWidth);
+    const scan = async () => {
+      const text = await page.evaluate(() => document.body.innerText);
+      for (const w of FORBIDDEN) expect(text, `"${w}" on screen`).not.toMatch(new RegExp(`\\b${w}\\b`));
+    };
+    await openChat(page);
+    expect(await fits()).toBe(true);
+    await scan();
+    await page.getByRole('button', { name: 'Mitä grilliruoalle?' }).click();
+    await expect(page.locator('.chat button.card')).toHaveCount(2);
+    await expect(page.getByRole('button', { name: 'Entä jälkiruoaksi?' })).toBeVisible();
+    expect(await fits()).toBe(true);
+    await scan();
   });
 
   test('(p) a wine opens from its tile, the tile shows again after back, and reduced motion only fades', async ({ page }) => {

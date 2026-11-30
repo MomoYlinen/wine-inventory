@@ -225,6 +225,16 @@ function attach(el: HTMLElement, opts: SwipeOptions, axis: Axis): () => void {
   };
 }
 
+/** Swipe back from the left edge of a pushed page (the Viiniapuri screen; the wine page uses shrinkBack). */
+export function swipeBack(el: HTMLElement, opts: SwipeOptions): () => void {
+  return attach(el, opts, {
+    y: false,
+    starts: (e, rect) => e.clientX - rect.left <= EDGE,
+    resist: (raw) => Math.max(0, raw),
+    bounce: () => 0,
+  });
+}
+
 /** Swipe a modal down to close it; past the top it rubber-bands. */
 export function swipeDown(el: HTMLElement, opts: SwipeOptions): () => void {
   return attach(el, opts, {

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createApi, PHOTO_FETCH_TIMEOUT_MS, READ_LABEL_TIMEOUT_MS, RPC_TIMEOUT_MS, UPLOAD_TIMEOUT_MS, withTimeout, type ApiClient } from './api';
+import { createApi, PAIRING_TIMEOUT_MS, PHOTO_FETCH_TIMEOUT_MS, READ_LABEL_TIMEOUT_MS, RPC_TIMEOUT_MS, UPLOAD_TIMEOUT_MS, withTimeout, type ApiClient } from './api';
 import { AppError } from './errors';
+import type { PairingEvent } from './types';
 
 const cfg = { supabaseUrl: 'http://x', publishableKey: 'k', functionUrl: 'http://fn/wine-mcp' };
 
@@ -486,5 +487,121 @@ describe('withTimeout without AbortSignal.timeout / AbortSignal.any (older iOS)'
       Object.defineProperty(AbortSignal, 'timeout', { value: realTimeout, configurable: true, writable: true });
       Object.defineProperty(AbortSignal, 'any', { value: realAny, configurable: true, writable: true });
     }
+  });
+});
+
+describe('pairing', () => {
+  const sse = (...events: [string, unknown][]) => events.map(([n, d]) => `event: ${n}\ndata: ${JSON.stringify(d)}\n\n`).join('');
+  const streamOf = (...chunks: string[]) => new Response(new ReadableStream<Uint8Array>({
+    start(c) { for (const x of chunks) c.enqueue(new TextEncoder().encode(x)); c.close(); },
+  }), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  const run = (fetchFn: unknown, f = fake(), conv: string | null = null) => {
+    const seen: PairingEvent[] = [];
+    const done = createApi(f.client, cfg, fetchFn as typeof fetch).pairing('Lohta', conv, (e) => seen.push(e));
+    return { seen, done, f };
+  };
+  const apiCard = (o: Record<string, unknown> = {}) => ({
+    wine_id: 'w1', label: 'Varma valinta', reason: 'Sopii.', producer: 'Château de Beaucastel', name: 'Rouge', vintage: 2019,
+    color: 'sparkling', region: 'Rhône', in_stock: 3, photo_path: 'w1.jpg', photo_kind: 'web', ...o,
+  });
+
+  it('posts the message and conversation with the bearer token, and passes events in order until done', async () => {
+    const fetchFn = vi.fn(async () => streamOf(sse(
+      ['status', { phase: 'scan', total: 62 }], ['status', { phase: 'details', names: ['A'], more: 2 }], ['status', { phase: 'web' }],
+      ['status', { phase: 'done', total: 62, looked: 4 }], ['text', { delta: 'Hei' }],
+      ['proposals', { cards: [apiCard()], follow_ups: ['Entä juusto?'] }], ['done', { conversation_id: 'c1' }],
+    )));
+    const r = run(fetchFn, fake(), 'c0');
+    await r.done;
+    const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('http://fn/wine-mcp/pairing');
+    expect(init.method).toBe('POST');
+    expect(init.headers).toMatchObject({ Authorization: 'Bearer tok', 'content-type': 'application/json' });
+    expect(JSON.parse(init.body as string)).toEqual({ message: 'Lohta', conversation_id: 'c0' });
+    expect(r.seen.map((e) => (e.type === 'status' ? `status:${e.phase}` : e.type))).toEqual([
+      'status:scan', 'status:details', 'status:web', 'status:done', 'text', 'proposals', 'done']);
+    expect(r.seen[1]).toEqual({ type: 'status', phase: 'details', names: ['A'], more: 2 });
+    expect(r.seen[6]).toEqual({ type: 'done', conversationId: 'c1' });
+  });
+  it('maps cards: joined title, Finnish type, signed photo link', async () => {
+    const r = run(async () => streamOf(sse(
+      ['proposals', { cards: [apiCard(), apiCard({ wine_id: 'w2', producer: '', name: 'Solo', color: 'rosé', vintage: null, region: null, photo_path: null, photo_kind: null })], follow_ups: [] }],
+      ['done', { conversation_id: 'c' }])));
+    await r.done;
+    expect(r.f.signed).toEqual([['w1.jpg']]);
+    expect(r.seen[0]).toEqual({ type: 'proposals', followUps: [], cards: [
+      { wineId: 'w1', label: 'Varma valinta', reason: 'Sopii.', title: 'Château de Beaucastel Rouge', vintage: 2019, type: 'spark',
+        region: 'Rhône', inStock: 3, photoUrl: 'https://signed/w1.jpg', photoKind: 'web' },
+      { wineId: 'w2', label: 'Varma valinta', reason: 'Sopii.', title: 'Solo', vintage: null, type: 'rose',
+        region: null, inStock: 3, photoUrl: null, photoKind: null },
+    ] });
+  });
+  it('resolves after an error event, having passed it on', async () => {
+    const r = run(async () => streamOf(sse(['error', { code: 'limit' }])));
+    await r.done;
+    expect(r.seen).toEqual([{ type: 'error', code: 'limit' }]);
+  });
+  it('reads events split across chunks', async () => {
+    const all = sse(['text', { delta: 'ä' }], ['done', { conversation_id: 'c' }]);
+    const r = run(async () => streamOf(all.slice(0, 20), all.slice(20)));
+    await r.done;
+    expect(r.seen).toEqual([{ type: 'text', delta: 'ä' }, { type: 'done', conversationId: 'c' }]);
+  });
+  it('rejects with network when the stream ends after a text event', async () => {
+    const r = run(async () => streamOf(sse(['text', { delta: 'Hei' }])));
+    const err = await r.done.catch((e) => e);
+    expect(err).toBeInstanceOf(AppError);
+    expect(err.code).toBe('network');
+    expect(r.seen).toEqual([{ type: 'text', delta: 'Hei' }]);
+  });
+  it('a non-200 answer rejects through serverError', async () => {
+    const msg = 'Tämän päivän kysymykset on käytetty.';
+    const err = await run(async () => new Response(JSON.stringify({ error: msg }), { status: 429 })).done.catch((e) => e);
+    expect(err.message).toBe(msg);
+  });
+  it('a 401 signs out like the other routes', async () => {
+    const f = fake();
+    const err = await run(async () => new Response('{}', { status: 401 }), f).done.catch((e) => e);
+    expect(err.code).toBe('session_expired');
+    expect(f.signOuts).toEqual([{ scope: 'local' }]);
+  });
+  it('a fetch failure is network, and without a session fetch is never called', async () => {
+    const err = await run(async () => { throw new TypeError('Failed to fetch'); }).done.catch((e) => e);
+    expect(err.code).toBe('network');
+    const fetchFn = vi.fn();
+    const none = await run(fetchFn, fake({ session: null })).done.catch((e) => e);
+    expect(none.code).toBe('session_expired');
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  describe('timeout', () => {
+    afterEach(() => { vi.useRealTimers(); });
+    /** A body the test feeds by hand; like the browser's, a read rejects when the request's signal aborts. */
+    function manual(init: RequestInit) {
+      let ctl!: ReadableStreamDefaultController<Uint8Array>;
+      const body = new ReadableStream<Uint8Array>({ start(c) { ctl = c; } });
+      init.signal!.addEventListener('abort', () => { try { ctl.error(init.signal!.reason); } catch { /* closed */ } });
+      return { response: new Response(body, { status: 200 }), send: (s: string) => ctl.enqueue(new TextEncoder().encode(s)) };
+    }
+    it('ends a silent stream after 75 s, but not while events keep arriving', async () => {
+      vi.useFakeTimers();
+      expect(PAIRING_TIMEOUT_MS).toBe(75_000);
+      let feed!: (s: string) => void;
+      const fetchFn = async (_u: unknown, init: RequestInit) => { const m = manual(init); feed = m.send; return m.response; };
+      const r = run(fetchFn);
+      const box = { done: false, value: undefined as unknown };
+      r.done.then(() => { box.done = true; }, (e) => { box.done = true; box.value = e; });
+      await vi.advanceTimersByTimeAsync(0);
+      for (let i = 0; i < 3; i++) {
+        await vi.advanceTimersByTimeAsync(PAIRING_TIMEOUT_MS - 1000);
+        expect(box.done).toBe(false);
+        feed(sse(['text', { delta: String(i) }]));
+        await vi.advanceTimersByTimeAsync(0);
+      }
+      expect(r.seen).toHaveLength(3);
+      await vi.advanceTimersByTimeAsync(PAIRING_TIMEOUT_MS);
+      expect(box.done).toBe(true);
+      expect((box.value as AppError).code).toBe('network');
+    });
   });
 });

@@ -113,4 +113,40 @@ describe('App', () => {
     await fireEvent(window, new HashChangeEvent('hashchange'));
     expect(base.inert).toBe(false);
   });
+  it('opens the chat as a pushed layer: Tänään under it is out of reach and the tab bar is hidden', async () => {
+    setSession('ready');
+    api.getWine.mockResolvedValue(byId(demo, 'laroque'));
+    window.location.hash = '#/';
+    await fireEvent(window, new HashChangeEvent('hashchange'));
+    const { container } = render(App);
+    await screen.findByRole('heading', { name: 'Tänään' });
+    const base = container.querySelector<HTMLElement>('.base')!;
+
+    window.location.hash = '#/apuri';
+    await fireEvent(window, new HashChangeEvent('hashchange'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Mitä avataan tänään?' })).toBeTruthy();
+    expect(base.inert).toBe(true);
+    expect(screen.queryByRole('navigation', { name: 'Päävalikko' })).toBeNull();
+    const chat = container.querySelector<HTMLElement>('.layer.chat')!;
+    expect(chat.inert).toBe(false);
+
+    // a wine opened from the chat covers it; the chat stays mounted under it
+    window.location.hash = '#/viini/laroque';
+    await fireEvent(window, new HashChangeEvent('hashchange'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Château Laroque 2019' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Viiniapuri' })).toBeTruthy();
+    expect(chat.isConnected).toBe(true);
+    expect(chat.inert).toBe(true);
+
+    window.location.hash = '#/apuri';
+    await fireEvent(window, new HashChangeEvent('hashchange'));
+    expect(chat.inert).toBe(false);
+    await waitFor(() => expect(screen.queryByRole('heading', { level: 1, name: 'Château Laroque 2019' })).toBeNull());
+
+    window.location.hash = '#/';
+    await fireEvent(window, new HashChangeEvent('hashchange'));
+    expect(base.inert).toBe(false);
+    await waitFor(() => expect(container.querySelector('.layer.chat')).toBeNull());
+    expect(screen.getByRole('navigation', { name: 'Päävalikko' })).toBeTruthy();
+  });
 });

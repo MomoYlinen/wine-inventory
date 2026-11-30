@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   openWine: vi.fn(),
   openAdd: vi.fn(),
   goTab: vi.fn(),
+  openChat: vi.fn(),
 }));
 vi.mock('../stores/wines', async () => {
   const { writable } = await import('svelte/store');
@@ -23,7 +24,7 @@ vi.mock('../stores/session', async () => {
   const { writable } = await import('svelte/store');
   return { session: writable({ status: 'ready', member: { id: '1', name: 'Momo' } }), signOut: vi.fn() };
 });
-vi.mock('../stores/nav', () => ({ openWine: h.openWine, openAdd: h.openAdd, goTab: h.goTab }));
+vi.mock('../stores/nav', () => ({ openWine: h.openWine, openAdd: h.openAdd, goTab: h.goTab, openChat: h.openChat }));
 
 import Today from './Today.svelte';
 
@@ -42,6 +43,7 @@ describe('Today', () => {
     h.openWine.mockReset();
     h.openAdd.mockReset();
     h.goTab.mockReset();
+    h.openChat.mockReset();
     h.list.set([]);
   });
 
@@ -54,10 +56,12 @@ describe('Today', () => {
     expect(screen.getByRole('button', { name: 'Profiili ja uloskirjautuminen' })).toBeTruthy();
   });
 
-  it('opens the cellar from the main card', async () => {
+  it('opens the chat from the main card', async () => {
     await show(demo);
     await fireEvent.click(screen.getByRole('button', { name: /Mitä avataan tänään\?/ }));
-    expect(h.goTab).toHaveBeenCalledWith('cellar');
+    expect(h.openChat).toHaveBeenCalledTimes(1);
+    expect(h.goTab).not.toHaveBeenCalled();
+    expect(h.openAdd).not.toHaveBeenCalled();
   });
 
   it('lists the three latest wines and opens one', async () => {
@@ -83,6 +87,7 @@ describe('Today', () => {
     expect(screen.queryByRole('heading', { name: 'Viimeksi lisätyt' })).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: /Kellari on tyhjä/ }));
     expect(h.openAdd).toHaveBeenCalled();
+    expect(h.openChat).not.toHaveBeenCalled();
   });
 
   it('asks the shared loader for the list on mount', async () => {

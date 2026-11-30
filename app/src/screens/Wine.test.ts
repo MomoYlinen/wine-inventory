@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   patchStock: vi.fn(),
   refresh: vi.fn(),
   from: { current: 'cellar' as 'cellar' | 'today' },
+  chat: { current: false },
   list: { set: (_rows: { id: string; photoPath: string | null }[]) => {} },
 }));
 vi.mock('../lib/supabase', () => ({ api: h.api }));
@@ -30,7 +31,7 @@ vi.mock('../stores/wines', async () => {
 });
 vi.mock('../stores/nav', async () => {
   const { writable: w } = await import('svelte/store');
-  return { back: h.back, nav: { subscribe: (fn: (v: unknown) => void) => w({ from: h.from.current, wineId: 'x' }).subscribe(fn) } };
+  return { back: h.back, nav: { subscribe: (fn: (v: unknown) => void) => w({ from: h.from.current, wineId: 'x', chat: h.chat.current }).subscribe(fn) } };
 });
 
 import { toast, dismiss } from '../stores/toast';
@@ -60,6 +61,7 @@ describe('Wine page', () => {
     h.patchStock.mockReset();
     h.refresh.mockReset();
     h.from.current = 'cellar';
+    h.chat.current = false;
     h.list.set([]);
   });
 
@@ -125,6 +127,15 @@ describe('Wine page', () => {
     h.from.current = 'today';
     await open('laroque');
     expect(screen.getByRole('button', { name: /Tänään/ })).toBeTruthy();
+  });
+
+  it('names the back button "Viiniapuri" when opened from the chat', async () => {
+    h.from.current = 'today';
+    h.chat.current = true;
+    await open('laroque');
+    await fireEvent.click(screen.getByRole('button', { name: 'Viiniapuri' }));
+    expect(h.back).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: /Tänään/ })).toBeNull();
   });
 
   it('shows pax with only Tyyppi, no Juomaikkuna, no description and the empty Tiedot text', async () => {

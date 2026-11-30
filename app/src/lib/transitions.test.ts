@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { tick } from 'svelte';
-import { fade, pop, rise, skipNextLeave } from './transitions';
+import { fade, pop, push, rise, skipNextLeave } from './transitions';
 
 const el = () => document.createElement('div');
 const out = { direction: 'out' as const };
@@ -30,6 +30,17 @@ describe('layer transitions', () => {
       expect(easing(1)).toBeCloseTo(1, 5);
       expect(easing(0.5)).toBeGreaterThan(0.85);
     }
+  });
+
+  it('push (the Viiniapuri screen) runs 380 ms on the drawer curve, a 200 ms fade under reduced motion, and honours a skipped leave', () => {
+    const p = push(el(), {}, inn);
+    expect(p.duration).toBe(380);
+    expect(p.easing!(0.5)).toBeGreaterThan(0.85);
+    skipNextLeave();
+    expect(push(el(), {}, out).duration).toBe(0);
+    expect(push(el(), {}, out).duration).toBe(380);
+    mockReducedMotion(true);
+    expect(push(el(), {}, out).duration).toBe(200);
   });
 
   it('becomes a 200 ms fade under reduced motion', () => {
