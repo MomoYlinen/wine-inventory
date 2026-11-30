@@ -1,5 +1,5 @@
 import { get } from 'svelte/store';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createNav } from './nav';
 
 const fire = () => window.dispatchEvent(new HashChangeEvent('hashchange'));
@@ -151,6 +151,41 @@ describe('nav', () => {
       n.back();
       expect(get(n.nav)).toMatchObject({ tab: 'today', chat: false });
       expect(window.location.hash).toBe('#/');
+    });
+
+    describe('the browser back button from a wine to the chat', () => {
+      afterEach(() => vi.restoreAllMocks());
+
+      it('after a cold start on #/apuri: back() then goes to #/ without leaving the app', async () => {
+        window.location.hash = '#/apuri';
+        const n = createNav(window);
+        n.openWine('a');
+        window.history.back(); // the browser's own back button
+        await settle();
+        expect(window.location.hash).toBe('#/apuri');
+        expect(get(n.nav)).toMatchObject({ wineId: null, chat: true });
+        const historyBack = vi.spyOn(window.history, 'back');
+        n.back();
+        expect(historyBack).not.toHaveBeenCalled();
+        expect(window.location.hash).toBe('#/');
+        expect(get(n.nav)).toEqual({ tab: 'today', wineId: null, from: 'today', add: false, chat: false });
+      });
+
+      it('from Tänään: back() then pops the chat entry and ends on Tänään', async () => {
+        const n = createNav(window);
+        n.goTab('today');
+        n.openChat();
+        n.openWine('a');
+        window.history.back(); // the browser's own back button
+        await settle();
+        expect(window.location.hash).toBe('#/apuri');
+        const historyBack = vi.spyOn(window.history, 'back');
+        n.back();
+        expect(historyBack).toHaveBeenCalledTimes(1);
+        await settle();
+        expect(window.location.hash).toBe('#/');
+        expect(get(n.nav)).toEqual({ tab: 'today', wineId: null, from: 'today', add: false, chat: false });
+      });
     });
 
     it('a hashchange to #/ closes the chat', () => {

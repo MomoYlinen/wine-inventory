@@ -46,6 +46,7 @@
 
   async function startOver(): Promise<void> {
     pairing.reset();
+    draft = '';
     await tick();
     heading?.focus(); // the button that had focus is gone
   }

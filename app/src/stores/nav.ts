@@ -33,6 +33,9 @@ export function createNav(win: Window = window) {
   win.addEventListener('hashchange', () => {
     const next = parse(hash(), current);
     if (pushed > 0 && !next.wineId && !next.add && !next.chat) pushed = 0;
+    // The browser's back button took a wine off the chat: its entry is gone. (In-app back() has already
+    // closed the wine in the state before history.back(), so this does not count it twice.)
+    else if (pushed > 0 && current.wineId && !next.wineId && next.chat) pushed--;
     state.set(next);
   });
 

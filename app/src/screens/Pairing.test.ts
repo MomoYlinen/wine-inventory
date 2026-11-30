@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import type { Writable } from 'svelte/store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { demo, none, worst } from '../fixtures/pairing';
@@ -195,6 +196,16 @@ describe('Pairing screen', () => {
       await fireEvent.click(screen.getByRole('button', { name: 'Uusi keskustelu' }));
       expect(h.reset).toHaveBeenCalledTimes(1);
     });
+
+    it('"Uusi keskustelu" also clears unsent text in the field', async () => {
+      setTurns([finished()]);
+      render(Pairing);
+      await fireEvent.input(field(), { target: { value: 'Entä huomenna?' } });
+      expect(field().value).toBe('Entä huomenna?');
+      await fireEvent.click(screen.getByRole('button', { name: 'Uusi keskustelu' }));
+      expect(field().value).toBe('');
+      expect(sendButton().disabled).toBe(true);
+    });
   });
 
   describe('errors', () => {
@@ -263,12 +274,19 @@ describe('Pairing screen', () => {
       for (const q of QUESTIONS) expect((screen.getByRole('button', { name: q }) as HTMLButtonElement).disabled).toBe(true);
     });
 
-    it('disables the retry and hides the follow-ups', () => {
+    it('disables the retry', () => {
       h.offline.set(true);
       setTurns([finished(), failed('chat_cut')]);
       render(Pairing);
       expect((screen.getByRole('button', { name: 'Yritä uudelleen' }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it('hides the follow-ups of a finished turn that shows them online', async () => {
       setTurns([finished()]);
+      render(Pairing);
+      expect(screen.getByRole('button', { name: 'Entä valkoinen?' })).toBeTruthy();
+      h.offline.set(true);
+      await tick();
       expect(screen.queryByRole('button', { name: 'Entä valkoinen?' })).toBeNull();
     });
 
