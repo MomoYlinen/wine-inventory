@@ -203,6 +203,9 @@ Login ──▶ Tänään ◀──tab──▶ Kellari
 | Bottle dive (`web` photo) | Dives toward the label (scale 1.9) and pulls back to the whole bottle | 1350 ms, peak at 42 % |
 | Wine page parts | Rise 10 px and fade in, one after another, once the pull-back is under way | 320 ms ease-out, 40 ms apart, from 567 ms (160 ms without a dive) |
 | **Drag back (real app)** | From the left edge, or down on the photo at the top of the page: the page shrinks toward its tile (scale to .8 over 260 px, follows 35 % of the finger); past 65 px (with the flick projected) it closes into the tile, else springs back | spring bounce 0, 0.35 s |
+| Tänään arrival (once per app launch) | The shelf's light fades up, the bottles rise from the middle outwards, then Viiniapuri, the quick cards and the recent shelf rise in. Waits for the shelf photos (or 600 ms). See `2026-11-30-home-shelf-design.md` | glow 1.1 s; bottles 0.8 s `cubic-bezier(0.23,1,0.32,1)`, 80 ms apart; parts 360 ms from 450 ms, 70 ms apart |
+| Shelf bottle tap | The bottle lifts with a pool of light under it, the others dim, its name tag rises above it; the tag opens the wine page (zoom from that bottle) | lift 18 px, 450 ms ease-out; tag 350 ms |
+| Opening Viiniapuri from Tänään | The shelf hops in a wave, a ring bursts from the field, the chat floods out of the field as a growing circle, the field docks into the chat's composer, the chat's parts rise in | hop 550 ms, 40 ms apart; ring 700 ms; flood 700 ms `cubic-bezier(0.77,0,0.175,1)` from 160 ms; dock 750 ms drawer curve; parts from 600 ms |
 | Add modal open / close | Rises from the bottom, leaves the same way | 500 ms, same curve |
 | **Swipe down to close modal (real app)** | 1:1 drag, rubber-band past the top, momentum projection (`d = 0.998`) to decide close | spring damping 1.0 / 0.8 after a flick |
 | Add steps | Cross-fade | 200 ms `cubic-bezier(0.23,1,0.32,1)` |
@@ -212,7 +215,7 @@ Login ──▶ Tänään ◀──tab──▶ Kellari
 | Press | Buttons scale to .97 on press (not list rows: rows highlight) | 160 ms |
 | Switch | Knob slides | 200 ms |
 | Tabs, chips | **No motion on content**; chip colour fades | 150 ms |
-Reduced motion: slides and the wine page zoom become 200 ms fades (no dive, no rising parts, no drag back), the sweep stops, no press scaling.
+Reduced motion: slides, the wine page zoom, the Tänään arrival and the Viiniapuri opening become 200 ms fades (no dive, no rising parts, no lift, no hop or ring, no drag back), the sweep stops, no press scaling.
 Tool: CSS transitions / `@starting-style` for state changes; Motion (`motion` npm) springs for the two gestures.
 
 ### Copy rules

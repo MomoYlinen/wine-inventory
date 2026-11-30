@@ -137,7 +137,7 @@ const plainAnswer = (text: string, id = '11111111-1111-4111-8111-111111111111'):
   [['text', { delta: text }], ['done', { conversation_id: id }]];
 
 const openChat = async (page: Page) => {
-  await page.locator('button.cta').click();
+  await page.getByRole('button', { name: 'Kysy Viiniapurilta' }).click();
   await expect(page.getByRole('heading', { name: 'Mitä avataan tänään?' })).toBeVisible();
 };
 
@@ -155,11 +155,17 @@ test('(j) the Kirjaudu button is at least 44 px tall', async ({ page }) => {
   expect(box!.height).toBeGreaterThanOrEqual(44);
 });
 
+test('(aa) the sign-in screen does not scroll sideways', async ({ page }) => {
+  await page.goto('./');
+  await expect(page.getByRole('heading', { name: 'Viinikellari' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
 test.describe('signed in', () => {
   test.beforeEach(async ({ page }) => login(page));
 
   test('(b) Tänään shows the main card; Kellari groups the seeded wines by type', async ({ page }) => {
-    await expect(page.locator('button.cta')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Kysy Viiniapurilta' })).toBeVisible();
     await tab(page, 'Kellari').click();
     await expect(page.getByRole('heading', { name: 'Kellari', level: 1 })).toBeVisible();
     await expect(tile(page, env('E2E_RED'))).toBeVisible();
@@ -219,10 +225,21 @@ test.describe('signed in', () => {
   });
 
   test('(m) a web photo the reader found is fetched after saving, and the member\'s photo is not uploaded', async ({ page }, info) => {
-    const producer = `E2E${env('E2E_RUN_ID')} Verkko ${info.project.name}`;
+    // As (n): its own name and a vintage no leftover wine shares, and the wine is withdrawn again at the end.
+    const producer = `E2E${env('E2E_RUN_ID')} Verkko ${info.project.name} ${Math.random().toString(16).slice(2, 8)}`;
+    const vintage = await freeVintage(producer, 'Kuvaviini');
+    try {
+      await fetchWebPhoto(page, producer, vintage);
+    } finally {
+      await undoAdd(producer);
+    }
+  });
+
+  /** The steps of (m). */
+  async function fetchWebPhoto(page: Page, producer: string, vintage: number) {
     await mockRead(page, {
       status: 'read',
-      wine: { producer, name: 'Kuvaviini', vintage: uniqueVintage(info.project.name), color: 'white' },
+      wine: { producer, name: 'Kuvaviini', vintage, color: 'white' },
       price: null,
       candidates: [],
       photo_page_url: 'https://producer.example/kuvaviini',
@@ -242,7 +259,7 @@ test.describe('signed in', () => {
     await expect.poll(() => asked.url).toBe('https://producer.example/kuvaviini');
     expect(asked.wine_id).toMatch(/^[0-9a-f-]{36}$/);
     expect(uploads).toBe(0);
-  });
+  }
 
   test('(n) without a web photo the label is cropped and stored; it can be removed and put back', async ({ page }, info) => {
     // Its own name every time it runs (a repeat or a retry too), and a vintage no leftover wine shares; the wine is
@@ -361,7 +378,7 @@ test.describe('signed in', () => {
     const { events, text } = await seededAnswer();
     const seen = await mockPairing(page, events);
     await openChat(page);
-    await page.getByRole('button', { name: 'Mitä grilliruoalle?' }).click();
+    await page.locator('.layer.chat').getByRole('button', { name: 'Mitä grilliruoalle?' }).click(); // Tänään's chip is under the chat
     await expect(page.locator('.chat .me')).toHaveText('Mitä grilliruoalle?');
     // the earlier status lines fade out while the last one rises in
     await expect(page.locator('.chat .status .lt')).toHaveCount(1);
@@ -392,7 +409,7 @@ test.describe('signed in', () => {
     const { events } = await seededAnswer();
     const seen = await mockPairing(page, [['text', { delta: 'Grilliruoalle sopii ' }]], events);
     await openChat(page);
-    await page.getByRole('button', { name: 'Mitä grilliruoalle?' }).click();
+    await page.locator('.layer.chat').getByRole('button', { name: 'Mitä grilliruoalle?' }).click(); // Tänään's chip is under the chat
     await expect(page.locator('.chat .err span', { hasText: 'Yhteys katkesi kesken vastauksen.' })).toBeVisible();
     await expect(page.locator('.chat .me')).toHaveCount(1);
     await page.getByRole('button', { name: 'Yritä uudelleen' }).click();
@@ -407,7 +424,7 @@ test.describe('signed in', () => {
   test('(q) Viiniapuri: the daily limit shows its text and no retry button', async ({ page }) => {
     await mockPairing(page, [['error', { code: 'limit' }]]);
     await openChat(page);
-    await page.getByRole('button', { name: 'Mitä grilliruoalle?' }).click();
+    await page.locator('.layer.chat').getByRole('button', { name: 'Mitä grilliruoalle?' }).click(); // Tänään's chip is under the chat
     await expect(page.locator('.chat .err span', { hasText: 'Tämän päivän kysymykset on käytetty. Uusia voi kysyä taas huomenna.' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Yritä uudelleen' })).toHaveCount(0);
     await expect(page.locator('.chat .me')).toHaveCount(1);
@@ -527,7 +544,7 @@ test.describe('signed in', () => {
     await openChat(page);
     expect(await fits()).toBe(true);
     await scan();
-    await page.getByRole('button', { name: 'Mitä grilliruoalle?' }).click();
+    await page.locator('.layer.chat').getByRole('button', { name: 'Mitä grilliruoalle?' }).click(); // Tänään's chip is under the chat
     await expect(page.locator('.chat button.card')).toHaveCount(2);
     await expect(page.getByRole('button', { name: 'Entä jälkiruoaksi?' })).toBeVisible();
     expect(await fits()).toBe(true);
@@ -550,6 +567,34 @@ test.describe('signed in', () => {
     await t.click();
     await expect(page.getByRole('heading', { level: 1, name: /Rouge/ })).toBeVisible();
     expect(await page.locator('.layer').evaluate((el) => el.getAnimations().map((a) => (a.effect as KeyframeEffect).getKeyframes().some((k) => 'transform' in k)))).not.toContain(true);
+  });
+
+  test('(y) Tänään stands the bottles on a shelf; a tapped bottle lifts and its name opens the wine', async ({ page }) => {
+    // the shared local database holds other runs' wines too, so the shelf's pick varies: take its middle bottle
+    const bottles = page.locator('[data-shelf-bottle]');
+    await expect(bottles.first()).toBeVisible();
+    const bottle = bottles.nth(Math.floor(((await bottles.count()) - 1) / 2));
+    const name = (await bottle.getAttribute('aria-label'))!;
+    await bottle.click();
+    await expect(page.locator('.slot.lifted')).toHaveCount(1);
+    await page.getByRole('button', { name: `Avaa ${name}` }).click();
+    await expect(page.locator('.layer h1')).toContainText(name.split(' ')[0]);
+    await page.locator('.back').click();
+    await expect(page.locator('.layer')).toHaveCount(0);
+  });
+
+  test('(z) the Viiniapuri field opens the chat with the cursor in its composer; reduced motion only fades', async ({ page }) => {
+    await page.getByRole('button', { name: 'Kysy Viiniapurilta' }).click();
+    await expect(page.getByRole('heading', { name: 'Mitä avataan tänään?' })).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Viesti' })).toBeFocused();
+    await expect(page.locator('.ask-ring')).toHaveCount(0, { timeout: 3000 });
+    await page.getByRole('button', { name: 'Tänään' }).first().click();
+    await expect(page.locator('.layer.chat')).toHaveCount(0);
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.getByRole('button', { name: 'Kysy Viiniapurilta' }).click();
+    await expect(page.getByRole('heading', { name: 'Mitä avataan tänään?' })).toBeVisible();
+    expect(await page.locator('.layer.chat').evaluate((el) => el.getAnimations().map((a) => (a.effect as KeyframeEffect).getKeyframes().some((k) => 'clipPath' in k || 'transform' in k)))).not.toContain(true);
   });
 
   test('(f) an unreadable label offers the manual form', async ({ page }) => {

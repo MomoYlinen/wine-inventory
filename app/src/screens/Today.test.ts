@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Writable } from 'svelte/store';
 import type { WineListItem } from '../lib/types';
@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   openAdd: vi.fn(),
   goTab: vi.fn(),
   openChat: vi.fn(),
+  arrival: vi.fn(() => false),
 }));
 vi.mock('../stores/wines', async () => {
   const { writable } = await import('svelte/store');
@@ -25,6 +26,8 @@ vi.mock('../stores/session', async () => {
   return { session: writable({ status: 'ready', member: { id: '1', name: 'Momo' } }), signOut: vi.fn() };
 });
 vi.mock('../stores/nav', () => ({ openWine: h.openWine, openAdd: h.openAdd, goTab: h.goTab, openChat: h.openChat }));
+vi.mock('../lib/arrival', () => ({ takeArrival: h.arrival }));
+vi.mock('../stores/pairing', () => ({ pairing: { reset: vi.fn(), send: vi.fn(() => Promise.resolve()) } }));
 
 import Today from './Today.svelte';
 
@@ -47,30 +50,52 @@ describe('Today', () => {
     h.list.set([]);
   });
 
-  it('greets by name above the title and shows the main card', async () => {
+  it('greets by name as the title, the name on its own line, and keeps "Tänään" for screen readers', async () => {
     const { container } = await show(demo);
-    expect(screen.getByRole('heading', { level: 1, name: 'Tänään' })).toBeTruthy();
-    expect(container.querySelector('.greet')?.textContent).toMatch(/^Hyvää (huomenta|päivää|iltaa|yötä), Momo$/);
-    expect(screen.getByText('Mitä avataan tänään?')).toBeTruthy();
-    expect(screen.getByText('10 pulloa · 6 viiniä kellarissa')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Tänään' }).classList.contains('sr')).toBe(true);
+    const hello = container.querySelector('.hello')!;
+    expect(hello.innerHTML.replace(/<!---->/g, '')).toMatch(/^Hyvää (huomenta|päivää|iltaa|yötä),<br>Momo$/);
     expect(screen.getByRole('button', { name: 'Profiili ja uloskirjautuminen' })).toBeTruthy();
   });
 
-  it('opens the chat from the main card', async () => {
-    await show(demo);
-    await fireEvent.click(screen.getByRole('button', { name: /Mitä avataan tänään\?/ }));
-    expect(h.openChat).toHaveBeenCalledTimes(1);
-    expect(h.goTab).not.toHaveBeenCalled();
-    expect(h.openAdd).not.toHaveBeenCalled();
+  it('puts Viiniapuri on the page instead of the old card', async () => {
+    const { container } = await show(demo);
+    expect(container.querySelector('button.cta')).toBeNull();
+    expect(screen.getByText('Mitä avataan tänään?')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Kysy Viiniapurilta' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Mitä grilliruoalle?' })).toBeTruthy();
   });
 
-  it('lists the three latest wines and opens one', async () => {
+  it('stands the stocked bottles on the shelf', async () => {
+    const { container } = await show(demo);
+    const stocked = demo.filter((w) => w.inStock > 0).length;
+    expect(container.querySelectorAll('[data-shelf-bottle]')).toHaveLength(Math.min(7, stocked));
+  });
+
+  it('shows the newest wines on the recent shelf and opens one', async () => {
     await show(demo);
     expect(screen.getByRole('heading', { name: 'Viimeksi lisätyt' })).toBeTruthy();
-    const rows = screen.getAllByRole('listitem');
-    expect(rows).toHaveLength(3);
-    await fireEvent.click(within(rows[0]).getByRole('button'));
+    const items = document.querySelectorAll<HTMLButtonElement>('.recent .item');
+    expect(items.length).toBeGreaterThan(3);
+    await fireEvent.click(items[0]);
     expect(h.openWine).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts Viiniapuri 380 px from the top of the screen, counting the safe area only once (the bar already has it)', async () => {
+    const { container } = await show(demo);
+    const spacer = container.querySelector<HTMLElement>('.under-shelf')!;
+    expect(spacer.style.height).toContain('23.75rem');
+    expect(spacer.style.height).not.toContain('safe-top');
+  });
+
+  it('gives the title bar its background only once the page has scrolled', async () => {
+    const { container } = await show(demo);
+    const bar = container.querySelector('.bar')!;
+    expect(bar.classList.contains('scrolled')).toBe(false);
+    Object.defineProperty(window, 'scrollY', { value: 41, configurable: true });
+    window.dispatchEvent(new Event('scroll'));
+    await waitFor(() => expect(bar.classList.contains('scrolled')).toBe(true));
+    Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
   });
 
   it('runs both quick actions', async () => {
@@ -85,6 +110,8 @@ describe('Today', () => {
     await show(empty);
     expect(screen.getByText('Kellari on tyhjä')).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Viimeksi lisätyt' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Kysy Viiniapurilta' })).toBeNull();
+    expect(document.querySelector('[data-shelf-bottle]')).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: /Kellari on tyhjä/ }));
     expect(h.openAdd).toHaveBeenCalled();
     expect(h.openChat).not.toHaveBeenCalled();
@@ -113,15 +140,15 @@ describe('Today', () => {
     expect(await screen.findByText('Mitä avataan tänään?')).toBeTruthy();
   });
 
-  it('shows the photo in the small thumbnail of a recent wine that has one', async () => {
-    const { container } = await show(demo.map((w) => ({ ...w, photoUrl: 'https://example.test/l.jpg', photoKind: 'web' as const })));
-    const thumbs = [...container.querySelectorAll('.thumb')];
-    expect(thumbs.length).toBe(3);
-    for (const t of thumbs) {
-      expect(t.classList.contains('studio')).toBe(true);
-      expect(t.querySelector('img')!.getAttribute('alt')).toBe('');
-    }
-    await fireEvent.error(thumbs[0].querySelector('img')!);
-    expect(container.querySelector('.thumb')!.classList.contains('studio')).toBe(false);
+  it('plays the arrival when it is the first visit after the app starts', async () => {
+    h.arrival.mockReturnValue(true);
+    const { container } = await show(demo);
+    expect(container.querySelector('.today')!.classList.contains('arrive')).toBe(true);
+  });
+
+  it('does not play the arrival on later visits', async () => {
+    h.arrival.mockReturnValue(false);
+    const { container } = await show(demo);
+    expect(container.querySelector('.today')!.classList.contains('arrive')).toBe(false);
   });
 });

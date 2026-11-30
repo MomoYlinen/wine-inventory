@@ -1,5 +1,16 @@
 <script lang="ts">
+  import PlaceholderBottle from '../components/PlaceholderBottle.svelte';
+  import type { WineType } from '../lib/types';
   import { signIn } from '../stores/session';
+
+  // Five drawn bottles in warm light (home shelf design): the household's photos need a session, so they are drawn.
+  const LINEUP: { type: WineType; left: number; w: number; h: number; step: number }[] = [
+    { type: 'white', left: 0, w: 52, h: 172, step: 2 },
+    { type: 'rose', left: 53, w: 57, h: 190, step: 1 },
+    { type: 'red', left: 106, w: 63, h: 210, step: 0 },
+    { type: 'spark', left: 165, w: 57, h: 190, step: 1 },
+    { type: 'sweet', left: 224, w: 52, h: 172, step: 2 },
+  ];
 
   let email = $state('');
   let password = $state('');
@@ -24,8 +35,14 @@
 
 <main class="login">
   <div class="brand">
-    <div class="mark">
-      <svg width="30" height="46" viewBox="0 0 22 34" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M8 1h6v7c0 2 4 3 4 8v15a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V16c0-5 4-6 4-8V1z"></path><path d="M4 20h14"></path></svg>
+    <div class="stage" aria-hidden="true">
+      <div class="glow"></div>
+      <div class="floor"></div>
+      {#each LINEUP as b (b.type)}
+        <span class="bottle s{b.step}" style:left="{b.left}px" style:width="{b.w}px" style:height="{b.h}px">
+          <PlaceholderBottle type={b.type} />
+        </span>
+      {/each}
     </div>
     <h1>Viinikellari</h1>
   </div>
@@ -44,6 +61,7 @@
 
 <style>
   .login {
+    overflow-x: clip; /* the warm glow reaches past the screen edge */
     min-height: 100dvh;
     display: flex;
     flex-direction: column;
@@ -51,19 +69,42 @@
     gap: 2rem;
     padding: var(--safe-top) calc(1.5rem + var(--safe-right)) calc(5.625rem + var(--safe-bottom)) calc(1.5rem + var(--safe-left));
   }
-  .brand { display: flex; flex-direction: column; align-items: center; gap: 0.875rem; }
-  .mark {
-    width: 5.25rem;
-    height: 5.25rem;
-    border-radius: 1.375rem;
-    background: #1c1c1e;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: #fff;
-    box-shadow: inset 0 0.0625rem 0 rgba(255, 255, 255, 0.25), 0 0 0 0.0625rem rgba(255, 255, 255, 0.12), 0 0.75rem 1.875rem rgba(0, 0, 0, 0.25);
+  .brand { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; }
+  .stage { position: relative; width: 17.25rem; height: 13.75rem; }
+  .glow {
+    position: absolute;
+    inset: -5rem -6rem -2rem;
+    background:
+      radial-gradient(ellipse 50% 50% at 50% 62%, var(--shelf-glow), transparent 72%),
+      radial-gradient(ellipse 30% 26% at 50% 38%, var(--shelf-glow2), transparent 72%);
+    pointer-events: none;
   }
-  h1 { margin: 0.25rem 0 0; font-size: 2.125rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+  .floor {
+    position: absolute;
+    left: -3rem;
+    right: -3rem;
+    bottom: -3.25rem;
+    height: 3.625rem;
+    background: radial-gradient(ellipse 58% 100% at 50% 0, var(--shelf-floor), transparent 72%);
+  }
+  .bottle { position: absolute; bottom: 0; display: block; filter: drop-shadow(0 0.5rem 0.625rem rgba(0, 0, 0, 0.35)); }
+  .bottle :global(svg) { width: 100%; height: 100%; }
+  .s2 { opacity: 0.85; }
+  h1 { margin: 0.25rem 0 0; font-family: var(--font-display); font-size: 2.625rem; font-weight: 400; line-height: 1.15; }
+  /* Arrival: the light, the bottles from the middle outwards, then the name and the form. */
+  @keyframes stand { from { opacity: 0; transform: translateY(2.5rem) scale(0.96); } }
+  @keyframes light { from { opacity: 0; } }
+  @keyframes rise { from { opacity: 0; transform: translateY(0.625rem); } }
+  .glow, .floor { animation: light 1.1s ease-out both; }
+  .bottle { animation: stand 0.8s cubic-bezier(0.23, 1, 0.32, 1) both; }
+  .s0 { animation-delay: 0.16s; }
+  .s1 { animation-delay: 0.24s; }
+  .s2 { animation-delay: 0.32s; }
+  h1 { animation: rise 0.36s cubic-bezier(0.23, 1, 0.32, 1) 0.45s both; }
+  .form { animation: rise 0.36s cubic-bezier(0.23, 1, 0.32, 1) 0.52s both; }
+  @media (prefers-reduced-motion: reduce) {
+    .glow, .floor, .bottle, h1, .form { animation: light 0.2s ease-out both; }
+  }
   .form { display: flex; flex-direction: column; gap: 0.875rem; }
   .fields { overflow: hidden; border-radius: 1rem; background: var(--card); }
   .rule { height: 0.0625rem; background: var(--sep); margin-left: 1rem; }
