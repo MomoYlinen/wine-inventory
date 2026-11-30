@@ -1,0 +1,67 @@
+/* Design tokens ported from docs/design/viinikellari-canvas/Main.dc.html (.vk rules).
+   Light is the default; dark follows the system. Sizes are rem (16px = 1rem). */
+:root {
+  color-scheme: light dark;
+
+  /* Colour */
+  --bg: #f2f2f7;
+  --card: #fff;
+  --fg: #000;
+  --fg2: rgba(60, 60, 67, 0.72);
+  --fg3: rgba(60, 60, 67, 0.5);
+  --sep: rgba(60, 60, 67, 0.16);
+  --on-bg: #000;
+  --on-fg: #fff;
+  --ok: #1e7b34;
+  --warn: #9a4b00;
+  --star: #b7790f;
+  --scrim: rgba(0, 0, 0, 0.2);
+
+  /* Glass */
+  --g-fill: rgba(255, 255, 255, 0.42);
+  --g-rim-a: rgba(255, 255, 255, 0.95);
+  --g-rim-b: rgba(255, 255, 255, 0.25);
+  --g-inner-lo: rgba(0, 0, 0, 0.05);
+  --g-shadow: 0 0.5rem 1.75rem rgba(0, 0, 0, 0.1), 0 0.0625rem 0.1875rem rgba(0, 0, 0, 0.06);
+
+  /* Radius */
+  --r-field: 0.75rem;
+  --r-button: 0.875rem;
+  --r-card: 1.125rem;
+  --r-tile: 1.375rem;
+  --r-sheet: 2rem;
+  --r-pill: 62.4375rem;
+
+  /* Easing */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  /* Safe areas (notch, home indicator) */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #000;
+    --card: #1c1c1e;
+    --fg: #fff;
+    --fg2: rgba(235, 235, 245, 0.72);
+    --fg3: rgba(235, 235, 245, 0.5);
+    --sep: rgba(84, 84, 88, 0.65);
+    --on-bg: #fff;
+    --on-fg: #000;
+    --ok: #30d158;
+    --warn: #ff9f0a;
+    --star: #ffd60a;
+    --scrim: rgba(0, 0, 0, 0.45);
+
+    --g-fill: rgba(120, 120, 128, 0.18);
+    --g-rim-a: rgba(255, 255, 255, 0.45);
+    --g-rim-b: rgba(255, 255, 255, 0.06);
+    --g-inner-lo: rgba(0, 0, 0, 0.35);
+    --g-shadow: 0 0.5rem 1.75rem rgba(0, 0, 0, 0.45), 0 0.0625rem 0.1875rem rgba(0, 0, 0, 0.3);
+  }
+}

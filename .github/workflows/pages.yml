@@ -3,7 +3,7 @@ name: Deploy web pages
 on:
   push:
     branches: [main]
-    paths: ["web/**", ".github/workflows/pages.yml"]
+    paths: ["app/**", "web/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -24,8 +24,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Build app
+        working-directory: app
+        run: npm ci && npm run build
+      # The static OAuth consent and upload pages live next to the app.
+      - name: Add static pages
+        run: cp -R web/. app/dist/
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: web
+          path: app/dist
       - id: deployment
         uses: actions/deploy-pages@v4

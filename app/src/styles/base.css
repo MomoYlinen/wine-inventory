@@ -1,0 +1,73 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 100%;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif;
+  font-size: 1rem;
+  line-height: 1.25;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-font-smoothing: antialiased;
+}
+
+:where(button) {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+:where(button):not(.row) {
+  transition:
+    transform 160ms var(--ease-out),
+    background-color 150ms ease,
+    color 150ms ease;
+}
+
+:where(button):not(.row):active {
+  transform: scale(0.97);
+}
+
+/* Type scale */
+.t-title { font-size: 2.125rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+.t-heading { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.01em; }
+.t-body { font-size: 1rem; }
+.t-small { font-size: 0.875rem; }
+.t-caption { font-size: 0.6875rem; font-weight: 600; }
+
+.muted { color: var(--fg2); }
+
+/* Safe-area padding helpers */
+.pad-safe-top { padding-top: var(--safe-top); }
+.pad-safe-bottom { padding-bottom: var(--safe-bottom); }
+.pad-safe-x { padding-left: var(--safe-left); padding-right: var(--safe-right); }
+.pad-safe { padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
+
+/* Visually hidden, still read by screen readers */
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(button):not(.row):active {
+    transform: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .muted { color: var(--fg); }
+}

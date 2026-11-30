@@ -51,3 +51,17 @@ https://momoylinen.github.io/wine-inventory/.
 ## Connect Claude / ChatGPT / Gemini
 
 ## First load
+
+## App (Viinikellari)
+
+The phone web app (Svelte 5, TypeScript, Vite, installable PWA) lives in `app/`. It deploys to
+GitHub Pages together with `web/`.
+
+```bash
+cd app
+npm ci          # install
+npm run dev     # dev server (uses the local Supabase stack on localhost)
+npm test        # unit and component tests (Vitest)
+npm run check   # svelte-check
+npm run build   # production build into app/dist
+```
