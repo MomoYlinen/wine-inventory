@@ -1,0 +1,8 @@
+{
+  "imports": {
+    "@supabase/supabase-js": "npm:@supabase/supabase-js@2",
+    "@modelcontextprotocol/sdk/": "npm:/@modelcontextprotocol/sdk@1/",
+    "zod": "npm:zod@3",
+    "@std/assert": "jsr:@std/assert@1"
+  }
+}
