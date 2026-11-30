@@ -15,6 +15,7 @@
   import { api } from '../lib/supabase';
   import type { Box, WineDetail } from '../lib/types';
   import { TYPES } from '../lib/wineTypes';
+  import { riseIn } from '../lib/zoom';
   import { back, nav } from '../stores/nav';
   import { show } from '../stores/toast';
   import { wines } from '../stores/wines';
@@ -50,16 +51,21 @@
 
   const detail = $derived(wine ? { ...wine, specsVerified: wine.specsVerified || verified } : null);
   const year = new Date().getFullYear();
-  const t = $derived(wine ? TYPES[wine.type] : null);
+  // Until the detail arrives the hero is drawn from the list row, so the page can grow out of its tile
+  // with the photo already in place.
+  const listed = $derived($wines.find((w) => w.id === id) ?? null);
+  const shown = $derived(wine ?? listed);
+  const t = $derived(shown ? TYPES[shown.type] : null);
   const facts = $derived(wine ? factsView(wine, year) : null);
   const history = $derived(wine ? historyView(wine, showAllEvents) : null);
   const reviews = $derived(wine ? reviewsView(wine) : []);
-  const photo = $derived(wine?.photoUrl && !photoFailed ? wine.photoUrl : null);
+  const photo = $derived(shown?.photoUrl && !photoFailed ? shown.photoUrl : null);
   /** The wine has a photo on record (even if it did not load just now). */
   const hasPhoto = $derived(!!wine?.photoPath);
   const photoLabel = $derived(hasPhoto ? 'Vaihda kuva' : 'Lisää kuva');
   const longDesc = $derived((wine?.description?.length ?? 0) > 200);
-  const stockText = $derived(stock <= 0 ? 'Loppunut' : bottles(stock));
+  const stockNow = $derived(wine ? stock : (listed?.inStock ?? 0));
+  const stockText = $derived(stockNow <= 0 ? 'Loppunut' : bottles(stockNow));
   const backLabel = $derived($nav.from === 'today' ? 'Tänään' : 'Kellari');
 
   // Every load/refresh takes a token; only the latest one may apply its response or write the cache.
@@ -241,21 +247,24 @@
 </script>
 
 <main class="wine" inert={sheetOpen || photoSheet || camera}>
-  <div class="hero" class:neutral={!wine} class:studio={!!photo} class:spark={wine?.type === 'spark' && !photo} style:--tc={t?.color} style:--toc={t?.onColor}>
+  <div class="hero" class:neutral={!shown} class:studio={!!photo} class:spark={shown?.type === 'spark' && !photo} style:--tc={t?.color} style:--toc={t?.onColor}>
     {#if photo}
-      <img class={wine?.photoKind === 'web' ? 'web' : 'own'} src={photo} alt="" onerror={() => (photoFailed = true)} />
-    {:else if wine}
+      <!-- flip: from the tile's photo to here (lib/zoom.ts); dive: into the label and back; img: the scroll motion -->
+      <div class="flip" data-zoom-flip><div class="dive" data-zoom-dive>
+        <img class={shown?.photoKind === 'web' ? 'web' : 'own'} src={photo} alt="" onerror={() => (photoFailed = true)} />
+      </div></div>
+    {:else if shown}
       <svg width="74" height="124" viewBox="0 0 22 34" fill="rgba(255,255,255,.16)" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round" aria-hidden="true"><path d="M8 1h6v7c0 2 4 3 4 8v15a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V16c0-5 4-6 4-8V1z"></path><path d="M4 20h14"></path></svg>
     {/if}
-    {#if wine}<span class="glass stock" class:glass-light={!!photo}>{stockText}</span>{/if}
+    {#if shown}<span class="glass stock" class:glass-light={!!photo} {@attach riseIn(1)}>{stockText}</span>{/if}
     {#if wine && !cached}
-      <button class="glass swap" class:glass-light={!!photo} aria-label={photoLabel} bind:this={photoButton} onclick={() => (photoSheet = true)}>
+      <button class="glass swap" class:glass-light={!!photo} aria-label={photoLabel} bind:this={photoButton} onclick={() => (photoSheet = true)} {@attach riseIn(2)}>
         <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg>
       </button>
     {/if}
   </div>
 
-  <button class="glass floating back" class:glass-light={!!photo} onclick={back}>
+  <button class="glass floating back" class:glass-light={!!photo} onclick={back} data-zoom-fixed {@attach riseIn(0)}>
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg>{backLabel}
   </button>
 
@@ -267,13 +276,13 @@
       <button class="glass retry" onclick={() => void load()}>Yritä uudelleen</button>
     </div>
   {:else if wine && detail && facts && history}
-    <h1 bind:this={heading} tabindex="-1">{title(wine)} {vintageLabel(wine)}</h1>
-    {#if origin(wine)}<p class="origin muted">{origin(wine)}</p>{/if}
+    <h1 bind:this={heading} tabindex="-1" {@attach riseIn(3)}>{title(wine)} {vintageLabel(wine)}</h1>
+    {#if origin(wine)}<p class="origin muted" {@attach riseIn(4)}>{origin(wine)}</p>{/if}
 
-    <FactsStrip facts={facts.facts} tight={facts.window !== null} />
+    <div {@attach riseIn(5)}><FactsStrip facts={facts.facts} tight={facts.window !== null} /></div>
     {#if facts.window}
       {@const win = facts.window}
-      <div class="wrow">
+      <div class="wrow" {@attach riseIn(6)}>
         <span class="muted">Juomaikkuna</span>
         <span>
           <span class="fval">{win.range}</span><span class="muted"> · </span>
@@ -283,7 +292,7 @@
     {/if}
 
     {#if wine.description}
-      <section class="desc" aria-label="Kuvaus">
+      <section class="desc" aria-label="Kuvaus" {@attach riseIn(7)}>
         <p id="desc-text" class:clamp4={longDesc && !descOpen}>{wine.description}</p>
         {#if longDesc}
           <button class="link" aria-expanded={descOpen} aria-controls="desc-text" onclick={() => (descOpen = !descOpen)}>
@@ -293,9 +302,9 @@
       </section>
     {/if}
 
-    <TiedotCard wine={detail} onverify={() => void verify()} />
+    <div {@attach riseIn(8)}><TiedotCard wine={detail} onverify={() => void verify()} /></div>
 
-    <section class="card sec">
+    <section class="card sec" {@attach riseIn(9)}>
       <h2>Arviot</h2>
       {#each reviews as r, i (i)}
         <div class="review">
@@ -312,7 +321,7 @@
       {/if}
     </section>
 
-    <section class="card sec">
+    <section class="card sec" {@attach riseIn(10)}>
       <h2>Historia</h2>
       {#each history.rows as e, i (i)}
         <div class="ev"><span class="evtext">{e.text}</span><span class="evdate">{e.date}</span></div>
@@ -323,7 +332,7 @@
     </section>
 
     {#if stock > 0 && !cached}
-      <div class="glass drinkbar">
+      <div class="glass drinkbar" data-zoom-fixed {@attach riseIn(11)}>
         <button class="primary" bind:this={drinkButton} onclick={() => void drink()}>Merkitse juoduksi</button>
       </div>
     {/if}
@@ -384,9 +393,13 @@
   .hero.studio { background: linear-gradient(180deg, var(--studio-a), var(--studio-b)); color: #1c1c1e; }
   .hero.studio::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 0.375rem; background: var(--tc); }
   .hero img { display: block; }
+  .flip { transform-origin: 50% 50%; }
+  /* the label sits about two thirds down a studio shot */
+  .dive { transform-origin: 50% 65%; }
   /* A product shot: shown whole; multiply lets its white background melt into the panel.
      No drop shadow: a real photo has no transparency, so the shadow would outline its rectangle. */
-  .hero img.web { height: 18.75rem; max-width: 80%; object-fit: contain; mix-blend-mode: multiply; }
+  /* A fixed 218 × 300 box (the studio canvas, 800 × 1100): the zoom can measure it before the photo loads. */
+  .hero img.web { width: 13.625rem; height: 18.75rem; max-width: 80vw; object-fit: contain; mix-blend-mode: multiply; }
   /* Scroll: as the hero scrolls away, the product shot sinks a little behind the page (parallax), grows a
      touch and tips, pivoting on its floor line; its baked-in shadow moves with it. Scroll-driven, so it runs on
      the compositor with no script. Without support (iOS < 26) or with reduced motion it stays still.

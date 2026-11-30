@@ -239,6 +239,24 @@ test.describe('signed in', () => {
     expect(await transform()).toBe('none');
   });
 
+  test('(p) a wine opens from its tile, the tile shows again after back, and reduced motion only fades', async ({ page }) => {
+    await tab(page, 'Kellari').click();
+    const t = tile(page, env('E2E_RED')).first();
+    await t.scrollIntoViewIfNeeded();
+    const art = t.locator('.art');
+    await t.click();
+    await expect(page.getByRole('heading', { level: 1, name: /Rouge/ })).toBeVisible();
+    await expect(art).toHaveCSS('visibility', 'hidden'); // lifted out of the grid while its page is open
+    await page.locator('.back').click();
+    await expect(page.locator('.layer')).toHaveCount(0);
+    await expect(art).toHaveCSS('visibility', 'visible');
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await t.click();
+    await expect(page.getByRole('heading', { level: 1, name: /Rouge/ })).toBeVisible();
+    expect(await page.locator('.layer').evaluate((el) => el.getAnimations().map((a) => (a.effect as KeyframeEffect).getKeyframes().some((k) => 'transform' in k)))).not.toContain(true);
+  });
+
   test('(f) an unreadable label offers the manual form', async ({ page }) => {
     await mockRead(page, { status: 'unreadable' });
     await page.getByRole('button', { name: /Lisää viini/ }).click();

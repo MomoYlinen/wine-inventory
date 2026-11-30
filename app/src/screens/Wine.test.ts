@@ -104,6 +104,15 @@ describe('Wine page', () => {
     expect(screen.getByText('Saint-Émilion Grand Cru · Bordeaux, Ranska')).toBeTruthy();
   });
 
+  it('shows the listed photo in the hero before the detail loads', async () => {
+    h.api.getWine.mockReturnValue(new Promise(() => {}));
+    h.list.set([{ id: 'x1', photoPath: 'p.webp', photoUrl: 'https://x.test/p.webp', photoKind: 'web', type: 'red', inStock: 2 } as never]);
+    const { container } = render(Wine, { id: 'x1' });
+    await waitFor(() => expect(container.querySelector('.hero.studio [data-zoom-flip] [data-zoom-dive] img.web')).toBeTruthy());
+    expect(container.querySelector('.hero .stock')?.textContent).toBe('2 pulloa');
+    h.list.set([]);
+  });
+
   it('shows a neutral hero with the back button while loading', async () => {
     h.api.getWine.mockReturnValue(new Promise(() => {}));
     const { container } = render(Wine, { id: 'laroque' });
