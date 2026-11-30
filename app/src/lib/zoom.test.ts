@@ -176,6 +176,58 @@ describe('zoom open and close', () => {
     expect(art.style.visibility).toBe('');
   });
 
+  // ---- Opened from a Viiniapuri card: the chat is the screen below ----
+
+  /** The scene with the chat open over the tab screen; each card thumbnail of the wine sits at the given y. */
+  function chatScene(ys: number[] = [400]) {
+    const s = scene();
+    const chat = document.createElement('div');
+    chat.className = 'layer push chat';
+    chat.innerHTML = ys.map(() => '<span class="thumb" data-zoom-id="w1" style="border-radius: 12px"><img></span>').join('');
+    document.body.insertBefore(chat, s.layer);
+    const thumbs = [...chat.querySelectorAll<HTMLElement>('.thumb')];
+    thumbs.forEach((t, i) => rect(t, 26, ys[i], 56, 76));
+    return { ...s, chat, thumbs };
+  }
+
+  it('with the chat open, the page grows out of the chat card and not out of a tile under the chat', () => {
+    const { layer, art, thumbs } = chatScene();
+    const t = zoomIn(layer, { id: 'w1' });
+    const [run] = layerRuns(layer);
+    expect(t.duration).toBe(ZOOM.open);
+    expect(run.keyframes[0].transform).toMatch(/scale\(0\.2\)/); // 76 px card thumbnail against the 380 px hero
+    run.anim.done();
+    expect(thumbs[0].style.visibility).toBe('hidden');
+    expect(art.style.visibility).toBe('');
+  });
+
+  it('with the chat open and no card for the wine, the page fades in even though a tile under the chat matches', () => {
+    const { layer, art } = chatScene([]);
+    const t = zoomIn(layer, { id: 'w1' });
+    expect(t.duration).toBe(ZOOM.fallback);
+    expect(art.style.visibility).toBe('');
+  });
+
+  it('when the wine is on two cards, the one on screen is the source', () => {
+    const { layer, thumbs } = chatScene([-300, 400]);
+    zoomIn(layer, { id: 'w1' });
+    layerRuns(layer)[0].anim.done();
+    expect(thumbs[0].style.visibility).toBe('');
+    expect(thumbs[1].style.visibility).toBe('hidden');
+  });
+
+  it('closes back into the chat card and shows it again', () => {
+    const { layer, thumbs } = chatScene();
+    zoomIn(layer, { id: 'w1' });
+    layerRuns(layer)[0].anim.done();
+    const t = zoomOut(layer);
+    const close = layerRuns(layer).at(-1)!;
+    expect(t.duration).toBe(ZOOM.close);
+    expect(close.keyframes[1].transform).toMatch(/scale\(0\.2\)/);
+    close.anim.done();
+    expect(thumbs[0].style.visibility).toBe('');
+  });
+
   // ---- Bottle, page parts, clone (Task 3) ----
   const WEB = '<div data-zoom-flip><div data-zoom-dive><img class="web"></div></div>';
   const OWN = '<div data-zoom-flip><div data-zoom-dive><img class="own"></div></div>';

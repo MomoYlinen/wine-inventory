@@ -90,10 +90,17 @@ const rectOf = (el: Element): Rect => {
   return { x: r.left, y: r.top, w: r.width, h: r.height };
 };
 
-/** The tile (Kellari) or thumbnail (Tänään) of this wine on the screen below, if all of it is visible. */
+/**
+ * The art of this wine on the screen directly below the wine page, if all of it is visible: a tile (Kellari)
+ * or a thumbnail (Tänään), or, when Viiniapuri is open, a proposal card's thumbnail in the chat. With the
+ * chat open the tab screen is never searched: it is hidden behind the chat. The same wine can be on several
+ * cards of one conversation; the newest one that is on screen is the one that was tapped or will be seen.
+ */
 function sourceFor(id: string): HTMLElement | null {
-  const el = document.querySelector<HTMLElement>(`.base [data-zoom-id="${id.replace(/["\\]/g, '\\$&')}"]`);
-  return el && onScreen(rectOf(el), view()) ? el : null;
+  const below = document.querySelector('.layer.chat') ?? document.querySelector('.base');
+  if (!below) return null;
+  const marked = below.querySelectorAll<HTMLElement>(`[data-zoom-id="${id.replace(/["\\]/g, '\\$&')}"]`);
+  return [...marked].reverse().find((el) => onScreen(rectOf(el), view())) ?? null;
 }
 
 /** The hero's layout height: unlike its on-screen rect, it does not shrink while the page is scaled. */
