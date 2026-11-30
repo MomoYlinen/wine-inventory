@@ -79,6 +79,26 @@ describe('HeroShelf', () => {
     expect(container.querySelector('.hero-shelf')!.classList.contains('arrive')).toBe(true);
   });
 
+  it('puts a lifted bottle back when the page scrolls', async () => {
+    render(HeroShelf, { wines: seven, arrive: false });
+    await fireEvent.click(bottle(3));
+    expect(document.querySelectorAll('.slot.lifted')).toHaveLength(1);
+    await fireEvent.scroll(window);
+    expect(document.querySelectorAll('.slot.lifted')).toHaveLength(0);
+  });
+
+  it('keeps a photo that is not in yet hidden after the arrival starts, and fades it in when it loads', async () => {
+    vi.useFakeTimers();
+    const { container } = render(HeroShelf, { wines: seven.slice(0, 2), arrive: true });
+    vi.advanceTimersByTime(600);
+    await vi.waitFor(() => expect(container.querySelector('.hero-shelf')!.classList.contains('arrive')).toBe(true));
+    const arts = [...container.querySelectorAll('.art')];
+    expect(arts.every((a) => a.classList.contains('pending'))).toBe(true);
+    await fireEvent.load(arts[0].querySelector('img')!);
+    expect(arts[0].classList.contains('pending')).toBe(false);
+    expect(arts[1].classList.contains('pending')).toBe(true);
+  });
+
   it('draws placeholder bottles when no wine has a studio photo', () => {
     render(HeroShelf, { wines: [wine(1, { photoKind: 'own' }), wine(2, { photoKind: null, photoUrl: null })], arrive: false });
     expect(document.querySelectorAll('svg.ph')).toHaveLength(2);

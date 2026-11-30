@@ -82,7 +82,13 @@ export function flood(node: HTMLElement, _p: unknown = {}, dir?: { direction?: '
     composer.animate([{ transform: from, offset: 0 }, { transform: from, offset: 0.18 }, { transform: 'none' }], { duration: 750, easing: DRAWER });
   }
   // 5. the chat's own parts rise in
-  node.querySelectorAll<HTMLElement>('[data-ask-rise]').forEach((el, i) =>
-    el.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 400, delay: 600 + i * 60, easing: EASE_OUT, fill: 'backwards' }));
+  //    They take no taps until they are in: a quick second tap on the field must not land on a hidden question.
+  node.querySelectorAll<HTMLElement>('[data-ask-rise]').forEach((el, i) => {
+    el.style.pointerEvents = 'none';
+    const a = el.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 400, delay: 600 + i * 60, easing: EASE_OUT, fill: 'backwards' });
+    const done = () => (el.style.pointerEvents = '');
+    a.onfinish = done;
+    a.oncancel = done;
+  });
   return { duration: 1100 };
 }

@@ -192,6 +192,18 @@ describe('zoom open and close', () => {
     expect(first.style.visibility).toBe('');
   });
 
+  it('opens from a tapped edge bottle whose wide photo box reaches past the screen edge', () => {
+    const { layer } = scene();
+    const base = document.querySelector('.base')!;
+    base.insertAdjacentHTML('beforeend', '<div class="edge" data-zoom-id="w1"><img></div>');
+    const edge = document.querySelector<HTMLElement>('.edge')!;
+    rect(edge, -41, 160, 160, 220);
+    preferSource(edge);
+    zoomIn(layer, { id: 'w1' });
+    layerRuns(layer)[0].anim.done();
+    expect(edge.style.visibility).toBe('hidden');
+  });
+
   // ---- Opened from a Viiniapuri card: the chat is the screen below ----
 
   /** The scene with the chat open over the tab screen; each card thumbnail of the wine sits at the given y. */

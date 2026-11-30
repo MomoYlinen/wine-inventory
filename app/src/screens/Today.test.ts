@@ -81,6 +81,13 @@ describe('Today', () => {
     expect(h.openWine).toHaveBeenCalledTimes(1);
   });
 
+  it('starts Viiniapuri 380 px from the top of the screen, counting the safe area only once (the bar already has it)', async () => {
+    const { container } = await show(demo);
+    const spacer = container.querySelector<HTMLElement>('.under-shelf')!;
+    expect(spacer.style.height).toContain('23.75rem');
+    expect(spacer.style.height).not.toContain('safe-top');
+  });
+
   it('gives the title bar its background only once the page has scrolled', async () => {
     const { container } = await show(demo);
     const bar = container.querySelector('.bar')!;

@@ -72,6 +72,16 @@ describe('askOpen', () => {
     expect(document.querySelectorAll('.ask-ring')).toHaveLength(0);
   });
 
+  it('keeps the chat parts from taking taps until they have risen in', () => {
+    startAsk(field(), { focus: false });
+    const layer = chatLayer();
+    flood(layer);
+    const h1 = layer.querySelector<HTMLElement>('h1')!;
+    expect(h1.style.pointerEvents).toBe('none');
+    runs.find((r) => r.el === h1)!.anim.onfinish?.();
+    expect(h1.style.pointerEvents).toBe('');
+  });
+
   it('never leaves two rings', () => {
     startAsk(field(), { focus: false });
     flood(chatLayer());

@@ -76,8 +76,8 @@
       </span>
     </button>
   {:else}
-    <!-- The page starts under the shelf's floor, 380 px from the top of the screen. -->
-    <div class="under-shelf" style:height="calc(23.75rem - var(--safe-top) - {barH}px)"></div>
+    <!-- The page starts under the shelf's floor, 380 px from the top of the screen: the bar's height already holds the safe area. -->
+    <div class="under-shelf" style:height="calc(23.75rem - {barH}px)"></div>
     <div class="part p1"><AskBar /></div>
     <div class="quicks part p2">
       <button class="card quick" onclick={() => openAdd()}>

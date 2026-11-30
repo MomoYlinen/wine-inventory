@@ -24,18 +24,19 @@
 
   let lifted = $state<string | null>(null);
   let go = $state(false);
-  const arts: Record<string, HTMLElement> = {};
+  const arts = $state<Record<string, HTMLElement>>({});
 
   // The arrival waits for the photos (or 600 ms), so bottles never rise onto empty space.
-  let loaded = 0;
+  // A photo still on its way when the arrival starts stays hidden, then fades in where it stands (no rise).
+  const loaded = $state<Record<string, 'early' | 'late'>>({});
   $effect(() => {
     if (!arrive) return;
     const t = setTimeout(() => (go = true), 600);
     return () => clearTimeout(t);
   });
-  function onPhoto() {
-    loaded++;
-    if (arrive && loaded >= wines.filter(studio).length) go = true;
+  function onPhoto(id: string) {
+    loaded[id] = go ? 'late' : 'early';
+    if (arrive && wines.filter(studio).every((w) => loaded[w.id])) go = true;
   }
 
   function tap(id: string) {
@@ -47,14 +48,19 @@
     openWine(w.id);
   }
 
-  // A tap anywhere else on the page puts the bottle back.
+  // A tap anywhere else on the page, or a scroll, puts the bottle back (a lifted shelf lies above the title bar).
   $effect(() => {
     if (!lifted) return;
     const away = (e: PointerEvent) => {
-      if (!(e.target instanceof Element) || !e.target.closest('.hero-shelf .slot')) lifted = null;
+      if (!(e.target instanceof Element) || !e.target.closest('.hero-shelf .bottle, .hero-shelf .tag')) lifted = null;
     };
+    const down = () => (lifted = null);
     document.addEventListener('pointerdown', away);
-    return () => document.removeEventListener('pointerdown', away);
+    window.addEventListener('scroll', down, { passive: true });
+    return () => {
+      document.removeEventListener('pointerdown', away);
+      window.removeEventListener('scroll', down);
+    };
   });
 
   const distance = (slot: number) => Math.abs(slot - mid);
@@ -70,8 +76,8 @@
         <button class="bottle" data-shelf-bottle aria-label={title(w)} aria-pressed={lifted === w.id} onclick={() => tap(w.id)}>
           <span class="pool" aria-hidden="true"></span>
           {#if studio(w)}
-            <span class="art photo" data-zoom-id={w.id} bind:this={arts[w.id]} style:top="{footTop(FLOOR, PHOTO_H)}px">
-              <img src={w.photoUrl} alt="" onload={onPhoto} onerror={onPhoto} />
+            <span class="art photo" class:pending={arrive && !loaded[w.id]} class:late={loaded[w.id] === 'late'} data-zoom-id={w.id} bind:this={arts[w.id]} style:top="{footTop(FLOOR, PHOTO_H)}px">
+              <img src={w.photoUrl} alt="" onload={() => onPhoto(w.id)} onerror={() => onPhoto(w.id)} />
             </span>
           {:else}
             <span class="art drawn" data-zoom-id={w.id} bind:this={arts[w.id]} style:top="{FLOOR - (DRAWN_H * 198) / 200}px" style:height="{DRAWN_H}px">
@@ -191,6 +197,8 @@
   .arrive .s1 .art { animation-delay: 0.16s; }
   .arrive .s2 .art { animation-delay: 0.24s; }
   .arrive .s3 .art, .arrive .s4 .art { animation-delay: 0.32s; }
+  .arrive .art.pending { animation: none; opacity: 0; }
+  .arrive .art.late { animation: light 0.3s ease-out both; }
 
   @media (prefers-reduced-motion: reduce) {
     .arrive .glow, .arrive .floor, .arrive .art { animation: light 0.2s ease-out both; }

@@ -20,7 +20,7 @@
   /** Studio photos that did not load: their wine is drawn instead. */
   const failed = $state<Record<string, boolean>>({});
   const studio = (w: WineListItem) => w.photoKind === 'web' && !!w.photoUrl && !failed[w.id];
-  const arts: Record<string, HTMLElement> = {};
+  const arts = $state<Record<string, HTMLElement>>({});
 
   function open(w: WineListItem) {
     const art = arts[w.id];

@@ -106,6 +106,12 @@ test('(j) the Kirjaudu button is at least 44 px tall', async ({ page }) => {
   expect(box!.height).toBeGreaterThanOrEqual(44);
 });
 
+test('(x) the sign-in screen does not scroll sideways', async ({ page }) => {
+  await page.goto('./');
+  await expect(page.getByRole('heading', { name: 'Viinikellari' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
 test.describe('signed in', () => {
   test.beforeEach(async ({ page }) => login(page));
 

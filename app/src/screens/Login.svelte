@@ -61,6 +61,7 @@
 
 <style>
   .login {
+    overflow-x: clip; /* the warm glow reaches past the screen edge */
     min-height: 100dvh;
     display: flex;
     flex-direction: column;
