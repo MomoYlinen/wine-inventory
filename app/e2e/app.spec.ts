@@ -197,6 +197,48 @@ test.describe('signed in', () => {
     await expect(tile(page, producer).locator('.art.studio .count')).toHaveCSS('background-color', 'rgba(22, 22, 24, 0.62)');
   });
 
+  test('(o) a web photo moves a little as the wine page scrolls, and not with reduced motion', async ({ page }) => {
+    // the red wine gets a (transparent) web photo: the wine's own record and the signed link are faked
+    const PATH = 'e2e/pullo.png';
+    const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+    await page.route('**/rest/v1/rpc/get_wine', async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      body.wine.label_photo_path = PATH;
+      body.wine.label_photo_kind = 'web';
+      await route.fulfill({ response: res, json: body });
+    });
+    await page.route(`**/storage/v1/object/sign/labels/${PATH}*`, (route) =>
+      route.request().method() === 'POST'
+        ? route.fulfill({ json: { signedURL: `/object/sign/labels/${PATH}?token=e2e` } })
+        : route.fulfill({ contentType: 'image/png', body: PNG }),
+    );
+    const bottle = page.locator('.hero.studio img.web');
+    const transform = () => bottle.evaluate((el) => getComputedStyle(el).transform);
+    const scrollTo = (y: number) => page.locator('.push .scroll').evaluate((el, top) => el.scrollTo(0, top), y);
+    const open = async () => {
+      await tab(page, 'Kellari').click();
+      await tile(page, env('E2E_RED')).click();
+      await expect(bottle).toBeVisible();
+    };
+
+    await open();
+    expect(['none', 'matrix(1, 0, 0, 1, 0, 0)']).toContain(await transform());
+    await scrollTo(200);
+    // halfway out of the hero: lower, a touch larger and tipped (a, b of the matrix: scale·cos, scale·sin)
+    await expect.poll(async () => {
+      const m = (await transform()).match(/^matrix\(([^)]+)\)$/);
+      if (!m) return false;
+      const [a, b, , , , ty] = m[1].split(',').map(Number);
+      return Math.hypot(a, b) > 1.01 && b < 0 && ty > 10;
+    }).toBe(true);
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await scrollTo(0);
+    await scrollTo(200);
+    expect(await transform()).toBe('none');
+  });
+
   test('(f) an unreadable label offers the manual form', async ({ page }) => {
     await mockRead(page, { status: 'unreadable' });
     await page.getByRole('button', { name: /Lisää viini/ }).click();

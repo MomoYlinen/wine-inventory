@@ -205,7 +205,8 @@
   }
   .thumb.studio { background: linear-gradient(180deg, var(--studio-a), var(--studio-b)); overflow: hidden; }
   .thumb img { display: block; }
-  .thumb img.web { height: 3rem; max-width: 90%; object-fit: contain; mix-blend-mode: multiply; }
+  /* full height, as on the Kellari tile: the studio cut-out's own margin keeps the bottle off the edges */
+  .thumb img.web { height: 100%; max-width: 100%; object-fit: contain; mix-blend-mode: multiply; }
   .thumb img.own { width: 100%; height: 100%; object-fit: cover; }
   .who { min-width: 0; }
   .name {
