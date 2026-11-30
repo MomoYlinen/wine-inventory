@@ -293,7 +293,7 @@ test.describe('signed in', () => {
     expect(await transform()).toBe('none');
   });
 
-  test('(o) Viiniapuri: a ready-made question gets the status, the answer, two cards and a follow-up; a card opens its wine and back returns', async ({ page }) => {
+  test('(s) Viiniapuri: a ready-made question gets the status, the answer, two cards and a follow-up; a card opens its wine and back returns', async ({ page }) => {
     const { events, text } = await seededAnswer();
     const seen = await mockPairing(page, events);
     await openChat(page);

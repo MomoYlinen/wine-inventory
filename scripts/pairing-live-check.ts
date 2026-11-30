@@ -285,23 +285,64 @@ async function timing() {
   const suffix = crypto.randomUUID().slice(0, 8);
   const password = crypto.randomUUID() + "Aa1!";
   const email = `timing-${suffix}@test.local`;
-  const created = await admin.auth.admin.createUser({
-    email,
-    password,
-    email_confirm: true,
-  });
-  if (created.error) throw created.error;
-  const userId = created.data.user.id;
-  const member = await admin.from("members").insert({
-    user_id: userId,
-    name: "Timing",
-  }).select().single();
-  if (member.error) {
-    await admin.auth.admin.deleteUser(userId);
-    throw member.error;
-  }
+  let userId: string | null = null;
+  let memberId: string | null = null;
+  let cleaned = false;
+  // Removes everything the run created; each step is checked and a failure names only the step.
+  const cleanup = async () => {
+    if (cleaned) return;
+    cleaned = true;
+    const steps: [string, () => PromiseLike<{ error: unknown }>][] = [];
+    if (memberId) {
+      const id = memberId;
+      steps.push(
+        [
+          "pairing_chats",
+          () => admin.from("pairing_chats").delete().eq("member_id", id),
+        ],
+        [
+          "label_reads",
+          () => admin.from("label_reads").delete().eq("member_id", id),
+        ],
+        ["members", () => admin.from("members").delete().eq("id", id)],
+      );
+    }
+    if (userId) {
+      const id = userId;
+      steps.push(["auth user", () => admin.auth.admin.deleteUser(id)]);
+    }
+    for (const [name, run] of steps) {
+      try {
+        if ((await run()).error) console.error(`cleanup failed: ${name}`);
+      } catch {
+        console.error(`cleanup failed: ${name}`);
+      }
+    }
+  };
+  const onInterrupt = async () => {
+    console.error("interrupted, cleaning up");
+    await cleanup();
+    Deno.exit(130);
+  };
+  Deno.addSignalListener("SIGINT", onInterrupt);
+
   const results: Timing[] = [];
+  let stopped: string | null = null;
   try {
+    const created = await admin.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+    });
+    if (created.error) throw created.error;
+    userId = created.data.user.id;
+    const member = await admin.from("members").insert({
+      user_id: userId,
+      name: "Timing",
+    }).select().single();
+    if (member.error) throw member.error;
+    memberId = member.data.id;
+
     const session = await createClient(url, anon, {
       auth: { persistSession: false },
     }).auth
@@ -309,29 +350,33 @@ async function timing() {
     if (session.error) throw session.error;
     const token = session.data.session!.access_token;
 
-    const firsts: Timing[] = [];
-    for (const q of FIRST_QUESTIONS) {
-      firsts.push(await ask(fnUrl, token, q, null, "first", logPath));
-    }
-    const follows: Timing[] = [];
-    for (let i = 0; i < FOLLOW_UPS.length; i++) {
-      follows.push(
-        await ask(
-          fnUrl,
-          token,
-          FOLLOW_UPS[i],
-          firsts[i].conversationId,
-          "follow-up",
-          logPath,
-        ),
+    // A paid run stops at the first question that did not get a normal answer.
+    const conversations: (string | null)[] = [];
+    for (let i = 0; i < FIRST_QUESTIONS.length + FOLLOW_UPS.length; i++) {
+      const follow = i >= FIRST_QUESTIONS.length;
+      const k = i - FIRST_QUESTIONS.length;
+      const r = await ask(
+        fnUrl,
+        token,
+        follow ? FOLLOW_UPS[k] : FIRST_QUESTIONS[i],
+        follow ? conversations[k] : null,
+        follow ? "follow-up" : "first",
+        logPath,
       );
+      results.push(r);
+      if (!follow) conversations.push(r.conversationId);
+      if (r.outcome !== "ok") {
+        stopped = `stopped at question ${i + 1} of 10: ${r.outcome}`;
+        break;
+      }
     }
-    results.push(...firsts, ...follows);
   } finally {
-    await admin.from("pairing_chats").delete().eq("member_id", member.data.id);
-    await admin.from("label_reads").delete().eq("member_id", member.data.id);
-    await admin.from("members").delete().eq("id", member.data.id);
-    await admin.auth.admin.deleteUser(userId);
+    Deno.removeSignalListener("SIGINT", onInterrupt);
+    await cleanup();
+  }
+  if (stopped) {
+    console.error(stopped);
+    Deno.exit(1);
   }
 
   const cell = (n: number | null) => (n === null ? "-" : String(n)).padStart(7);
