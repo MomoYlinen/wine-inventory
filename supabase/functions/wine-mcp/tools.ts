@@ -287,7 +287,7 @@ export const tools: ToolDef[] = [
         wine_id: string;
         member_id: string;
       }[];
-      const path = await storeLabelPhoto(ctx.admin, rows[0].wine_id, rows[0].member_id, photo.bytes, photo.contentType);
+      const path = await storeLabelPhoto(ctx.admin, rows[0].wine_id, rows[0].member_id, photo.bytes, photo.contentType, "web");
       return {
         json: { saved: true, path, photo_url: await signedUrl(ctx.admin, path) },
         image: { bytes: photo.bytes, mimeType: photo.contentType },

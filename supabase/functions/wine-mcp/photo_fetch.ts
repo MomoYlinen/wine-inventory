@@ -142,13 +142,13 @@ async function readLimited(res: Response, limit: number, code: string): Promise<
 
 const mediaType = (res: Response) => (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
 
-async function asImage(res: Response): Promise<{ bytes: Uint8Array; contentType: string }> {
+async function asImage(res: Response, maxBytes: number): Promise<{ bytes: Uint8Array; contentType: string }> {
   const type = mediaType(res);
   if (!type.startsWith("image/") && type !== "application/octet-stream") {
     await res.body?.cancel();
     throw new Error("not_an_image");
   }
-  const bytes = await readLimited(res, MAX_BYTES, "image_too_large");
+  const bytes = await readLimited(res, maxBytes, "image_too_large");
   const real = sniffImageType(bytes);
   if (!real) throw new Error("not_an_image");
   return { bytes, contentType: real };
@@ -157,6 +157,7 @@ async function asImage(res: Response): Promise<{ bytes: Uint8Array; contentType:
 export async function fetchPhoto(
   url: string,
   fetchFn: typeof fetch = fetch,
+  maxBytes: number = MAX_BYTES,
 ): Promise<{ bytes: Uint8Array; contentType: string }> {
   const res = await get(url, fetchFn);
   const type = mediaType(res);
@@ -164,7 +165,7 @@ export async function fetchPhoto(
     const html = new TextDecoder().decode(await readLimited(res, MAX_HTML_BYTES, "fetch_failed"));
     const imageUrl = findImageUrl(html, res.url || url);
     if (!imageUrl) throw new Error("no_image_found");
-    return asImage(await get(imageUrl, fetchFn));
+    return asImage(await get(imageUrl, fetchFn), maxBytes);
   }
-  return asImage(res);
+  return asImage(res, maxBytes);
 }

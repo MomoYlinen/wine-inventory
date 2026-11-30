@@ -21,6 +21,7 @@ const TEXTS: Record<string, string> = {
   wine_merged: 'Tämä viini on yhdistetty toiseen viiniin.',
   wine_not_found: 'Viiniä ei löytynyt.',
   read_limit: 'Päivän lukuraja on täynnä. Täytä tiedot itse tai kokeile huomenna.',
+  fetch_limit: 'Kuvaa ei voitu hakea.',
   network: 'Yhteys katkesi. Yritä uudelleen.',
   session_expired: 'Kirjautuminen on vanhentunut. Kirjaudu uudelleen.',
 };

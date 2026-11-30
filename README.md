@@ -32,6 +32,14 @@ npm run check   # svelte-check
 npm run build   # production build into app/dist
 ```
 
+### Bottle photos
+
+A new wine gets its picture without extra work. While the label is read, Claude also looks for a web
+page with a clean bottle photo; after saving, the server fetches it once (`POST /photo-from-url`, at
+most 30 fetches per member per day). If no photo can be fetched, the app stores the member's own photo
+cropped to the label; the uncropped snapshot is never uploaded. A wine page offers "Vaihda kuva" to take
+a new photo, pick one, or remove it. Photos carry a kind (`web` or `own`) that decides how they are drawn.
+
 ### Local Edge Function
 
 Copy `supabase/.env.example` to `supabase/.env.local` (git-ignored) and fill in the values, then:

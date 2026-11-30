@@ -44,7 +44,7 @@ function wine(s: Src): WineDetail {
   return {
     id: s.id, producer: s.producer, name: s.name ?? '', vintage: s.vintage ?? null, type: s.type,
     country: s.country ?? null, region: s.region ?? null, appellation: s.appellation ?? null,
-    inStock: s.inStock, specsVerified: s.verified ?? false, photoPath: null, photoUrl: null,
+    inStock: s.inStock, specsVerified: s.verified ?? false, photoPath: null, photoKind: null, photoUrl: null,
     lastPurchaseAt: bought.length ? bought.map((e) => e.at).sort().at(-1)! : null,
     abv: s.abv ?? null, grapes: parseGrapes(s.grapes), style: s.style ?? null,
     drinkFrom: s.from ?? null, drinkUntil: s.until ?? null,

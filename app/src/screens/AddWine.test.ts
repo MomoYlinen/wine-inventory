@@ -5,13 +5,17 @@ import { AppError } from '../lib/errors';
 import type { Candidate, WineDraft } from '../lib/types';
 
 const h = vi.hoisted(() => ({
-  api: { readLabel: vi.fn(), addBottles: vi.fn(), uploadLabel: vi.fn(), undoLast: vi.fn(), getWine: vi.fn() },
+  api: { readLabel: vi.fn(), addBottles: vi.fn(), uploadLabel: vi.fn(), photoFromUrl: vi.fn(), undoLast: vi.fn(), getWine: vi.fn() },
   closeAdd: vi.fn(),
   refresh: vi.fn(),
   offline: { set: (_: boolean) => {} },
 }));
 vi.mock('../lib/supabase', () => ({ api: h.api }));
-vi.mock('../lib/image', () => ({ downscale: async (b: Blob) => b }));
+vi.mock('../lib/image', () => ({
+  downscale: async (b: Blob) => b,
+  crop: async (b: Blob) => b,
+  frameBox: () => ({ x: 0.19, y: 0.2, w: 0.62, h: 0.6 }),
+}));
 vi.mock('../stores/nav', () => ({ closeAdd: h.closeAdd }));
 vi.mock('../stores/wines', async () => {
   const { writable: w } = await import('svelte/store');

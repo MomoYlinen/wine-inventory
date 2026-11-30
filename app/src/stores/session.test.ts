@@ -4,7 +4,7 @@ import { get } from 'svelte/store';
 // The real client is never built in tests; the module's default instance gets an inert one.
 vi.mock('../lib/supabase', () => ({
   supabase: { auth: { onAuthStateChange: () => ({}), getSession: async () => ({ data: { session: null } }) } },
-  api: {},
+  api: { listWines: async () => [{ id: 'x', producer: 'P', name: '', inStock: 1 }] },
 }));
 
 import { createSession, resetApp, type SessionClient } from './session';
@@ -44,11 +44,12 @@ let s: ReturnType<typeof createSession>;
 let isOnline = true;
 const win = new EventTarget();
 const afterSignOut = vi.fn();
+const afterMember = vi.fn();
 const make = (client: SessionClient, currentMember: () => Promise<typeof member | null>) =>
-  createSession(client, { currentMember }, { online: () => isOnline, win, afterSignOut });
+  createSession(client, { currentMember }, { online: () => isOnline, win, afterSignOut, afterMember });
 
 describe('session', () => {
-  beforeEach(() => { vi.useRealTimers(); isOnline = true; afterSignOut.mockReset(); });
+  beforeEach(() => { vi.useRealTimers(); isOnline = true; afterSignOut.mockReset(); afterMember.mockReset(); });
   afterEach(() => localStorage.clear());
 
   it('is ready with the member after the initial session lookup, and caches the member', async () => {
@@ -230,8 +231,34 @@ describe('session', () => {
     });
   });
 
+  it('a sign-out the server triggers resets the app like "Kirjaudu ulos" does', async () => {
+    const f = fakeClient();
+    s = make(f.client, async () => member);
+    await settle();
+    offlineCache.save('wines', [1]);
+    offlineCache.save('wine:w1', { a: 1 });
+    f.emit('SIGNED_OUT', null);
+    expect(get(s.session).status).toBe('signedOut');
+    expect(afterSignOut).toHaveBeenCalledTimes(1);
+    expect(offlineCache.read('wines')).toBeNull();
+    expect(offlineCache.read('wine:w1')).toBeNull();
+    expect(offlineCache.read('member')).toBeNull();
+  });
+
+  it('tells the app when the member has been confirmed, so the list can refresh', async () => {
+    s = make(fakeClient().client, async () => member);
+    await settle();
+    expect(afterMember).toHaveBeenCalledTimes(1);
+    afterMember.mockReset();
+    const g = fakeClient();
+    s = make(g.client, async () => null); // not a member: nothing to refresh
+    await settle();
+    expect(afterMember).not.toHaveBeenCalled();
+  });
+
   it('resetApp empties the list, dismisses the toast and goes to #/', async () => {
-    wines.patchStock('x', 1);
+    await wines.ensureLoaded();
+    expect(get(wines).length).toBe(1); // there is a list to empty
     show('Merkitty juoduksi', { undo: () => {} });
     window.location.hash = '#/viini/laroque';
     resetApp();

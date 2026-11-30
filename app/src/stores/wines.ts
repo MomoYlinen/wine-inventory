@@ -18,7 +18,15 @@ interface Env {
   win: EventTarget;
   now: () => number;
   online: () => boolean;
+  /** Runs `fn` after `ms` (a timer; replaceable in tests). */
+  later?: (fn: () => void, ms: number) => void;
 }
+
+/** Coming back to the app does not reload a list that was loaded less than this ago. */
+export const REVISIT_MS = 3000;
+
+/** How long after a failed background refresh the one automatic retry runs. */
+export const RETRY_MS = 5000;
 
 /**
  * The one wine list (with finished wines; screens filter it). The first load shows a spinner; later loads
@@ -37,10 +45,25 @@ export function createWines(
   const state = writable<ListState>({ status: 'idle', error: '' });
   let lastOk = 0;
   let inflight: Promise<void> | null = null;
+  let queued: Promise<void> | null = null; // one more load, asked for while `inflight` was running
+  let retried = false; // the one automatic retry after a network failure has been used
   let generation = 0; // bumped by reset() so an answer still in flight is dropped
+  const later = env.later ?? ((fn: () => void, ms: number) => void setTimeout(fn, ms));
 
-  function fetchList(): Promise<void> {
-    if (inflight) return inflight;
+  /**
+   * Loads the list. While a request is running, `fresh` asks for one more after it (the running one
+   * may have started before the change the caller wants to see); otherwise the running one is shared.
+   */
+  function fetchList(fresh = false): Promise<void> {
+    if (inflight) {
+      if (!fresh) return inflight;
+      const mine = generation;
+      queued ??= inflight.then(() => {
+        queued = null;
+        return mine === generation && get(state).status !== 'idle' ? fetchList() : undefined;
+      });
+      return queued;
+    }
     const mine = generation;
     let first = get(state).status !== 'ready';
     // Opening offline: show the saved list at once. The request may wait a long time first
@@ -61,11 +84,20 @@ export function createWines(
         lastOk = env.now();
         list.set(rows);
         offline.set(false);
+        retried = false;
         state.set({ status: 'ready', error: '' });
       } catch (e) {
         if (mine !== generation) return;
         if (!first) {
-          offline.set(true); // keep showing the list we have
+          // Keep showing the list we have. Only a network failure means "no connection";
+          // then try once more shortly, so a brief blip does not leave the banner up.
+          if ((e as { code?: string }).code === 'network') {
+            offline.set(true);
+            if (!retried) {
+              retried = true;
+              later(() => { if (mine === generation && get(state).status === 'ready') void fetchList(); }, RETRY_MS);
+            }
+          }
           return;
         }
         const saved = offlineCache.read<WineListItem[]>('wines');
@@ -95,7 +127,17 @@ export function createWines(
 
   /** Background reload that keeps the current list. Does nothing until someone has asked for the list. */
   function refresh(): Promise<void> {
-    return get(state).status === 'idle' ? Promise.resolve() : fetchList();
+    return get(state).status === 'idle' ? Promise.resolve() : fetchList(true);
+  }
+
+  /**
+   * Coming back to the app: reload, unless a load is running or has just finished. Two signals arrive
+   * then (the page becomes visible, and the session is confirmed), and one load serves both.
+   */
+  function revisit(): Promise<void> {
+    if (get(state).status === 'idle') return Promise.resolve();
+    if (inflight) return inflight;
+    return env.now() - lastOk < REVISIT_MS ? Promise.resolve() : fetchList();
   }
 
   function patchStock(id: string, inStock: number): void {
@@ -106,6 +148,8 @@ export function createWines(
   function reset(): void {
     generation++;
     inflight = null;
+    queued = null;
+    retried = false;
     lastOk = 0;
     list.set([]);
     offline.set(false);
@@ -113,12 +157,12 @@ export function createWines(
   }
 
   env.doc.addEventListener('visibilitychange', () => {
-    if (env.doc.visibilityState === 'visible') void refresh();
+    if (env.doc.visibilityState === 'visible') void revisit();
   });
   env.win.addEventListener('online', () => void refresh());
 
   return {
-    wines: { subscribe: list.subscribe, ensureLoaded, refresh, patchStock, reset },
+    wines: { subscribe: list.subscribe, ensureLoaded, refresh, revisit, patchStock, reset },
     offline: { subscribe: offline.subscribe },
     listState: { subscribe: state.subscribe },
   };

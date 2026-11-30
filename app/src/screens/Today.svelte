@@ -14,6 +14,8 @@
   const hello = $derived(name ? `${greeting(new Date().getHours())}, ${name}` : greeting(new Date().getHours()));
   const card = $derived(mainCard($wines));
   const recent = $derived(recentlyAdded($wines));
+  /** Wines whose photo did not load: they fall back to the colour thumbnail. */
+  const photoFailed = $state<Record<string, boolean>>({});
 
   onMount(() => void wines.ensureLoaded());
 </script>
@@ -62,10 +64,15 @@
       <div class="shead"><h2>Viimeksi lisätyt</h2></div>
       <ul class="card list">
         {#each recent as w (w.id)}
+          {@const photo = w.photoUrl && !photoFailed[w.id] ? w.photoUrl : null}
           <li>
             <button class="row" onclick={() => openWine(w.id)}>
-              <span class="thumb" aria-hidden="true" style:background={TYPES[w.type].color} style:color={TYPES[w.type].onColor}>
-                <svg width="16" height="26" viewBox="0 0 22 34" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M8 1h6v7c0 2 4 3 4 8v15a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V16c0-5 4-6 4-8V1z"></path><path d="M4 20h14"></path></svg>
+              <span class="thumb" class:studio={!!photo} aria-hidden="true" style:background={photo ? undefined : TYPES[w.type].color} style:color={TYPES[w.type].onColor}>
+                {#if photo}
+                  <img class={w.photoKind === 'web' ? 'web' : 'own'} src={photo} alt="" loading="lazy" onerror={() => (photoFailed[w.id] = true)} />
+                {:else}
+                  <svg width="16" height="26" viewBox="0 0 22 34" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M8 1h6v7c0 2 4 3 4 8v15a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V16c0-5 4-6 4-8V1z"></path><path d="M4 20h14"></path></svg>
+                {/if}
               </span>
               <span class="who">
                 <span class="name">{title(w)}</span>
@@ -196,6 +203,10 @@
     justify-content: center;
     box-shadow: inset 0 0.0625rem 0 rgba(255, 255, 255, 0.35);
   }
+  .thumb.studio { background: linear-gradient(180deg, var(--studio-a), var(--studio-b)); overflow: hidden; }
+  .thumb img { display: block; }
+  .thumb img.web { height: 3rem; max-width: 90%; object-fit: contain; mix-blend-mode: multiply; }
+  .thumb img.own { width: 100%; height: 100%; object-fit: cover; }
   .who { min-width: 0; }
   .name {
     display: -webkit-box;

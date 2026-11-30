@@ -1,7 +1,9 @@
-// Read a wine-label photo with the Anthropic Messages API (vision + web search for a shop price).
+// Read a wine-label photo with the Anthropic Messages API (vision + web search for a shop price
+// and a page with a bottle photo).
 // parseLabelResponse is pure; readLabel does the HTTP calls through an injected fetch.
 // Errors are thrown as Error('reader_failed').
 import { encodeBase64 } from "@std/encoding/base64";
+import { isAllowedUrl } from "./photo_fetch.ts";
 
 export const LABEL_MODEL = "claude-sonnet-5-5";
 export const CONFIDENCE_MIN = 0.6;
@@ -18,7 +20,6 @@ const COLORS = [
   "sweet",
   "orange",
 ] as const;
-const PRICE_DOMAINS = ["alko.fi", "tallink.com", "tallinksilja.com"];
 
 export interface WineDraft {
   producer: string;
@@ -43,8 +44,23 @@ export interface RefPriceFields {
   ref_price_url: string;
   ref_price_checked_at: string;
 }
+/** A rectangle as fractions (0–1) of the photo's width and height. */
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
 export type LabelResult =
-  | { status: "read"; wine: WineDraft; price: RefPriceFields | null }
+  | {
+    status: "read";
+    wine: WineDraft;
+    price: RefPriceFields | null;
+    /** A page whose main picture is a clean bottle photo of this wine, when the model found one. */
+    photoPageUrl: string | null;
+    /** Where the label sits in the member's photo, when the model could tell. */
+    labelBox: Box | null;
+  }
   | { status: "unreadable" };
 
 type Obj = Record<string, unknown>;
@@ -151,6 +167,44 @@ function cleanPrice(i: Obj, today: string): RefPriceFields | null {
   };
 }
 
+/** The page to fetch a bottle photo from: https only, no credentials, a public host. */
+export function cleanPhotoPageUrl(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  let u: URL;
+  try {
+    u = new URL(v);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:" || u.username || u.password) return null;
+  return isAllowedUrl(u.href) ? u.href : null;
+}
+
+const MIN_BOX_SIDE = 0.05;
+/** A "label" covering this much of the photo is the whole photo: cutting to it would keep the surroundings. */
+const MAX_BOX_AREA = 0.9;
+const BOX_SLACK = 0.02;
+const r4 = (n: number) => Math.round(n * 10000) / 10000;
+
+/** A usable label rectangle, clamped to the image; null when the model's numbers make no sense. */
+function cleanBox(v: unknown): Box | null {
+  if (!isObj(v)) return null;
+  const x = num(v.x), y = num(v.y), w = num(v.w), h = num(v.h);
+  if (
+    x === undefined || y === undefined || w === undefined || h === undefined
+  ) return null;
+  if (x < 0 || y < 0 || x >= 1 || y >= 1) return null;
+  if (w < MIN_BOX_SIDE || h < MIN_BOX_SIDE) return null;
+  if (x + w > 1 + BOX_SLACK || y + h > 1 + BOX_SLACK) return null;
+  if (Math.min(w, 1 - x) * Math.min(h, 1 - y) >= MAX_BOX_AREA) return null;
+  return {
+    x: r4(x),
+    y: r4(y),
+    w: r4(Math.min(w, 1 - x)),
+    h: r4(Math.min(h, 1 - y)),
+  };
+}
+
 function findRecord(body: unknown): Obj | null {
   if (!isObj(body) || !Array.isArray(body.content)) return null;
   for (const b of body.content) {
@@ -171,7 +225,13 @@ export function parseLabelResponse(body: unknown, today: string): LabelResult {
   }
   const wine = cleanDraft(input, today);
   if (!wine) return { status: "unreadable" };
-  return { status: "read", wine, price: cleanPrice(input, today) };
+  return {
+    status: "read",
+    wine,
+    price: cleanPrice(input, today),
+    photoPageUrl: cleanPhotoPageUrl(input.photo_page_url),
+    labelBox: cleanBox(input.label_box),
+  };
 }
 
 const SYSTEM = [
@@ -179,8 +239,10 @@ const SYSTEM = [
   "Read only what is printed on the label; never invent a producer, name or vintage.",
   "Fill the remaining specs (grapes, region, appellation, style, abv, drinking window, pairings, description) from your wine knowledge.",
   "Write style, pairings, description and country in Finnish. Keep grape, producer and place names in their original form.",
-  "Then search the web once for the current price on alko.fi or Tallink Silja's shop pages. Use a price only if the page clearly shows this producer, wine and vintage (or the wine is non-vintage).",
+  "Then search the web for the current price on alko.fi or Tallink Silja's shop pages. Use a price only if the page clearly shows this producer, wine and vintage (or the wine is non-vintage).",
   "Never guess a price: if you are not sure, leave price_eur and price_url out.",
+  "Also look for a web page whose main picture is a clean bottle photo of exactly this producer and wine (the producer's own site or a shop). Give it as photo_page_url; if you did not find one, leave it out.",
+  "Give label_box: where the label is in the photo, as fractions (0 to 1) of the photo's width and height, measured from its top left corner.",
   "Finish by calling the record_wine tool exactly once. If the picture is not a wine label, call it with is_wine_label false.",
 ].join("\n");
 
@@ -235,6 +297,23 @@ const RECORD_WINE_TOOL = {
         type: "string",
         description: "The shop page showing that price.",
       },
+      photo_page_url: {
+        type: "string",
+        description:
+          "A page whose main picture is a clean bottle photo of exactly this wine. Leave out if none.",
+      },
+      label_box: {
+        type: "object",
+        description:
+          "The label's rectangle in the photo, as fractions 0 to 1 of its width and height.",
+        properties: {
+          x: { type: "number", description: "Left edge." },
+          y: { type: "number", description: "Top edge." },
+          w: { type: "number", description: "Width." },
+          h: { type: "number", description: "Height." },
+        },
+        required: ["x", "y", "w", "h"],
+      },
     },
     required: ["is_wine_label", "confidence"],
   },
@@ -270,8 +349,7 @@ export async function readLabel(
     {
       type: "web_search_20260209",
       name: "web_search",
-      max_uses: 2,
-      allowed_domains: PRICE_DOMAINS,
+      max_uses: 3,
     },
   ];
   const fail = (why: string): never => {

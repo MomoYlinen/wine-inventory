@@ -107,4 +107,16 @@ describe('Today', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Yritä uudelleen' }));
     expect(await screen.findByText('Mitä avataan tänään?')).toBeTruthy();
   });
+
+  it('shows the photo in the small thumbnail of a recent wine that has one', async () => {
+    const { container } = await show(demo.map((w) => ({ ...w, photoUrl: 'https://example.test/l.jpg', photoKind: 'web' as const })));
+    const thumbs = [...container.querySelectorAll('.thumb')];
+    expect(thumbs.length).toBe(3);
+    for (const t of thumbs) {
+      expect(t.classList.contains('studio')).toBe(true);
+      expect(t.querySelector('img')!.getAttribute('alt')).toBe('');
+    }
+    await fireEvent.error(thumbs[0].querySelector('img')!);
+    expect(container.querySelector('.thumb')!.classList.contains('studio')).toBe(false);
+  });
 });

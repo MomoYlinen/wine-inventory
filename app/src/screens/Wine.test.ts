@@ -8,14 +8,26 @@ import type { WineDetail } from '../lib/types';
 const h = vi.hoisted(() => ({
   api: {
     getWine: vi.fn(), drinkBottle: vi.fn(), reviewWine: vi.fn(), undoLast: vi.fn(), markVerified: vi.fn(),
+    uploadLabel: vi.fn(), clearPhoto: vi.fn(), restorePhoto: vi.fn(),
   },
   back: vi.fn(),
   patchStock: vi.fn(),
   refresh: vi.fn(),
   from: { current: 'cellar' as 'cellar' | 'today' },
+  list: { set: (_rows: { id: string; photoPath: string | null }[]) => {} },
 }));
 vi.mock('../lib/supabase', () => ({ api: h.api }));
-vi.mock('../stores/wines', () => ({ wines: { patchStock: h.patchStock, refresh: h.refresh } }));
+vi.mock('../lib/image', () => ({
+  downscale: async (b: Blob) => b,
+  crop: async (b: Blob) => b,
+  frameBox: () => ({ x: 0.19, y: 0.2, w: 0.62, h: 0.6 }),
+}));
+vi.mock('../stores/wines', async () => {
+  const { writable: w } = await import('svelte/store');
+  const list = w<{ id: string; photoPath: string | null }[]>([]);
+  h.list.set = list.set;
+  return { wines: { subscribe: list.subscribe, patchStock: h.patchStock, refresh: h.refresh } };
+});
 vi.mock('../stores/nav', async () => {
   const { writable: w } = await import('svelte/store');
   return { back: h.back, nav: { subscribe: (fn: (v: unknown) => void) => w({ from: h.from.current, wineId: 'x' }).subscribe(fn) } };
@@ -48,6 +60,7 @@ describe('Wine page', () => {
     h.patchStock.mockReset();
     h.refresh.mockReset();
     h.from.current = 'cellar';
+    h.list.set([]);
   });
 
   it('renders every fixture wine without undefined, null or NaN', async () => {
@@ -58,6 +71,28 @@ describe('Wine page', () => {
       expect(container.textContent).not.toMatch(/undefined|null|NaN/);
       unmount();
     }
+  });
+
+  it('shows a photo that arrives while the page is open (the automatic photo after adding a wine)', async () => {
+    const { container } = await open('laroque');
+    expect(container.querySelector('.hero')!.classList.contains('studio')).toBe(false);
+    expect(screen.getByRole('button', { name: 'Lisää kuva' })).toBeTruthy();
+    h.api.getWine.mockResolvedValue({ ...byId(demo, 'laroque'), photoPath: 'laroque-1.jpg', photoUrl: 'https://example.test/l.jpg', photoKind: 'web' });
+    h.list.set([{ id: 'laroque', photoPath: 'laroque-1.jpg' }]); // the list reloaded and now knows of a photo
+    await waitFor(() => expect(container.querySelector('.hero')!.classList.contains('studio')).toBe(true));
+    expect(screen.getByRole('button', { name: 'Vaihda kuva' })).toBeTruthy();
+    expect(h.api.getWine).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks once, not in a loop, when the list and the wine disagree about the photo', async () => {
+    await open('laroque');
+    h.list.set([{ id: 'laroque', photoPath: 'gone.jpg' }]); // the wine itself still has none
+    await waitFor(() => expect(h.api.getWine).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(h.api.getWine).toHaveBeenCalledTimes(2);
+    h.list.set([{ id: 'other', photoPath: 'x.jpg' }, { id: 'laroque', photoPath: null }]); // agreement again: nothing to do
+    await new Promise((r) => setTimeout(r, 20));
+    expect(h.api.getWine).toHaveBeenCalledTimes(2);
   });
 
   it('has one h1 named by title and vintage, and h2s for Tiedot, Arviot and Historia', async () => {
@@ -133,6 +168,32 @@ describe('Wine page', () => {
     unmount();
     await open('schneider');
     expect(screen.getByText('Ei vielä arvioita. Kerro Claudelle, miltä viini maistui.')).toBeTruthy();
+  });
+
+  it('shows a web photo in the studio hero, and an own photo as a card', async () => {
+    h.api.getWine.mockResolvedValue({ ...byId(demo, 'laroque'), photoUrl: 'https://example.test/l.jpg', photoKind: 'web' });
+    const a = render(Wine, { id: 'laroque' });
+    const img = await waitFor(() => { const i = a.container.querySelector('.hero img'); expect(i).toBeTruthy(); return i as HTMLImageElement; });
+    expect(a.container.querySelector('.hero')!.classList.contains('studio')).toBe(true);
+    expect(img.classList.contains('web')).toBe(true);
+    a.unmount();
+    h.api.getWine.mockResolvedValue({ ...byId(demo, 'laroque'), photoUrl: 'https://example.test/l.jpg', photoKind: null });
+    const b = render(Wine, { id: 'laroque' });
+    const img2 = await waitFor(() => { const i = b.container.querySelector('.hero img'); expect(i).toBeTruthy(); return i as HTMLImageElement; });
+    expect(img2.classList.contains('own')).toBe(true);
+    expect(b.container.querySelector('.hero')!.classList.contains('studio')).toBe(true);
+  });
+
+  it('keeps the colour hero for a wine without a photo, and returns to it when the photo fails', async () => {
+    const first = await open('laroque');
+    expect(first.container.querySelector('.hero')!.classList.contains('studio')).toBe(false);
+    first.unmount();
+    h.api.getWine.mockResolvedValue({ ...byId(demo, 'laroque'), photoUrl: 'https://example.test/l.jpg', photoKind: 'web' });
+    const r = render(Wine, { id: 'laroque' });
+    const img = await waitFor(() => { const i = r.container.querySelector('.hero img'); expect(i).toBeTruthy(); return i as HTMLImageElement; });
+    await fireEvent.error(img);
+    expect(r.container.querySelector('.hero')!.classList.contains('studio')).toBe(false);
+    expect(r.container.querySelector('.hero img')).toBeNull();
   });
 
   it('falls back to the type colour when the photo fails', async () => {
@@ -432,6 +493,93 @@ describe('Wine page', () => {
       await waitFor(() => expect(screen.getByRole('button', { name: '✓ Tiedot oikein' })).toBeTruthy());
       expect(toastText()).toBe('Yhteys katkesi. Yritä uudelleen.');
       expect(h.refresh).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('Vaihda kuva', () => {
+    const withPhoto = () => ({ ...byId(demo, 'laroque'), photoPath: 'laroque-1.jpg', photoUrl: 'https://example.test/l.jpg', photoKind: 'web' as const });
+
+    it('offers "Lisää kuva" without a photo and "Vaihda kuva" with one', async () => {
+      const a = await open('laroque');
+      expect(screen.getByRole('button', { name: 'Lisää kuva' })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Vaihda kuva' })).toBeNull();
+      a.unmount();
+      h.api.getWine.mockResolvedValue(withPhoto());
+      render(Wine, { id: 'laroque' });
+      expect(await screen.findByRole('button', { name: 'Vaihda kuva' })).toBeTruthy();
+    });
+
+    it('opens a sheet with the three choices; "Poista kuva" only when there is a photo', async () => {
+      const a = await open('laroque');
+      await fireEvent.click(screen.getByRole('button', { name: 'Lisää kuva' }));
+      const sheet = screen.getByRole('dialog', { name: 'Lisää kuva' });
+      expect(within(sheet).getByRole('button', { name: 'Ota uusi kuva' })).toBeTruthy();
+      expect(within(sheet).getByRole('button', { name: 'Valitse kuvista' })).toBeTruthy();
+      expect(within(sheet).queryByRole('button', { name: 'Poista kuva' })).toBeNull();
+      expect((a.container.querySelector('main') as HTMLElement).inert).toBe(true);
+      a.unmount();
+      h.api.getWine.mockResolvedValue(withPhoto());
+      render(Wine, { id: 'laroque' });
+      await fireEvent.click(await screen.findByRole('button', { name: 'Vaihda kuva' }));
+      expect(within(screen.getByRole('dialog', { name: 'Vaihda kuva' })).getByRole('button', { name: 'Poista kuva' })).toBeTruthy();
+    });
+
+    it('closes on Escape and gives focus back to the button', async () => {
+      await open('laroque');
+      const button = screen.getByRole('button', { name: 'Lisää kuva' });
+      await fireEvent.click(button);
+      await fireEvent.keyDown(screen.getByRole('dialog', { name: 'Lisää kuva' }), { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Lisää kuva' })).toBeNull());
+      await waitFor(() => expect(document.activeElement).toBe(button));
+    });
+
+    it('removes the photo: clears it, reloads the wine and the list, and toasts with Kumoa', async () => {
+      h.api.getWine.mockResolvedValue(withPhoto());
+      h.api.clearPhoto.mockResolvedValue({ path: 'laroque-1.jpg', kind: 'web' });
+      render(Wine, { id: 'laroque' });
+      await fireEvent.click(await screen.findByRole('button', { name: 'Vaihda kuva' }));
+      h.api.getWine.mockResolvedValue({ ...byId(demo, 'laroque') });
+      const before = h.api.getWine.mock.calls.length;
+      await fireEvent.click(screen.getByRole('button', { name: 'Poista kuva' }));
+      await waitFor(() => expect(h.api.clearPhoto).toHaveBeenCalledWith('laroque'));
+      await waitFor(() => expect(toastText()).toBe('Kuva poistettu'));
+      expect(get(toast)?.undo).toBeTypeOf('function');
+      await waitFor(() => expect(h.api.getWine.mock.calls.length).toBeGreaterThan(before));
+      expect(h.refresh).toHaveBeenCalled();
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Vaihda kuva' })).toBeNull());
+      expect(await screen.findByRole('button', { name: 'Lisää kuva' })).toBeTruthy();
+    });
+
+    it('stores a picked photo and says "Kuva vaihdettu"', async () => {
+      h.api.uploadLabel.mockResolvedValue(undefined);
+      const { container } = await open('laroque');
+      await fireEvent.click(screen.getByRole('button', { name: 'Lisää kuva' }));
+      const input = document.querySelector('[role="dialog"] input[type="file"]') as HTMLInputElement;
+      const file = new File(['f'], 'pullo.jpg', { type: 'image/jpeg' });
+      Object.defineProperty(input, 'files', { value: [file], configurable: true });
+      await fireEvent.change(input);
+      await waitFor(() => expect(h.api.uploadLabel).toHaveBeenCalledWith('laroque', file));
+      await waitFor(() => expect(toastText()).toBe('Kuva vaihdettu'));
+      void container;
+    });
+
+    it('opens the camera for "Ota uusi kuva" and closes it on Peruuta', async () => {
+      await open('laroque');
+      await fireEvent.click(screen.getByRole('button', { name: 'Lisää kuva' }));
+      await fireEvent.click(screen.getByRole('button', { name: 'Ota uusi kuva' }));
+      const cam = await screen.findByRole('dialog', { name: 'Ota uusi kuva' });
+      expect(within(cam).getByRole('button', { name: 'Ota kuva' })).toBeTruthy();
+      await fireEvent.click(within(cam).getByRole('button', { name: 'Peruuta' }));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Ota uusi kuva' })).toBeNull());
+    });
+
+    it('says so when the photo cannot be stored', async () => {
+      h.api.clearPhoto.mockRejectedValue(new AppError('network'));
+      h.api.getWine.mockResolvedValue(withPhoto());
+      render(Wine, { id: 'laroque' });
+      await fireEvent.click(await screen.findByRole('button', { name: 'Vaihda kuva' }));
+      await fireEvent.click(screen.getByRole('button', { name: 'Poista kuva' }));
+      await waitFor(() => expect(toastText()).toBe('Kuvaa ei voitu tallentaa. Yritä uudelleen.'));
     });
   });
 });

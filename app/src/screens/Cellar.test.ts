@@ -184,6 +184,24 @@ describe('Cellar', () => {
     expect(h.ensureLoaded).toHaveBeenCalledTimes(1);
   });
 
+  it('draws a photo tile in the studio look, by kind, with the vintage in the text line', async () => {
+    const web = await show([{ ...demo[0], photoUrl: 'https://example.test/l.jpg', photoKind: 'web' }]);
+    expect(web.container.querySelector('.art')!.classList.contains('studio')).toBe(true);
+    expect(web.container.querySelector('.art img')!.classList.contains('web')).toBe(true);
+    expect(web.container.querySelector('.place')!.textContent).toBe('2019 · Saint-Émilion Grand Cru');
+    web.unmount();
+    const own = await show([{ ...demo[0], photoUrl: 'https://example.test/l.jpg', photoKind: null }]);
+    expect(own.container.querySelector('.art img')!.classList.contains('own')).toBe(true);
+  });
+
+  it('goes back to the colour tile, numerals and plain place line when the photo fails', async () => {
+    const { container } = await show([{ ...demo[0], photoUrl: 'https://example.test/l.jpg', photoKind: 'web' }]);
+    await fireEvent.error(container.querySelector('img')!);
+    expect(container.querySelector('.art')!.classList.contains('studio')).toBe(false);
+    expect(container.querySelector('.vint')?.textContent).toBe('2019');
+    expect(container.querySelector('.place')!.textContent).toBe('Saint-Émilion Grand Cru');
+  });
+
   it('puts a photo in the art block, and falls back when it fails', async () => {
     const { container } = await show([{ ...demo[0], photoUrl: 'https://example.test/l.jpg' }]);
     const img = container.querySelector('img')!;

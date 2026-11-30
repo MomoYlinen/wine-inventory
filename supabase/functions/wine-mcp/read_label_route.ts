@@ -149,5 +149,12 @@ export async function handleReadLabel(
       color: r.color,
       in_stock: r.in_stock,
     }));
-  return reply({ status: "read", wine, price, candidates }, 200);
+  return reply({
+    status: "read",
+    wine,
+    price,
+    candidates,
+    photo_page_url: result.photoPageUrl,
+    label_box: result.labelBox,
+  }, 200);
 }

@@ -3,14 +3,14 @@ import { get } from 'svelte/store';
 
 vi.mock('../lib/supabase', () => ({ api: {} })); // the real client is never built in tests
 
-import { createWines, STALE_MS } from './wines';
+import { createWines, REVISIT_MS, STALE_MS } from './wines';
 import { AppError } from '../lib/errors';
 import * as offlineCache from '../lib/offline';
 import type { WineListItem } from '../lib/types';
 
 const w = (id: string, inStock: number): WineListItem => ({
   id, producer: 'P', name: id, vintage: null, type: 'red', country: null, region: null, appellation: null,
-  inStock, specsVerified: false, photoPath: null, photoUrl: null, lastPurchaseAt: null,
+  inStock, specsVerified: false, photoPath: null, photoUrl: null, photoKind: null, lastPurchaseAt: null,
 });
 
 /** A store with its own document/window stand-ins and clock. */
@@ -19,8 +19,10 @@ function setup(listWines: (includeFinished: boolean) => Promise<WineListItem[]>,
   const win = new EventTarget();
   let now = 1_000_000;
   const api = { listWines: vi.fn(listWines) };
-  const store = createWines(api, { doc, win, now: () => now, online: opts.online ?? (() => true) });
-  return { ...store, api, doc, win, tick: (ms: number) => { now += ms; } };
+  const timers: { fn: () => void; ms: number }[] = [];
+  const later = (fn: () => void, ms: number) => { timers.push({ fn, ms }); };
+  const store = createWines(api, { doc, win, now: () => now, online: opts.online ?? (() => true), later });
+  return { ...store, api, doc, win, timers, tick: (ms: number) => { now += ms; } };
 }
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
@@ -100,6 +102,7 @@ describe('wines store', () => {
     s.doc.dispatchEvent(new Event('visibilitychange'));
     await flush();
     expect(s.api.listWines).toHaveBeenCalledTimes(1);
+    s.tick(REVISIT_MS + 1);
     s.doc.visibilityState = 'visible';
     s.doc.dispatchEvent(new Event('visibilitychange'));
     await flush();
@@ -107,6 +110,33 @@ describe('wines store', () => {
     s.win.dispatchEvent(new Event('online'));
     await flush();
     expect(s.api.listWines).toHaveBeenCalledTimes(3);
+  });
+
+  it('coming back to the app loads the list once, although two signals arrive (visible, and the session check)', async () => {
+    let release!: (rows: WineListItem[]) => void;
+    const s = setup(async () => [w('a', 1)]);
+    await s.wines.ensureLoaded();
+    s.tick(60_000);
+    s.api.listWines.mockImplementation(() => new Promise<WineListItem[]>((r) => { release = r; }));
+    s.doc.dispatchEvent(new Event('visibilitychange')); // starts a load
+    void s.wines.revisit();                             // the session check arrives while it runs
+    await flush();
+    expect(s.api.listWines).toHaveBeenCalledTimes(2);
+    release([w('a', 1)]);
+    await flush();
+    void s.wines.revisit();                             // …or just after it finished
+    await flush();
+    expect(s.api.listWines).toHaveBeenCalledTimes(2);
+    s.tick(REVISIT_MS + 1);
+    void s.wines.revisit();
+    await flush();
+    expect(s.api.listWines).toHaveBeenCalledTimes(3);
+  });
+
+  it('revisit does nothing before anything asked for the list', async () => {
+    const s = setup(async () => [w('a', 1)]);
+    await s.wines.revisit();
+    expect(s.api.listWines).not.toHaveBeenCalled();
   });
 
   it('does not load on events before anything asked for the list (signed out)', async () => {
@@ -140,14 +170,58 @@ describe('wines store', () => {
     expect(get(s.offline)).toBe(true);
   });
 
-  it('runs one request at a time', async () => {
-    let release!: (v: WineListItem[]) => void;
-    const s = setup(() => new Promise((r) => { release = r; }));
+  it('a refresh asked for while a request is running runs once more afterwards, and its answer wins', async () => {
+    const releases: ((v: WineListItem[]) => void)[] = [];
+    const s = setup(() => new Promise((r) => { releases.push(r); }));
     const a = s.wines.ensureLoaded();
     const b = s.wines.refresh();
-    release([w('a', 1)]);
-    await Promise.all([a, b]);
+    void s.wines.refresh(); // a third ask is folded into the queued one
     expect(s.api.listWines).toHaveBeenCalledTimes(1);
+    releases[0]([w('a', 1)]); // started before the write the refresh was asked for
+    await a;
+    await vi.waitFor(() => expect(s.api.listWines).toHaveBeenCalledTimes(2));
+    releases[1]([w('a', 2)]);
+    await b;
+    await vi.waitFor(() => expect(get(s.wines)[0].inStock).toBe(2));
+    expect(s.api.listWines).toHaveBeenCalledTimes(2);
+  });
+
+  it('a background refresh that fails for a reason other than the network does not say "no connection"', async () => {
+    let fail = false;
+    const s = setup(async () => { if (fail) throw new AppError('generic'); return [w('a', 2)]; });
+    await s.wines.ensureLoaded();
+    fail = true;
+    await s.wines.refresh();
+    expect(get(s.offline)).toBe(false);
+    expect(get(s.wines).map((x) => x.id)).toEqual(['a']);
+    expect(s.timers).toEqual([]);
+  });
+
+  it('after a network failure it tries once more 5 s later and clears "no connection" when that works', async () => {
+    let fail = false;
+    const s = setup(async () => { if (fail) throw new AppError('network'); return [w('a', 2)]; });
+    await s.wines.ensureLoaded();
+    fail = true;
+    await s.wines.refresh();
+    expect(get(s.offline)).toBe(true);
+    expect(s.timers.map((t) => t.ms)).toEqual([5000]);
+    fail = false;
+    s.timers[0].fn();
+    await vi.waitFor(() => expect(get(s.offline)).toBe(false));
+    expect(s.api.listWines).toHaveBeenCalledTimes(3);
+  });
+
+  it('retries only once in a row', async () => {
+    let fail = false;
+    const s = setup(async () => { if (fail) throw new AppError('network'); return [w('a', 2)]; });
+    await s.wines.ensureLoaded();
+    fail = true;
+    await s.wines.refresh();
+    s.timers[0].fn(); // the one retry also fails
+    await vi.waitFor(() => expect(s.api.listWines).toHaveBeenCalledTimes(3));
+    await flush();
+    expect(s.timers.length).toBe(1);
+    expect(get(s.offline)).toBe(true);
   });
 
   it('patchStock changes one wine', async () => {

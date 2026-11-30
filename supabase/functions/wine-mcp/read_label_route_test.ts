@@ -181,7 +181,13 @@ Deno.test("an unreadable label is 200 unreadable", async () => {
 
 Deno.test("a read label returns only candidates with the same vintage", async () => {
   const { call, calls } = setup({
-    result: { status: "read", wine: { ...WINE, vintage: 2020 }, price: null },
+    result: {
+      status: "read",
+      wine: { ...WINE, vintage: 2020 },
+      price: null,
+      photoPageUrl: null,
+      labelBox: null,
+    },
   });
   const r = await call();
   assertEquals(r.status, 200);
@@ -208,7 +214,13 @@ Deno.test("a read label returns only candidates with the same vintage", async ()
 
 Deno.test("a draft without a vintage keeps all candidates", async () => {
   const { call } = setup({
-    result: { status: "read", wine: WINE, price: null },
+    result: {
+      status: "read",
+      wine: WINE,
+      price: null,
+      photoPageUrl: null,
+      labelBox: null,
+    },
   });
   const body = await (await call()).json();
   assertEquals(body.candidates.map((c: { wine_id: string }) => c.wine_id), [
@@ -296,7 +308,13 @@ Deno.test("an unexpected counter failure is 502 and logs the database error code
 Deno.test("a find_wines failure still answers read with no candidates and logs the code", async () => {
   const { call } = setup({
     findError: true,
-    result: { status: "read", wine: WINE, price: null },
+    result: {
+      status: "read",
+      wine: WINE,
+      price: null,
+      photoPageUrl: null,
+      labelBox: null,
+    },
   });
   const cap = captureErrors();
   let r: Response;
@@ -309,4 +327,21 @@ Deno.test("a find_wines failure still answers read with no candidates and logs t
   assertEquals((await r.json()).candidates, []);
   assertEquals(cap.lines.length, 1);
   assert(cap.lines[0].includes("42883"), cap.lines[0]);
+});
+
+Deno.test("a read label passes the photo page and the label box on", async () => {
+  const { call } = setup({
+    result: {
+      status: "read",
+      wine: WINE,
+      price: null,
+      photoPageUrl: "https://producer.example/wine",
+      labelBox: { x: 0.2, y: 0.3, w: 0.5, h: 0.4 },
+    },
+  });
+  const r = await call();
+  assertEquals(r.status, 200);
+  const body = await r.json();
+  assertEquals(body.photo_page_url, "https://producer.example/wine");
+  assertEquals(body.label_box, { x: 0.2, y: 0.3, w: 0.5, h: 0.4 });
 });

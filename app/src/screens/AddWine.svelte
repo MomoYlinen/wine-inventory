@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { onDestroy, tick } from 'svelte';
+  import { tick } from 'svelte';
   import Chip from '../components/Chip.svelte';
+  import LabelCamera from '../components/LabelCamera.svelte';
   import { canSave, createAddFlow } from '../lib/addFlow';
   import { fade } from '../lib/transitions';
   import { bottles } from '../lib/format';
@@ -11,7 +12,7 @@
   import { offline, wines } from '../stores/wines';
 
   const reload = () => void wines.refresh();
-  const flow = createAddFlow({ api, toast: { show } }, { onSaved: () => { closeAdd(); reload(); }, onUndone: reload, onUncertain: reload });
+  const flow = createAddFlow({ api, toast: { show } }, { onSaved: () => { closeAdd(); reload(); }, onUndone: reload, onUncertain: reload, onPhoto: reload });
 
   let online = $state(typeof navigator === 'undefined' || navigator.onLine !== false);
   const blocked = $derived($offline || !online);
@@ -23,48 +24,7 @@
   const candidate = $derived($flow.candidates[0]);
 
   let dialog: HTMLDivElement | undefined = $state();
-  let video: HTMLVideoElement | undefined = $state();
-  let cameraInput: HTMLInputElement | undefined = $state();
-  let galleryInput: HTMLInputElement | undefined = $state();
-  let stream: MediaStream | null = null;
-  let startToken = 0; // bumped by every start and stop so a late getUserMedia answer can tell it was superseded
-  let destroyed = false;
-  let cameraReady = $state(false);
   let previewUrl = $state<string | null>(null);
-
-  function stopCamera() {
-    startToken++;
-    stream?.getTracks().forEach((t) => t.stop());
-    stream = null;
-    cameraReady = false;
-  }
-
-  async function startCamera() {
-    if (stream || destroyed || !navigator.mediaDevices?.getUserMedia) return;
-    const my = ++startToken;
-    try {
-      const s = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
-      });
-      // The screen may have moved on, or another start replaced this one, while the permission prompt was open.
-      if (my !== startToken || destroyed || shown !== 'capture' || blocked) { s.getTracks().forEach((t) => t.stop()); return; }
-      stream = s;
-      cameraReady = true;
-    } catch { /* no camera or denied: the shutter opens the file input instead */ }
-  }
-
-  // The camera runs on the capture screen only.
-  $effect(() => {
-    if (shown === 'capture' && !blocked) void startCamera();
-    else stopCamera();
-  });
-  $effect(() => {
-    if (video && stream && cameraReady) {
-      video.srcObject = stream;
-      void Promise.resolve(video.play?.()).catch(() => {});
-    }
-  });
-  onDestroy(() => { destroyed = true; stopCamera(); });
 
   // The preview of the captured photo; the URL is revoked when replaced and on destroy.
   $effect(() => {
@@ -89,7 +49,6 @@
   export function cancel() {
     if (saving) return;
     flow.cancel();
-    stopCamera();
     closeAdd();
   }
 
@@ -104,28 +63,6 @@
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
     const safeTop = parseFloat(getComputedStyle(dialog).paddingTop) || 0;
     return e.clientY - dialog.getBoundingClientRect().top <= safeTop + 4 * rem;
-  }
-
-  function shoot() {
-    if (blocked) return;
-    if (cameraReady && video && video.videoWidth > 0) {
-      const c = document.createElement('canvas');
-      c.width = video.videoWidth;
-      c.height = video.videoHeight;
-      c.getContext('2d')?.drawImage(video, 0, 0);
-      c.toBlob((b) => {
-        if (b) { stopCamera(); void flow.capture(b); } else cameraInput?.click();
-      }, 'image/jpeg', 0.92);
-    } else {
-      cameraInput?.click();
-    }
-  }
-
-  function picked(e: Event) {
-    const input = e.currentTarget as HTMLInputElement;
-    const f = input.files?.[0];
-    input.value = '';
-    if (f) { stopCamera(); void flow.capture(f); }
   }
 
   const note = $derived.by(() => {
@@ -156,25 +93,10 @@
 {/snippet}
 
 <div class="add" class:dark={shown === 'capture'} role="dialog" aria-modal="true" aria-labelledby="add-h" tabindex="-1" bind:this={dialog}>
-  <input class="file" type="file" accept="image/*" capture="environment" bind:this={cameraInput} disabled={blocked} onchange={picked} tabindex="-1" aria-hidden="true" />
-  <input class="file" type="file" accept="image/*" bind:this={galleryInput} disabled={blocked} onchange={picked} tabindex="-1" aria-hidden="true" />
-
   {#if shown === 'capture'}
-    <div class="step capture" in:fade>
+    <div class="step" in:fade>
       <h1 id="add-h" class="sr">Lisää viini</h1>
-      <div class="cam">
-        {#if cameraReady}<video bind:this={video} playsinline muted autoplay></video>{/if}
-        <div class="frame"></div>
-        <p class="hint">{blocked ? 'Lisääminen vaatii yhteyden.' : 'Rajaa etiketti kehykseen'}</p>
-      </div>
-      <div class="controls">
-        <button class="glass glass-smoked pick" onclick={() => galleryInput?.click()} disabled={blocked} aria-label="Valitse kuvista">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="m3 16 5-5 5 5 3-3 5 5"></path></svg>
-        </button>
-        <button class="shutter" onclick={shoot} disabled={blocked} aria-label="Ota kuva"><span></span></button>
-        <span class="spacer"></span>
-      </div>
-      <button class="glass glass-smoked floating cancel" onclick={cancel}>Peruuta</button>
+      <LabelCamera {blocked} oncapture={(photo, frame) => void flow.capture(photo, frame)} oncancel={cancel} />
     </div>
   {:else if shown === 'reading'}
     <div class="step center" in:fade>
@@ -279,7 +201,6 @@
     padding: var(--safe-top) var(--safe-right) 0 var(--safe-left);
   }
   .add.dark { background: #0b0b0c; color: #fff; overflow: hidden; }
-  .file { display: none; }
   .step { min-height: 100%; }
   .sr { position: absolute; width: 0.0625rem; height: 0.0625rem; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .muted { color: var(--fg2); }
@@ -295,25 +216,6 @@
   .b-ok { color: var(--ok); }
   .err { color: var(--err); margin: 0.5rem 0 0; font-size: 0.875rem; }
 
-  /* A1: capture. Nothing scrolls here, so the whole screen is the swipe-down grab area. */
-  .capture { position: absolute; inset: 0; display: flex; flex-direction: column; padding-top: var(--safe-top); touch-action: none; }
-  .cam {
-    flex: 1; margin: 6.25rem 1.5rem 0; border-radius: 1.75rem; position: relative; overflow: hidden;
-    display: flex; align-items: center; justify-content: center;
-    background: radial-gradient(70% 60% at 50% 45%, #2a2a2e, #121214);
-  }
-  .cam video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-  .frame {
-    position: relative; width: 62%; height: 70%; border-radius: 1.125rem; border: 0.125rem solid rgba(255, 255, 255, 0.85);
-    box-shadow: 0 0 0 62.4375rem rgba(0, 0, 0, 0.25);
-  }
-  .hint { position: absolute; bottom: 1.125rem; left: 0; right: 0; text-align: center; margin: 0; font-size: 0.875rem; color: rgba(255, 255, 255, 0.8); }
-  .controls { height: 12.5rem; display: flex; align-items: center; justify-content: space-around; padding: 0 1.5rem; }
-  .pick { width: 3.25rem; height: 3.25rem; border-radius: var(--r-button); display: flex; align-items: center; justify-content: center; }
-  .spacer { width: 3.25rem; }
-  .shutter { width: 4.875rem; height: 4.875rem; border-radius: 50%; border: 0.25rem solid #fff; background: transparent; padding: 0.25rem; }
-  .shutter span { display: block; width: 100%; height: 100%; border-radius: 50%; background: #fff; }
-  .cancel { position: absolute; top: calc(var(--safe-top) + 1rem); left: 1rem; z-index: 5; min-height: 2.75rem; padding: 0 1rem; border-radius: var(--r-pill); font-size: 0.9375rem; font-weight: 500; }
 
   /* A2 / A4 / A5 */
   .center { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.375rem; padding: 0 2rem; text-align: center; }

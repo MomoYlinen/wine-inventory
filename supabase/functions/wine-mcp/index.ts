@@ -9,7 +9,9 @@ import {
 import { handleMcp } from "./server.ts";
 import { handleReadLabel } from "./read_label_route.ts";
 import { helsinkiDate, readLabel } from "./label_reader.ts";
-import { handleUpload } from "./upload.ts";
+import { handleUpload, storeLabelPhotoIfEmpty } from "./upload.ts";
+import { handlePhotoFromUrl } from "./photo_route.ts";
+import { fetchPhoto } from "./photo_fetch.ts";
 import type { Db } from "./tools.ts";
 
 const env = loadEnv();
@@ -64,6 +66,23 @@ Deno.serve(async (req) => {
         }) as unknown as Db,
       read: readLabel,
       today: () => helsinkiDate(),
+    });
+  }
+
+  if (path === "/photo-from-url") {
+    return handlePhotoFromUrl(req, env, {
+      verify,
+      dbFor: (token) =>
+        createClient(env.supabaseUrl, env.anonKey, {
+          auth: { persistSession: false, autoRefreshToken: false },
+          global: { headers: { Authorization: `Bearer ${token}` } },
+        }) as unknown as Db,
+      admin: createClient(env.supabaseUrl, env.serviceRoleKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      }) as unknown as Db,
+      fetchFn: fetch,
+      fetchPhoto,
+      store: storeLabelPhotoIfEmpty,
     });
   }
 

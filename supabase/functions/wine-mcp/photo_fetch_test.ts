@@ -90,6 +90,17 @@ Deno.test("fetchPhoto: 11 MB content-length → image_too_large", async () => {
   await assertRejects(() => fetchPhoto("https://cdn.example/big.jpg", f as typeof fetch), Error, "image_too_large");
 });
 
+Deno.test("fetchPhoto: a caller can ask for a lower size limit", async () => {
+  const f = fakeFetch({
+    "https://cdn.example/big.jpg": img("image/jpeg", 4, { "content-length": String(4 * 1024 * 1024) }),
+  });
+  await assertRejects(
+    () => fetchPhoto("https://cdn.example/big.jpg", f as typeof fetch, 3 * 1024 * 1024),
+    Error,
+    "image_too_large",
+  );
+});
+
 Deno.test("fetchPhoto: redirect into a private network → url_not_allowed", async () => {
   const f = fakeFetch({
     "https://shop.example/r": () => new Response(null, { status: 302, headers: { location: "http://10.0.0.1/" } }),

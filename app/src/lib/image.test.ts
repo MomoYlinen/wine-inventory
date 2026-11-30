@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { downscale, targetSize } from './image';
+import { crop, cropRect, downscale, frameBox, targetSize } from './image';
 
 describe('targetSize', () => {
   it('shrinks landscape and portrait photos to 1568 on the long edge', () => {
@@ -64,5 +64,62 @@ describe('downscale', () => {
   it('rejects when the image cannot be decoded', async () => {
     vi.stubGlobal('createImageBitmap', vi.fn().mockRejectedValue(new Error('bad')));
     await expect(downscale(new Blob(['x']))).rejects.toThrow();
+  });
+});
+
+describe('cropRect', () => {
+  it('adds a margin of the image size on every side, in whole pixels', () => {
+    expect(cropRect({ x: 0.25, y: 0.25, w: 0.5, h: 0.5 }, 1000, 2000)).toEqual({ x: 190, y: 380, w: 620, h: 1240 });
+  });
+  it('clamps to the image when the box touches an edge', () => {
+    expect(cropRect({ x: 0, y: 0, w: 0.5, h: 0.5 }, 1000, 1000)).toEqual({ x: 0, y: 0, w: 560, h: 560 });
+    expect(cropRect({ x: 0.6, y: 0.7, w: 0.4, h: 0.3 }, 1000, 1000)).toEqual({ x: 540, y: 640, w: 460, h: 360 });
+  });
+  it('honours a custom margin and never returns an empty rectangle', () => {
+    expect(cropRect({ x: 0.2, y: 0.2, w: 0.2, h: 0.2 }, 100, 100, 0)).toEqual({ x: 20, y: 20, w: 20, h: 20 });
+    const r = cropRect({ x: 0.999, y: 0.999, w: 0.001, h: 0.001 }, 10, 10, 0);
+    expect(r.w).toBeGreaterThanOrEqual(1);
+    expect(r.h).toBeGreaterThanOrEqual(1);
+    expect(r.x + r.w).toBeLessThanOrEqual(10);
+    expect(r.y + r.h).toBeLessThanOrEqual(10);
+  });
+});
+
+describe('frameBox', () => {
+  const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(0.0015);
+  it('maps the frame guide from a cover-fitted portrait viewfinder to fractions of the video frame', () => {
+    // cover scale 390/1080 = 0.3611; the video is 693.3 px tall on screen, 46.7 px hidden above the view
+    const b = frameBox({ w: 390, h: 600 }, { w: 1080, h: 1920 }, { x: 74, y: 90, w: 242, h: 420 });
+    near(b.x, 0.190); near(b.y, 0.197); near(b.w, 0.621); near(b.h, 0.606);
+  });
+  it('handles a landscape video in a portrait view (sides hidden)', () => {
+    const b = frameBox({ w: 390, h: 600 }, { w: 1920, h: 1080 }, { x: 74, y: 90, w: 242, h: 420 });
+    // cover scale 600/1080; the video is 1066.7 px wide on screen, 338.3 px hidden on each side
+    near(b.x, (74 + 338.33) / 1066.67); near(b.y, 90 / 600); near(b.w, 242 / 1066.67); near(b.h, 420 / 600);
+    for (const v of [b.x, b.y, b.w, b.h, b.x + b.w, b.y + b.h]) { expect(v).toBeGreaterThanOrEqual(0); expect(v).toBeLessThanOrEqual(1); }
+  });
+  it('clamps a frame that reaches outside the view', () => {
+    const b = frameBox({ w: 100, h: 100 }, { w: 100, h: 100 }, { x: -10, y: 50, w: 200, h: 80 });
+    expect(b).toEqual({ x: 0, y: 0.5, w: 1, h: 0.5 });
+  });
+});
+
+describe('crop', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it('draws only the box (plus margin) and returns a JPEG', async () => {
+    const out = new Blob(['c'], { type: 'image/jpeg' });
+    const ctx = { drawImage: vi.fn() };
+    const canvas = { width: 0, height: 0, getContext: () => ctx, toBlob: vi.fn((cb: (b: Blob | null) => void) => cb(out)) };
+    vi.spyOn(document, 'createElement').mockReturnValue(canvas as unknown as HTMLElement);
+    vi.stubGlobal('OffscreenCanvas', undefined);
+    const bitmap = { width: 1000, height: 2000, close: vi.fn() };
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue(bitmap));
+    const r = await crop(new Blob(['x'], { type: 'image/jpeg' }), { x: 0.25, y: 0.25, w: 0.5, h: 0.5 });
+    expect(r).toBe(out);
+    expect(canvas.width).toBe(620);
+    expect(canvas.height).toBe(1240);
+    expect(ctx.drawImage).toHaveBeenCalledWith(bitmap, 190, 380, 620, 1240, 0, 0, 620, 1240);
+    expect(canvas.toBlob).toHaveBeenCalledWith(expect.any(Function), 'image/jpeg', 0.85);
+    expect(bitmap.close).toHaveBeenCalled();
   });
 });

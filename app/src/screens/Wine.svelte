@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte';
   import FactsStrip from '../components/FactsStrip.svelte';
+  import LabelCamera from '../components/LabelCamera.svelte';
+  import PhotoSheet from '../components/PhotoSheet.svelte';
   import ReviewSheet from '../components/ReviewSheet.svelte';
   import TiedotCard from '../components/TiedotCard.svelte';
   import { errorText } from '../lib/errors';
@@ -9,8 +11,9 @@
   import { historyView, reviewsView } from '../lib/history';
   import { origin, title, vintageLabel } from '../lib/names';
   import { read, save } from '../lib/offline';
+  import { createPhotoChanger } from '../lib/photoChange';
   import { api } from '../lib/supabase';
-  import type { WineDetail } from '../lib/types';
+  import type { Box, WineDetail } from '../lib/types';
   import { TYPES } from '../lib/wineTypes';
   import { back, nav } from '../stores/nav';
   import { show } from '../stores/toast';
@@ -38,6 +41,10 @@
   let saving = $state(false);
   let sheetError = $state('');
   let photoFailed = $state(false);
+  let photoSheet = $state(false);
+  let camera = $state(false);
+  let photoBusy = $state(false);
+  let photoButton = $state<HTMLButtonElement>();
   let drinkButton = $state<HTMLButtonElement>();
   let heading = $state<HTMLHeadingElement>();
 
@@ -48,6 +55,9 @@
   const history = $derived(wine ? historyView(wine, showAllEvents) : null);
   const reviews = $derived(wine ? reviewsView(wine) : []);
   const photo = $derived(wine?.photoUrl && !photoFailed ? wine.photoUrl : null);
+  /** The wine has a photo on record (even if it did not load just now). */
+  const hasPhoto = $derived(!!wine?.photoPath);
+  const photoLabel = $derived(hasPhoto ? 'Vaihda kuva' : 'Lisää kuva');
   const longDesc = $derived((wine?.description?.length ?? 0) > 200);
   const stockText = $derived(stock <= 0 ? 'Loppunut' : bottles(stock));
   const backLabel = $derived($nav.from === 'today' ? 'Tänään' : 'Kellari');
@@ -100,6 +110,52 @@
     id;
     untrack(() => void load());
   });
+
+  // The list can learn of a photo while this page is open: the automatic photo after adding a wine
+  // arrives in the background. Reload the wine once for each such change (not in a loop if they disagree).
+  let listedPath: string | null | undefined;
+  $effect(() => {
+    const row = $wines.find((w) => w.id === id);
+    if (!row || status !== 'ready' || cached) return;
+    const listed = row.photoPath ?? null;
+    untrack(() => {
+      if (listed === (wine?.photoPath ?? null) || listed === listedPath) return;
+      listedPath = listed;
+      photoFailed = false;
+      void refresh();
+    });
+  });
+
+  // Replacing and removing the photo. After a change the wine and the list are reloaded.
+  const changer = createPhotoChanger(untrack(() => id), {
+    api,
+    toast: { show },
+    onChanged: () => { photoFailed = false; void refresh(); void wines.refresh(); },
+  });
+  async function changePhoto(work: () => Promise<void>) {
+    if (photoBusy) return;
+    photoBusy = true;
+    try { await work(); } finally { photoBusy = false; }
+    await closePhotoSheet();
+  }
+  async function closePhotoSheet() {
+    photoSheet = false;
+    await tick();
+    photoButton?.focus();
+  }
+  function openCamera() {
+    photoSheet = false;
+    camera = true;
+  }
+  async function closeCamera() {
+    camera = false;
+    await tick();
+    photoButton?.focus();
+  }
+  function taken(shot: Blob, frame: Box | null) {
+    camera = false;
+    void changePhoto(() => changer.take(shot, frame));
+  }
 
   async function closeSheet() {
     sheetOpen = false;
@@ -184,17 +240,22 @@
   }
 </script>
 
-<main class="wine" inert={sheetOpen}>
-  <div class="hero" class:neutral={!wine} class:spark={wine?.type === 'spark'} style:--tc={t?.color} style:--toc={t?.onColor}>
+<main class="wine" inert={sheetOpen || photoSheet || camera}>
+  <div class="hero" class:neutral={!wine} class:studio={!!photo} class:spark={wine?.type === 'spark' && !photo} style:--tc={t?.color} style:--toc={t?.onColor}>
     {#if photo}
-      <img src={photo} alt="" onerror={() => (photoFailed = true)} />
+      <img class={wine?.photoKind === 'web' ? 'web' : 'own'} src={photo} alt="" onerror={() => (photoFailed = true)} />
     {:else if wine}
       <svg width="74" height="124" viewBox="0 0 22 34" fill="rgba(255,255,255,.16)" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round" aria-hidden="true"><path d="M8 1h6v7c0 2 4 3 4 8v15a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V16c0-5 4-6 4-8V1z"></path><path d="M4 20h14"></path></svg>
     {/if}
-    {#if wine}<span class="glass stock">{stockText}</span>{/if}
+    {#if wine}<span class="glass stock" class:glass-light={!!photo}>{stockText}</span>{/if}
+    {#if wine && !cached}
+      <button class="glass swap" class:glass-light={!!photo} aria-label={photoLabel} bind:this={photoButton} onclick={() => (photoSheet = true)}>
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg>
+      </button>
+    {/if}
   </div>
 
-  <button class="glass floating back" onclick={back}>
+  <button class="glass floating back" class:glass-light={!!photo} onclick={back}>
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg>{backLabel}
   </button>
 
@@ -270,7 +331,23 @@
   {/if}
 </main>
 
-<!-- Outside the page so the page can be inert behind it. -->
+<!-- Outside the page so the page can be inert behind them. -->
+{#if photoSheet && wine}
+  <PhotoSheet
+    heading={photoLabel}
+    {hasPhoto}
+    busy={photoBusy}
+    ontake={openCamera}
+    onpick={(file) => void changePhoto(() => changer.pick(file))}
+    onremove={() => void changePhoto(() => changer.remove())}
+    onclose={() => void closePhotoSheet()} />
+{/if}
+{#if camera}
+  <div class="camera" role="dialog" aria-modal="true" aria-label="Ota uusi kuva">
+    <LabelCamera oncapture={taken} oncancel={() => void closeCamera()} />
+  </div>
+{/if}
+
 {#if sheetOpen && wine}
   <ReviewSheet wineTitle={title(wine)} {saving} error={sheetError} onsave={(r, n) => void saveReview(r, n)} onclose={() => void closeSheet()} />
 {/if}
@@ -303,7 +380,15 @@
       radial-gradient(circle at 30% 26%, transparent 2px, rgba(255, 255, 255, 0.45) 2.5px, rgba(255, 255, 255, 0.45) 3.5px, transparent 4px),
       radial-gradient(circle at 86% 84%, transparent 2.5px, rgba(255, 255, 255, 0.45) 3px, rgba(255, 255, 255, 0.45) 4px, transparent 4.5px);
   }
-  .hero img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  /* A wine with a photo: a light studio panel, with the type colour as a stripe along the bottom. */
+  .hero.studio { background: linear-gradient(180deg, var(--studio-a), var(--studio-b)); color: #1c1c1e; }
+  .hero.studio::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 0.375rem; background: var(--tc); }
+  .hero img { display: block; }
+  /* A product shot: shown whole; multiply lets its white background melt into the panel.
+     No drop shadow: a real photo has no transparency, so the shadow would outline its rectangle. */
+  .hero img.web { height: 18.75rem; max-width: 80%; object-fit: contain; mix-blend-mode: multiply; }
+  /* the member's own (cropped) picture: a card */
+  .hero img.own { width: 12.75rem; height: 15.75rem; object-fit: cover; border-radius: 0.875rem; box-shadow: 0 0.875rem 1.875rem rgba(0, 0, 0, 0.22); transform: translateY(0.25rem); }
   .stock {
     position: absolute;
     left: 1rem;
@@ -314,6 +399,18 @@
     font-weight: 600;
     font-variant-numeric: tabular-nums;
   }
+  .swap {
+    position: absolute;
+    right: 1rem;
+    bottom: 0.75rem;
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .camera { position: fixed; inset: 0; z-index: 10; background: #0b0b0c; color: #fff; }
   .back {
     position: fixed;
     top: calc(0.75rem + var(--safe-top));

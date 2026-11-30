@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { byId, demo, worst } from '../fixtures';
-import { origin, tileRegion, title, vintageLabel } from './names';
+import { origin, tilePlace, tileRegion, title, vintageLabel } from './names';
 
 describe('names', () => {
   it('title joins producer and name', () => {
@@ -16,6 +16,12 @@ describe('names', () => {
     expect(tileRegion(byId(demo, 'schneider'))).toBe('Pfalz');
     expect(tileRegion({ ...byId(demo, 'laroque'), appellation: null, region: null })).toBe('Ranska');
     expect(tileRegion(byId(worst, 'pax'))).toBe('Oranssi');
+  });
+  it('tilePlace puts the vintage before the place when the tile shows a photo', () => {
+    expect(tilePlace(byId(demo, 'laroque'), true)).toBe('2019 · Saint-Émilion Grand Cru');
+    expect(tilePlace(byId(demo, 'schneider'), true)).toBe('Pfalz'); // no vintage: nothing to add
+    expect(tilePlace(byId(demo, 'laroque'), false)).toBe('Saint-Émilion Grand Cru'); // the numerals show it
+    expect(tilePlace(byId(worst, 'pax'), true)).toBe('2021 · Oranssi');
   });
   it('origin builds from existing parts only', () => {
     expect(origin(byId(demo, 'laroque'))).toBe('Saint-Émilion Grand Cru · Bordeaux, Ranska');

@@ -1,7 +1,7 @@
 import { AppError } from './errors';
 import { typeFromDb } from './wineTypes';
 import type {
-  Candidate, Member, ReadLabelResponse, RefPriceFields, WineDetail, WineDraft, WineEvent, WineListItem, WineReview,
+  Candidate, Member, PhotoKind, ReadLabelResponse, RefPriceFields, WineDetail, WineDraft, WineEvent, WineListItem, WineReview,
 } from './types';
 import type { AppConfig } from './config';
 
@@ -27,6 +27,10 @@ const PHOTO_SECONDS = 3600;
 export const RPC_TIMEOUT_MS = 20_000;
 export const READ_LABEL_TIMEOUT_MS = 60_000; // the server's own budget for the reader is 45 s
 export const UPLOAD_TIMEOUT_MS = 30_000;
+/** The server spends up to 15 s fetching a web photo and then stores it; giving up sooner would race it. */
+export const PHOTO_FETCH_TIMEOUT_MS = 30_000;
+/** A signed photo link is reused for the first half of its life, so a reload shows the same (cached) picture. */
+const PHOTO_REUSE_MS = PHOTO_SECONDS * 500;
 
 /** The statuses the Edge Function routes answer with a Finnish `error` text. */
 const ROUTE_STATUSES = [400, 401, 413, 429, 502, 503];
@@ -34,10 +38,21 @@ const ROUTE_STATUSES = [400, 401, 413, 429, 502, 503];
 /** A fetch that aborts after `ms` (a caller's own signal still works). */
 export function withTimeout(fetchFn: typeof fetch, ms: number): typeof fetch {
   return (input, init = {}) => {
-    const timeout = AbortSignal.timeout(ms);
     const own = init.signal;
-    const signal = own ? AbortSignal.any([own, timeout]) : timeout;
-    return fetchFn(input, { ...init, signal });
+    if (typeof AbortSignal.timeout === 'function' && (!own || typeof AbortSignal.any === 'function')) {
+      const timeout = AbortSignal.timeout(ms);
+      return fetchFn(input, { ...init, signal: own ? AbortSignal.any([own, timeout]) : timeout });
+    }
+    // Older browsers (iOS before 17.4) lack AbortSignal.timeout / AbortSignal.any: do the same by hand.
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(new DOMException('signal timed out', 'TimeoutError')), ms);
+    const follow = () => ctrl.abort(own!.reason);
+    if (own?.aborted) follow();
+    else own?.addEventListener('abort', follow, { once: true });
+    return fetchFn(input, { ...init, signal: ctrl.signal }).finally(() => {
+      clearTimeout(timer);
+      own?.removeEventListener('abort', follow);
+    });
   };
 }
 
@@ -77,11 +92,25 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
     return res.data as T;
   }
 
+  // Every stored photo has its own path, so a link can be kept: the phone then shows its cached
+  // copy instead of downloading every picture again on each reload of the list.
+  const links = new Map<string, { url: string; at: number }>();
+  const kept = (path: string): string | null => {
+    const l = links.get(path);
+    return l && Date.now() - l.at < PHOTO_REUSE_MS ? l.url : null;
+  };
+  const keep = (path: string, url: string): string => {
+    links.set(path, { url, at: Date.now() });
+    return url;
+  };
+
   async function signOne(path: string | null): Promise<string | null> {
     if (!path) return null;
+    const have = kept(path);
+    if (have) return have;
     try {
       const { data, error } = await client.storage.from('labels').createSignedUrl(path, PHOTO_SECONDS);
-      return error || !data ? null : data.signedUrl;
+      return error || !data ? null : keep(path, data.signedUrl);
     } catch {
       return null;
     }
@@ -89,10 +118,16 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
 
   async function signMany(paths: string[]): Promise<Map<string, string>> {
     const out = new Map<string, string>();
-    if (paths.length === 0) return out;
+    const missing: string[] = [];
+    for (const p of paths) {
+      const have = kept(p);
+      if (have) out.set(p, have);
+      else missing.push(p);
+    }
+    if (missing.length === 0) return out;
     try {
-      const { data, error } = await client.storage.from('labels').createSignedUrls(paths, PHOTO_SECONDS);
-      if (!error && data) for (const d of data) if (d.path && d.signedUrl) out.set(d.path, d.signedUrl);
+      const { data, error } = await client.storage.from('labels').createSignedUrls(missing, PHOTO_SECONDS);
+      if (!error && data) for (const d of data) if (d.path && d.signedUrl) out.set(d.path, keep(d.path, d.signedUrl));
     } catch {
       // photos are optional; the list still renders
     }
@@ -147,6 +182,7 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
         country: r.country, region: r.region, appellation: r.appellation,
         inStock: r.in_stock, specsVerified: r.specs_verified,
         photoPath: r.label_photo_path, photoUrl: r.label_photo_path ? urls.get(r.label_photo_path) ?? null : null,
+        photoKind: r.label_photo_path ? r.label_photo_kind ?? null : null,
         lastPurchaseAt: r.last_purchase_at,
       }));
     },
@@ -167,6 +203,7 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
         country: w.country, region: w.region, appellation: w.appellation,
         inStock: d.in_stock, specsVerified: w.specs_verified,
         photoPath: w.label_photo_path, photoUrl: await signOne(w.label_photo_path),
+        photoKind: w.label_photo_path ? w.label_photo_kind ?? null : null,
         lastPurchaseAt: lastPurchase ? lastPurchase.at : null,
         abv: w.abv === null ? null : Number(w.abv),
         grapes: (w.grapes ?? []).map((g: unknown) => (typeof g === 'string' ? { grape: g } : g)),
@@ -210,9 +247,10 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
       return { status: d.status, wineId: d.wine_id, inStock: d.in_stock };
     },
 
-    async uploadLabel(wineId: string, blob: Blob): Promise<void> {
+    /** Stores a photo for the wine. With `onlyIfEmpty` a wine that already has a photo keeps it. */
+    async uploadLabel(wineId: string, blob: Blob, opts: { onlyIfEmpty?: boolean } = {}): Promise<void> {
       const token = await rpc<string>('create_photo_upload_token', { p_wine_id: wineId });
-      const res = await send(`${cfg.functionUrl}/upload?t=${encodeURIComponent(token)}`, {
+      const res = await send(`${cfg.functionUrl}/upload?t=${encodeURIComponent(token)}${opts.onlyIfEmpty ? '&only_if_empty=1' : ''}`, {
         method: 'POST', headers: { 'content-type': blob.type || 'image/jpeg' }, body: blob,
       }, UPLOAD_TIMEOUT_MS);
       if (!res.ok) throw await serverError(res);
@@ -224,7 +262,31 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
         method: 'POST', headers: { Authorization: `Bearer ${token}`, 'content-type': blob.type || 'image/jpeg' }, body: blob,
       }, READ_LABEL_TIMEOUT_MS);
       if (!res.ok) throw await serverError(res);
-      return (await res.json()) as ReadLabelResponse;
+      const body = (await res.json()) as ReadLabelResponse;
+      // An older server version does not send these two; treat them as "none found".
+      return body.status === 'read'
+        ? { ...body, photo_page_url: body.photo_page_url ?? null, label_box: body.label_box ?? null }
+        : body;
+    },
+
+    /** Asks the server to fetch a bottle photo for the wine from a web page. One try; rejects when it fails. */
+    async photoFromUrl(wineId: string, url: string): Promise<void> {
+      const token = await bearer();
+      const res = await send(`${cfg.functionUrl}/photo-from-url`, {
+        method: 'POST', headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ wine_id: wineId, url }),
+      }, PHOTO_FETCH_TIMEOUT_MS);
+      if (!res.ok) throw await serverError(res);
+    },
+
+    /** Removes the wine's photo (the file stays). Returns what was removed, for "Kumoa". */
+    async clearPhoto(wineId: string): Promise<{ path: string | null; kind: PhotoKind | null }> {
+      const d = await rpc<{ path: string | null; kind: PhotoKind | null }>('clear_label_photo', { p_wine_id: wineId });
+      return { path: d?.path ?? null, kind: d?.kind ?? null };
+    },
+
+    async restorePhoto(wineId: string, path: string, kind: PhotoKind | null): Promise<void> {
+      await rpc('restore_label_photo', { p_wine_id: wineId, p_path: path, p_kind: kind });
     },
   };
 }
