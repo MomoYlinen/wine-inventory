@@ -78,10 +78,25 @@ export function findImageUrl(html: string, pageUrl: string): string | null {
   }
 }
 
+/** A fetch failure code (see top of file) plus a short human-readable reason, e.g. "HTTP 403 from shop.example". */
+export class PhotoError extends Error {
+  constructor(code: string, readonly detail?: string) {
+    super(code);
+  }
+}
+
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "?";
+  }
+};
+
 async function get(url: string, fetchFn: typeof fetch): Promise<Response> {
   let current = url;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    if (!isAllowedUrl(current)) throw new Error("url_not_allowed");
+    if (!isAllowedUrl(current)) throw new PhotoError("url_not_allowed", hostOf(current));
     let res: Response;
     try {
       res = await fetchFn(current, {
@@ -92,30 +107,31 @@ async function get(url: string, fetchFn: typeof fetch): Promise<Response> {
           accept: "text/html,application/xhtml+xml,image/jpeg,image/png,image/webp;q=0.9,*/*;q=0.5",
         },
       });
-    } catch {
-      throw new Error("fetch_failed");
+    } catch (e) {
+      const why = (e as Error)?.name === "TimeoutError" ? "timed out" : "network error";
+      throw new PhotoError("fetch_failed", `${why} at ${hostOf(current)}`);
     }
     if (res.status >= 300 && res.status < 400) {
       const loc = res.headers.get("location");
       await res.body?.cancel();
-      if (!loc) throw new Error("fetch_failed");
+      if (!loc) throw new PhotoError("fetch_failed", `redirect without target at ${hostOf(current)}`);
       current = new URL(loc, current).href;
       continue;
     }
     if (!res.ok) {
       await res.body?.cancel();
-      throw new Error("fetch_failed");
+      throw new PhotoError("fetch_failed", `HTTP ${res.status} from ${hostOf(current)}`);
     }
     return res;
   }
-  throw new Error("fetch_failed");
+  throw new PhotoError("fetch_failed", `too many redirects from ${hostOf(url)}`);
 }
 
 async function readLimited(res: Response, limit: number, code: string): Promise<Uint8Array> {
   const len = Number(res.headers.get("content-length") ?? "0");
   if (len > limit) {
     await res.body?.cancel();
-    throw new Error(code);
+    throw new PhotoError(code, `${Math.round(len / 1048576)} MB`);
   }
   if (!res.body) return new Uint8Array(0);
   const chunks: Uint8Array[] = [];
@@ -127,7 +143,7 @@ async function readLimited(res: Response, limit: number, code: string): Promise<
     total += value.length;
     if (total > limit) {
       await reader.cancel();
-      throw new Error(code);
+      throw new PhotoError(code, `over ${Math.round(limit / 1048576)} MB`);
     }
     chunks.push(value);
   }
@@ -146,11 +162,11 @@ async function asImage(res: Response): Promise<{ bytes: Uint8Array; contentType:
   const type = mediaType(res);
   if (!type.startsWith("image/") && type !== "application/octet-stream") {
     await res.body?.cancel();
-    throw new Error("not_an_image");
+    throw new PhotoError("not_an_image", `${type || "no type"} from ${hostOf(res.url)}`);
   }
   const bytes = await readLimited(res, MAX_BYTES, "image_too_large");
   const real = sniffImageType(bytes);
-  if (!real) throw new Error("not_an_image");
+  if (!real) throw new PhotoError("not_an_image", `${type} that isn't JPEG/PNG/WebP/AVIF from ${hostOf(res.url)}`);
   return { bytes, contentType: real };
 }
 
@@ -163,7 +179,7 @@ export async function fetchPhoto(
   if (type === "text/html" || type === "application/xhtml+xml") {
     const html = new TextDecoder().decode(await readLimited(res, MAX_HTML_BYTES, "fetch_failed"));
     const imageUrl = findImageUrl(html, res.url || url);
-    if (!imageUrl) throw new Error("no_image_found");
+    if (!imageUrl) throw new PhotoError("no_image_found", `no product image on ${hostOf(res.url || url)}`);
     return asImage(await get(imageUrl, fetchFn));
   }
   return asImage(res);

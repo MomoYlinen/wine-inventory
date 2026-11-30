@@ -2,7 +2,7 @@ import { z } from "zod";
 import { encodeBase64 } from "@std/encoding/base64";
 import type { Env } from "./env.ts";
 import { friendlyError } from "./errors.ts";
-import { fetchPhoto } from "./photo_fetch.ts";
+import { fetchPhoto, PhotoError } from "./photo_fetch.ts";
 import { storeLabelPhoto } from "./upload.ts";
 
 type RpcResult = { data: unknown; error: { message: string; details?: string | null } | null };
@@ -277,7 +277,17 @@ export const tools: ToolDef[] = [
     input: { wine_id: wineId, url: z.string().url() },
     run: async (ctx, i) => {
       const token = await call(ctx.db, "create_photo_upload_token", { p_wine_id: i.wine_id }) as string;
-      const photo = await fetchPhoto(i.url, ctx.fetchFn);
+      const host = new URL(i.url).hostname;
+      let photo: { bytes: Uint8Array; contentType: string };
+      try {
+        photo = await fetchPhoto(i.url, ctx.fetchFn);
+      } catch (e) {
+        const err = e as PhotoError;
+        // Structured log line (shows in Supabase → Edge Functions → Logs). No ids or tokens.
+        console.warn(JSON.stringify({ event: "photo_fetch_failed", code: err.message, detail: err.detail, host }));
+        throw new ToolError(err.message, err.detail);
+      }
+      console.info(JSON.stringify({ event: "photo_fetch_ok", host, type: photo.contentType, bytes: photo.bytes.length }));
       const rows = await call(ctx.admin, "consume_photo_upload_token", { p_token: token }) as {
         wine_id: string;
         member_id: string;

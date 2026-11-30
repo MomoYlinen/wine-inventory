@@ -129,3 +129,16 @@ Deno.test("fetchPhoto does not ask servers for AVIF", async () => {
   await fetchPhoto("https://cdn.example/b.jpg", f);
   assertEquals(accept.includes("avif"), false);
 });
+
+Deno.test("a blocked page says why: HTTP status and site", async () => {
+  const f = fakeFetch({ "https://shop.example/w": () => new Response("no", { status: 403 }) });
+  const err = await assertRejects(() => fetchPhoto("https://shop.example/w", f as typeof fetch), Error, "fetch_failed");
+  const detail = (err as { detail?: string }).detail ?? "";
+  assertEquals(detail.includes("403") && detail.includes("shop.example"), true, detail);
+});
+
+Deno.test("a page without a product image names the site", async () => {
+  const f = fakeFetch({ "https://shop.example/w": html("<p>hi</p>") });
+  const err = await assertRejects(() => fetchPhoto("https://shop.example/w", f as typeof fetch), Error, "no_image_found");
+  assertEquals(((err as { detail?: string }).detail ?? "").includes("shop.example"), true);
+});

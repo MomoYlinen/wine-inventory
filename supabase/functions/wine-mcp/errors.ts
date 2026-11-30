@@ -30,5 +30,5 @@ const MESSAGES: Record<string, string> = {
 export function friendlyError(message: string, details?: string | null): string {
   const code = message.trim();
   const text = MESSAGES[code] ?? `Something went wrong: ${message}`;
-  return details ? `${text} (field: ${details})` : text;
+  return details ? `${text} (${details})` : text;
 }

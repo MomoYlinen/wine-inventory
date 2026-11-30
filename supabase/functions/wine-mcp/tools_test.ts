@@ -126,7 +126,7 @@ Deno.test("set_photo_from_url refuses local addresses and stores nothing", async
   const { ctx, admin } = ctxWith(ok("tok"));
   const r = await runTool(ctx, tool("set_photo_from_url"), { wine_id: "w1", url: "http://127.0.0.1/" });
   assertEquals(r.isError, true);
-  assertEquals(r.content[0], { type: "text", text: friendlyError("url_not_allowed") });
+  assertEquals((r.content[0] as { text: string }).text.startsWith(friendlyError("url_not_allowed")), true);
   assertEquals(admin.calls.length, 0);
   assertEquals(admin.uploads.length, 0);
 });
@@ -195,4 +195,40 @@ Deno.test("a failing card lookup never fails the tool", async () => {
   const { ctx } = ctxWith((fn) => fn === "get_wine" ? { data: null, error: { message: "boom" } } : { data: { event_id: "e1", in_stock: 1 }, error: null });
   const r = await runTool(ctx, tool("drink_bottle"), { wine_id: "w1" });
   assertEquals(r.isError, undefined);
+});
+
+function captureLogs(fn: () => Promise<void>) {
+  const lines: string[] = [];
+  const warn = console.warn, info = console.info;
+  console.warn = (...a: unknown[]) => lines.push(String(a[0]));
+  console.info = (...a: unknown[]) => lines.push(String(a[0]));
+  return fn().finally(() => { console.warn = warn; console.info = info; }).then(() => lines);
+}
+
+Deno.test("a failed photo is logged with its reason and site, and the reason reaches the assistant", async () => {
+  const fetchFn = (() => Promise.resolve(new Response("no", { status: 403 }))) as typeof fetch;
+  const { ctx } = ctxWith(ok("tok"), fetchFn);
+  let text = "";
+  const lines = await captureLogs(async () => {
+    const r = await runTool(ctx, tool("set_photo_from_url"), { wine_id: "w1", url: "https://shop.example/wine?id=7" });
+    text = (r.content[0] as { text: string }).text;
+  });
+  assertEquals(text.includes("403"), true, text);
+  const log = lines.map((l) => JSON.parse(l)).find((l) => l.event === "photo_fetch_failed");
+  assertEquals(log?.code, "fetch_failed");
+  assertEquals(log?.host, "shop.example");
+  assertEquals(String(log?.detail).includes("403"), true);
+  assertEquals(JSON.stringify(log).includes("tok"), false, "no tokens in logs");
+});
+
+Deno.test("a saved photo is logged with its site", async () => {
+  const png = new Uint8Array(64);
+  png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const fetchFn = (() => Promise.resolve(new Response(png, { headers: { "content-type": "image/png" } }))) as typeof fetch;
+  const { ctx } = ctxWith(ok("tok"), fetchFn);
+  const lines = await captureLogs(async () => {
+    await runTool(ctx, tool("set_photo_from_url"), { wine_id: "w1", url: "https://cdn.example/b.png" });
+  });
+  const log = lines.map((l) => JSON.parse(l)).find((l) => l.event === "photo_fetch_ok");
+  assertEquals(log?.host, "cdn.example");
 });
