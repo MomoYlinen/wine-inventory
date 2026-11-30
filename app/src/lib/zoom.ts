@@ -138,6 +138,7 @@ function settle(state: Layer) {
 export function zoomIn(node: HTMLElement, { id }: { id: string }): TransitionConfig {
   const state: Layer = { id, source: null, anims: [], rise: false, openedAt: 0, riseStart: 0 };
   layers.set(node, state);
+  node.style.transformOrigin = '0 0'; // every frame here (and the drag's) is computed from the top left corner
   if (prefersReducedMotion()) return calm();
   if (typeof node.animate !== 'function') return { duration: 0 };
   const source = sourceFor(id);

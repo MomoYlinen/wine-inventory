@@ -121,6 +121,12 @@ describe('zoom open and close', () => {
     expect(run.keyframes[1].transform).toBe('translate(0px, 0px) scale(1)');
   });
 
+  it('pins the layer\'s transform origin to its top left corner (the geometry assumes it)', () => {
+    const { layer } = scene();
+    zoomIn(layer, { id: 'w1' });
+    expect(layer.style.transformOrigin).toBe('0px 0px');
+  });
+
   it('falls back without a source', () => {
     const { layer } = scene(false);
     const t = zoomIn(layer, { id: 'w1' });
