@@ -25,6 +25,13 @@ async function db() {
 
 const tile = (page: Page, producer: string) => page.getByRole('button', { name: new RegExp(`^${producer} `) });
 
+/**
+ * A vintage that differs between runs and between the light and dark projects. The duplicate guard is
+ * fuzzy on producer and name but exact on vintage, so wines these tests leave behind never look like
+ * duplicates of the next run's.
+ */
+const uniqueVintage = (project: string) => 1900 + (parseInt(env('E2E_RUN_ID').replace(/[^0-9a-f]/gi, '').slice(0, 6) || '0', 16) % 55) * 2 + (project === 'dark' ? 1 : 0);
+
 function mockRead(page: Page, body: unknown) {
   return page.route('**/functions/v1/wine-mcp/read-label', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) }),
@@ -106,6 +113,73 @@ test.describe('signed in', () => {
       // find_wines is fuzzy, so other seeded wines can match; only this producer must be gone.
       return (data as { producer: string }[]).filter((w) => w.producer === producer).length;
     }).toBe(0);
+  });
+
+  test('(m) a web photo the reader found is fetched after saving, and the member\'s photo is not uploaded', async ({ page }, info) => {
+    const producer = `E2E${env('E2E_RUN_ID')} Verkko ${info.project.name}`;
+    await mockRead(page, {
+      status: 'read',
+      wine: { producer, name: 'Kuvaviini', vintage: uniqueVintage(info.project.name), color: 'white' },
+      price: null,
+      candidates: [],
+      photo_page_url: 'https://producer.example/kuvaviini',
+      label_box: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 },
+    });
+    let asked: { wine_id?: string; url?: string } = {};
+    let uploads = 0;
+    await page.route('**/functions/v1/wine-mcp/photo-from-url', async (route) => {
+      asked = route.request().postDataJSON();
+      await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"ok":true}' });
+    });
+    await page.route('**/functions/v1/wine-mcp/upload**', async (route) => { uploads++; await route.abort(); });
+    await page.getByRole('button', { name: /Lisää viini/ }).click();
+    await page.locator('input[type=file]').last().setInputFiles(env('E2E_JPEG'));
+    await expect(page.getByRole('heading', { name: 'Uusi viini' })).toBeVisible();
+    await page.getByRole('button', { name: 'Lisää 1 pullo kellariin' }).click();
+    await expect.poll(() => asked.url).toBe('https://producer.example/kuvaviini');
+    expect(asked.wine_id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(uploads).toBe(0);
+  });
+
+  test('(n) without a web photo the label is cropped and stored; it can be removed and put back', async ({ page }, info) => {
+    const producer = `E2E${env('E2E_RUN_ID')} Rajaus ${info.project.name}`;
+    await mockRead(page, {
+      status: 'read',
+      wine: { producer, name: 'Etikettiviini', vintage: uniqueVintage(info.project.name), color: 'red' },
+      price: null,
+      candidates: [],
+      photo_page_url: 'https://producer.example/etikettiviini',
+      label_box: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 },
+    });
+    // the site refuses: the server answers 502 and the app falls back to its own crop
+    await page.route('**/functions/v1/wine-mcp/photo-from-url', (route) =>
+      route.fulfill({ status: 502, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"error":"Kuvaa ei voitu hakea."}' }));
+    const upload = page.waitForRequest((r) => r.url().includes('/wine-mcp/upload') && r.method() === 'POST');
+    await page.getByRole('button', { name: /Lisää viini/ }).click();
+    await page.locator('input[type=file]').last().setInputFiles(env('E2E_JPEG'));
+    await expect(page.getByRole('heading', { name: 'Uusi viini' })).toBeVisible();
+    await page.getByRole('button', { name: 'Lisää 1 pullo kellariin' }).click();
+    expect((await upload).headers()['content-type']).toBe('image/jpeg');
+
+    // the stored photo is the member's own (cropped) one
+    const c = await db();
+    await expect.poll(async () => {
+      const { data } = await c.rpc('list_wines', { p_include_finished: true });
+      return (data as { producer: string; label_photo_kind: string | null }[]).find((w) => w.producer === producer)?.label_photo_kind;
+    }).toBe('own');
+
+    // the wine page shows it in the studio look
+    await tab(page, 'Kellari').click();
+    await tile(page, producer).click();
+    await expect(page.locator('.hero.studio img.own')).toBeVisible();
+
+    // remove it: back to the colour look; Kumoa puts the same photo back
+    await page.getByRole('button', { name: 'Vaihda kuva' }).click();
+    await page.getByRole('button', { name: 'Poista kuva' }).click();
+    await expect(page.locator('.hero.studio')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Lisää kuva' })).toBeVisible();
+    await page.getByRole('button', { name: 'Kumoa' }).click();
+    await expect(page.locator('.hero.studio img.own')).toBeVisible();
   });
 
   test('(f) an unreadable label offers the manual form', async ({ page }) => {
