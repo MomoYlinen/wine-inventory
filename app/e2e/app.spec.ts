@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { expect, test, type Page } from '@playwright/test';
+import sharp from 'sharp';
 
 const env = (k: string) => process.env[k] as string;
 const FORBIDDEN = ['Loading', 'Error', 'Sign in', 'Add', 'Undo'];
@@ -32,6 +33,40 @@ const tile = (page: Page, producer: string) => page.getByRole('button', { name: 
  */
 const uniqueVintage = (project: string) => 1900 + (parseInt(env('E2E_RUN_ID').replace(/[^0-9a-f]/gi, '').slice(0, 6) || '0', 16) % 55) * 2 + (project === 'dark' ? 1 : 0);
 
+/**
+ * A vintage no wine similar to `producer name` has (nor one without a vintage), so the duplicate guard cannot stop
+ * the add whatever earlier runs left in the shared database: the guard's own check, tried from a random start.
+ */
+async function freeVintage(producer: string, name: string): Promise<number> {
+  const c = await db();
+  const start = Math.floor(Math.random() * 120);
+  for (let i = 0; i < 120; i++) {
+    const vintage = 1900 + ((start + i) % 120);
+    const { data, error } = await c.rpc('find_wines', { p_query: `${producer} ${name}`, p_vintage: vintage, p_limit: 5 });
+    if (error) throw error;
+    if (!(data as { vintage: number | null }[]).some((w) => w.vintage === null || w.vintage === vintage)) return vintage;
+  }
+  throw new Error('no free vintage');
+}
+
+/**
+ * Undoes the add of the wine named `producer`, but only when that add is the member's latest stock event (undo_last
+ * undoes exactly that one), so no other wine is touched. The undone wine is withdrawn: gone from search and lists.
+ */
+async function undoAdd(producer: string): Promise<void> {
+  const c = await db();
+  const { data: wines } = await c.rpc('list_wines', { p_include_finished: true });
+  const wine = (wines as { wine_id: string; producer: string }[] | null)?.find((w) => w.producer === producer);
+  if (!wine) return;
+  const { data: added } = await c.from('events').select('id, member_id').eq('wine_id', wine.wine_id).is('undone_at', null);
+  if (added?.length !== 1) return;
+  const { data: latest } = await c.from('events').select('id').eq('member_id', added[0].member_id).is('undone_at', null)
+    .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1);
+  if (latest?.[0]?.id !== added[0].id) return;
+  const r = await c.rpc('undo_last');
+  if (r.error) throw r.error;
+}
+
 function mockRead(page: Page, body: unknown) {
   return page.route('**/functions/v1/wine-mcp/read-label', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) }),
@@ -46,7 +81,7 @@ const sse = (events: SseEvent[]) => events.map(([name, data]) => `event: ${name}
  * A stream with no `done` or `error` at its end is a cut connection. Returns the request bodies it has seen.
  */
 async function mockPairing(page: Page, ...streams: SseEvent[][]) {
-  const seen: { message: string; conversation_id: string | null }[] = [];
+  const seen: { message: string; conversation_id: string | null; photo?: string }[] = [];
   await page.route('**/functions/v1/wine-mcp/pairing', (route) => {
     const body = sse(streams[Math.min(seen.length, streams.length - 1)]);
     seen.push(route.request().postDataJSON());
@@ -86,6 +121,20 @@ async function seededAnswer(): Promise<{ events: SseEvent[]; text: string }> {
     ],
   };
 }
+
+/** A 1600x1200 JPEG with some noise, so the app has real work to do shrinking it. */
+async function bigJpeg(): Promise<Buffer> {
+  const w = 1600, h = 1200;
+  const raw = Buffer.alloc(w * h * 3);
+  for (let i = 0; i < raw.length; i++) raw[i] = ((i / 3 | 0) % w) / 8 + Math.random() * 60;
+  return sharp(raw, { raw: { width: w, height: h, channels: 3 } }).jpeg({ quality: 92 }).toBuffer();
+}
+
+const choosePhoto = async (page: Page) =>
+  page.locator('input.pick').setInputFiles({ name: 'pullo.jpg', mimeType: 'image/jpeg', buffer: await bigJpeg() });
+
+const plainAnswer = (text: string, id = '11111111-1111-4111-8111-111111111111'): SseEvent[] =>
+  [['text', { delta: text }], ['done', { conversation_id: id }]];
 
 const openChat = async (page: Page) => {
   await page.locator('button.cta').click();
@@ -196,10 +245,25 @@ test.describe('signed in', () => {
   });
 
   test('(n) without a web photo the label is cropped and stored; it can be removed and put back', async ({ page }, info) => {
-    const producer = `E2E${env('E2E_RUN_ID')} Rajaus ${info.project.name}`;
+    // Its own name every time it runs (a repeat or a retry too), and a vintage no leftover wine shares; the wine is
+    // withdrawn again at the end, so the shared database does not fill up with them.
+    const producer = `E2E${env('E2E_RUN_ID')} Rajaus ${info.project.name} ${Math.random().toString(16).slice(2, 8)}`;
+    const vintage = await freeVintage(producer, 'Etikettiviini');
+    try {
+      await cropAndStore(page, producer, vintage);
+    } finally {
+      await undoAdd(producer);
+    }
+    const c = await db();
+    const { data } = await c.rpc('find_wines', { p_query: producer, p_limit: 25 });
+    expect((data as { producer: string }[]).filter((w) => w.producer === producer)).toHaveLength(0);
+  });
+
+  /** The steps of (n). */
+  async function cropAndStore(page: Page, producer: string, vintage: number) {
     await mockRead(page, {
       status: 'read',
-      wine: { producer, name: 'Etikettiviini', vintage: uniqueVintage(info.project.name), color: 'red' },
+      wine: { producer, name: 'Etikettiviini', vintage, color: 'red' },
       price: null,
       candidates: [],
       photo_page_url: 'https://producer.example/etikettiviini',
@@ -249,7 +313,7 @@ test.describe('signed in', () => {
     // in Kellari the bottle count on a photo tile is dark enough to read
     await page.goBack();
     await expect(tile(page, producer).locator('.art.studio .count')).toHaveCSS('background-color', 'rgba(22, 22, 24, 0.62)');
-  });
+  }
 
   test('(o) a web photo moves a little as the wine page scrolls, and not with reduced motion', async ({ page }) => {
     // the red wine gets a (transparent) web photo: the wine's own record and the signed link are faked
@@ -347,6 +411,102 @@ test.describe('signed in', () => {
     await expect(page.locator('.chat .err span', { hasText: 'Tämän päivän kysymykset on käytetty. Uusia voi kysyä taas huomenna.' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Yritä uudelleen' })).toHaveCount(0);
     await expect(page.locator('.chat .me')).toHaveCount(1);
+  });
+
+  test('(u) Viiniapuri: a photo with a question shows above the text and goes to the server shrunk', async ({ page }) => {
+    const seen = await mockPairing(page, plainAnswer('Tälle sopii kypsä juusto.'));
+    await openChat(page);
+    await choosePhoto(page);
+    await expect(page.locator('.attached img')).toBeVisible();
+    // the longer placeholder stays on one line on a narrow phone, ending in an ellipsis
+    const placeholder = await page.getByLabel('Viesti').evaluate((el) => {
+      const s = getComputedStyle(el, '::placeholder');
+      return [(el as HTMLTextAreaElement).placeholder, s.whiteSpace, s.overflow, getComputedStyle(el).textOverflow];
+    });
+    expect(placeholder).toEqual(['Kysymys kuvasta (ei pakollinen)', 'nowrap', 'hidden', 'ellipsis']);
+    await page.getByLabel('Viesti').fill('Mitä juustoa tälle?');
+    await page.getByRole('button', { name: 'Lähetä' }).click();
+    const bubble = page.locator('.chat .me');
+    await expect(bubble).toHaveClass(/shot/);
+    await expect(bubble.locator('img.pic')).toHaveAttribute('alt', 'Lähettämäsi kuva');
+    await expect(bubble.locator('p.q')).toHaveText('Mitä juustoa tälle?');
+    const [img, q] = await Promise.all([bubble.locator('img.pic').boundingBox(), bubble.locator('p.q').boundingBox()]);
+    expect(img!.y + img!.height).toBeLessThanOrEqual(q!.y + 1);
+    // a very narrow or very wide photo still has room to be cropped, not drawn as a sliver
+    await expect(bubble.locator('img.pic')).toHaveCSS('min-width', '96px');
+    await expect(bubble.locator('img.pic')).toHaveCSS('min-height', '96px');
+    await expect(page.locator('.chat .text')).toHaveText('Tälle sopii kypsä juusto.');
+    await expect(page.locator('.chat button.card')).toHaveCount(0);
+    await expect(page.locator('.chat .ph-text, .chat .ph-card')).toHaveCount(0);
+    await expect(page.locator('.attached')).toHaveCount(0);
+    expect(seen).toHaveLength(1);
+    expect(seen[0].message).toBe('Mitä juustoa tälle?');
+    expect(seen[0].conversation_id).toBeNull();
+    expect(seen[0].photo!.startsWith('/9j/')).toBe(true);
+    expect(seen[0].photo!.length).toBeLessThanOrEqual(640_000); // 480,000 bytes is exactly 640,000 characters
+  });
+
+  test('(v) Viiniapuri: a photo alone is sent with an empty message and shows no text', async ({ page }) => {
+    const seen = await mockPairing(page, plainAnswer('Tämä on punaviini.'));
+    await openChat(page);
+    await choosePhoto(page);
+    await expect(page.locator('.attached img')).toBeVisible();
+    await page.getByRole('button', { name: 'Lähetä' }).click();
+    const bubble = page.locator('.chat .me');
+    await expect(bubble.locator('img.pic')).toBeVisible();
+    await expect(bubble.locator('p.q')).toHaveCount(0);
+    await expect(bubble).toHaveText('');
+    await expect(page.locator('.chat .text')).toHaveText('Tämä on punaviini.');
+    expect(seen).toHaveLength(1);
+    expect(seen[0].message).toBe('');
+    expect(seen[0].photo!.startsWith('/9j/')).toBe(true);
+  });
+
+  test('(w) Viiniapuri: retry sends the same photo and leaves one bubble', async ({ page }) => {
+    const seen = await mockPairing(page, [['error', { code: 'failed' }]], plainAnswer('Kokeile Rieslingiä.'));
+    await openChat(page);
+    await choosePhoto(page);
+    await page.getByLabel('Viesti').fill('Mikä tämä on?');
+    await page.getByRole('button', { name: 'Lähetä' }).click();
+    await page.getByRole('button', { name: 'Yritä uudelleen' }).click();
+    await expect(page.locator('.chat .text')).toHaveText('Kokeile Rieslingiä.');
+    await expect(page.locator('.chat .me')).toHaveCount(1);
+    await expect(page.locator('.chat .me img.pic')).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'Yritä uudelleen' })).toHaveCount(0);
+    expect(seen).toHaveLength(2);
+    expect(seen[0].photo).toBeTruthy();
+    expect(seen[1].photo).toBe(seen[0].photo);
+    expect(seen.map((r) => r.message)).toEqual(['Mikä tämä on?', 'Mikä tämä on?']);
+  });
+
+  test('(x) Viiniapuri: the fifth photo is refused with the four-photo text, and a text message still sends', async ({ page }) => {
+    const seen = await mockPairing(page, plainAnswer('Selvä.'));
+    await openChat(page);
+    for (let i = 1; i <= 4; i++) {
+      await choosePhoto(page);
+      await expect(page.locator('.attached img')).toBeVisible();
+      await page.getByRole('button', { name: 'Lähetä' }).click();
+      await expect(page.locator('.chat .me img.pic')).toHaveCount(i);
+      await expect(page.locator('.chat .text')).toHaveCount(i);
+    }
+    const photoButton = page.getByRole('button', { name: 'Lisää kuva' });
+    await expect(photoButton).toHaveAttribute('aria-disabled', 'true');
+    await photoButton.click({ force: true }); // aria-disabled, but it still takes the tap and says why
+    // the text is a line in the field, above its row of controls; not the toast
+    const line = page.locator('.composer').getByRole('status');
+    await expect(line).toHaveText('Yhteen keskusteluun mahtuu neljä kuvaa. Aloita uusi keskustelu, niin voit lähettää lisää.');
+    await expect(line).toBeVisible();
+    const [l, row] = await Promise.all([line.boundingBox(), page.locator('.composer .row').boundingBox()]);
+    expect(l!.y + l!.height).toBeLessThanOrEqual(row!.y + 1);
+    await expect(page.locator('.toast')).not.toHaveClass(/show/);
+    await expect(page.locator('.attached')).toHaveCount(0);
+    await page.getByLabel('Viesti').fill('Kiitos!');
+    await expect(line).toHaveCount(0); // typing is the next step
+    await page.getByRole('button', { name: 'Lähetä' }).click();
+    await expect(page.locator('.chat .text')).toHaveCount(5);
+    expect(seen).toHaveLength(5);
+    expect(seen[4].message).toBe('Kiitos!');
+    expect(seen[4].photo).toBeUndefined();
   });
 
   test('(r) Viiniapuri: no horizontal scroll and no English UI words, empty and with an answer', async ({ page }) => {

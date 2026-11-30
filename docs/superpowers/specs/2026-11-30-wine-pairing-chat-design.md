@@ -27,7 +27,7 @@ card on Tänään, which was built to be repointed.
 
 - Doing things (marking a bottle as drunk, editing, adding). The chat only recommends; actions stay on the
   wine page. The tool design must make adding actions later straightforward.
-- Saved history across days, voice, photos as input, English or other languages.
+- Saved history across days, voice, English or other languages. (Photos as input are covered by the chat-photos design: [2026-11-30-chat-photos-design.md](2026-11-30-chat-photos-design.md).)
 - Buying advice with links or prices. The assistant may say in words what kind of wine is missing.
 
 ## Anti-goals (a failure even if it "works")

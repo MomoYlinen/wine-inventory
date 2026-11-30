@@ -14,6 +14,7 @@
   import PairingCard from '../components/PairingCard.svelte';
   import { errorText } from '../lib/errors';
   import { prefersReducedMotion } from '../lib/gestures';
+  import { chatPhoto } from '../lib/image';
   import { fade } from '../lib/transitions';
   import { back } from '../stores/nav';
   import { MAX_QUESTION, pairing, type Turn } from '../stores/pairing';
@@ -37,13 +38,83 @@
   const turns = $derived($chat.turns);
   const last = $derived(turns.at(-1));
   const followUps = $derived(last && !last.busy && !last.error && !blocked ? last.followUps : []);
-  const canSend = $derived(draft.trim() !== '' && !$chat.busy && !blocked);
-  const placeholder = $derived(blocked ? errorText('chat_offline') : turns.length === 0 ? 'Mitä on ruokana?' : 'Kysy lisää');
+  // The photo for the next message, prepared (small JPEG) as soon as it is chosen, so sending is instant. Its
+  // preview URL is the screen's own: let go of when the photo is removed, replaced or sent, and on close.
+  let photo = $state<Blob | null>(null);
+  let previewUrl = $state<string | null>(null);
+  let photoError = $state(false);
+  /** A chosen photo is being prepared: its place is shown at once, and nothing is sent until it is ready. */
+  let preparing = $state(false);
+  /** The four-photo line above the row: shown when a fifth photo is tried, gone with the next step in the field. */
+  let fullShown = $state(false);
+  let picker = $state<HTMLInputElement>();
+  /** Counts choices, so a photo still being prepared when another is chosen (or the chat starts over) is dropped. */
+  let choice = 0;
+  const photosFull = $derived($chat.photosLeft <= 0);
+  $effect(() => {
+    if (!photo) {
+      previewUrl = null;
+      return;
+    }
+    const url = URL.createObjectURL(photo);
+    previewUrl = url;
+    return () => URL.revokeObjectURL(url);
+  });
 
-  function ask(text: string): void {
+  const canSend = $derived((draft.trim() !== '' || photo !== null) && !preparing && !$chat.busy && !blocked);
+  const placeholder = $derived(
+    blocked ? errorText('chat_offline') : photo ? 'Kysymys kuvasta (ei pakollinen)' : turns.length === 0 ? 'Mitä on ruokana?' : 'Kysy lisää',
+  );
+
+  function ask(text: string, withPhoto: Blob | null = null): void {
     if (blocked || $chat.busy) return;
-    void pairing.send(text);
+    void (withPhoto ? pairing.send(text, withPhoto) : pairing.send(text));
     void tick().then(toEnd); // sending always goes to the end, wherever the member had scrolled
+  }
+
+  /** Says `text` once through the polite region, even when it is the same as the last thing said. */
+  async function announce(text: string): Promise<void> {
+    spoken = '';
+    await tick();
+    spoken = text;
+  }
+
+  function choosePhoto(): void {
+    if (photosFull) {
+      fullShown = true;
+      return;
+    }
+    picker?.click();
+  }
+
+  async function photoChosen(e: Event & { currentTarget: HTMLInputElement }): Promise<void> {
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    input.value = ''; // the same photo can be chosen again
+    if (!file) return;
+    const mine = ++choice;
+    preparing = true;
+    try {
+      const prepared = await chatPhoto(file);
+      if (mine !== choice) return;
+      photo = prepared;
+      photoError = false;
+      preparing = false;
+      void announce('Kuva lisätty');
+    } catch {
+      if (mine !== choice) return;
+      photoError = true; // a photo attached earlier stays
+      preparing = false;
+    }
+  }
+
+  function removePhoto(): void {
+    choice++; // a photo still being prepared is dropped too
+    preparing = false;
+    photo = null;
+    photoError = false;
+    field?.focus();
+    void announce('Kuva poistettu');
   }
 
   function retry(): void {
@@ -53,9 +124,17 @@
 
   function submit(): void {
     if (!canSend) return;
+    if (photo && photosFull) {
+      fullShown = true; // the photo stays, so it is not lost
+      return;
+    }
     const text = draft;
+    const withPhoto = photo;
     draft = '';
-    ask(text);
+    photo = null;
+    photoError = false;
+    fullShown = false;
+    ask(text, withPhoto);
   }
 
   function onkeydown(e: KeyboardEvent): void {
@@ -67,6 +146,11 @@
   async function startOver(): Promise<void> {
     pairing.reset();
     draft = '';
+    photo = null;
+    photoError = false;
+    preparing = false;
+    fullShown = false;
+    choice++;
     await tick();
     heading?.focus(); // the button that had focus is gone
   }
@@ -229,7 +313,8 @@
       {/each}
     {:else}
       {#each turns as turn (turn.id)}
-        <div class="me" in:drift|global={{ y: '0.75rem', scale: 0.96 }}>{turn.question}</div>
+        <!-- A photo that loads once the list has followed to the end would push the end out of view. -->
+        <div class="me" class:shot={!!turn.photo} in:drift|global={{ y: '0.75rem', scale: 0.96 }}>{#if turn.photo}<img class="pic" src={turn.photo.url} alt="Lähettämäsi kuva" onload={() => follow && toEnd()} />{#if turn.question}<p class="q">{turn.question}</p>{/if}{:else}{turn.question}{/if}</div>
         {#if turn.status || turn.busy}
           <div class="status" role="status" in:fadeAfter|global={{ duration: 200, delay: AFTER_BUBBLE }}>
             <span class="ico" aria-hidden="true">
@@ -303,21 +388,38 @@
   {/if}
 
   <div class="glass composer">
-    <textarea
-      bind:this={field}
-      bind:value={draft}
-      rows="1"
-      aria-label="Viesti"
-      maxlength={MAX_QUESTION}
-      enterkeyhint="send"
-      {placeholder}
-      disabled={blocked}
-      onfocus={() => (typing = touch())}
-      onblur={() => (typing = false)}
-      {onkeydown}></textarea>
-    <button class="send" aria-label="Lähetä" disabled={!canSend} onclick={submit}>
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg>
-    </button>
+    {#if preparing || photo}
+      <div class="attached" in:drift={{ y: '0.375rem' }}>
+        {#if previewUrl && !preparing}<img src={previewUrl} alt="" />{:else}<span class="sh" aria-hidden="true"></span>{/if}
+        <button class="drop" aria-label="Poista kuva" onclick={removePhoto}>
+          <span class="x" aria-hidden="true"><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m2 2 6 6M8 2 2 8"></path></svg></span>
+        </button>
+      </div>
+    {/if}
+    {#if photoError}<p class="photo-error" role="alert">{errorText('chat_photo')}</p>{/if}
+    {#if fullShown}<p class="photo-error" role="status">{errorText('chat_photos_full')}</p>{/if}
+    <div class="row">
+      <input bind:this={picker} class="pick" type="file" accept="image/*" hidden onchange={photoChosen} />
+      <button class="photo" aria-label="Lisää kuva" aria-disabled={photosFull ? 'true' : undefined} disabled={blocked} onclick={choosePhoto}>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3.5"></rect><circle cx="9" cy="9.75" r="1.75"></circle><path d="m20.5 15.5-4.25-4.25L7.5 20"></path></svg>
+      </button>
+      <textarea
+        bind:this={field}
+        bind:value={draft}
+        rows="1"
+        aria-label="Viesti"
+        maxlength={MAX_QUESTION}
+        enterkeyhint="send"
+        {placeholder}
+        disabled={blocked}
+        onfocus={() => (typing = touch())}
+        onblur={() => (typing = false)}
+        oninput={() => (fullShown = false)}
+        {onkeydown}></textarea>
+      <button class="send" aria-label="Lähetä" disabled={!canSend} onclick={submit}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg>
+      </button>
+    </div>
   </div>
 
   <div class="sr" aria-live="polite">{spoken}</div>
@@ -431,6 +533,13 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
+  /* With a photo the bubble is as wide as the photo (the question wraps under it, never narrower than 9rem). */
+  .me.shot { width: min-content; padding: 0.25rem; }
+  /* The minimum gives cover something to crop: a very narrow or very wide photo is not drawn as a sliver. */
+  .pic { display: block; min-width: 6rem; min-height: 6rem; max-width: 13rem; max-height: 16rem; margin: 0 auto; object-fit: cover; border-radius: 0.875rem; }
+  /* A photo sent alone ends at the bubble's tail corner: concentric with it (0.375rem less the 0.25rem frame). */
+  .pic:last-child { border-bottom-right-radius: 0.125rem; }
+  .q { min-width: 9rem; margin: 0; padding: 0.375rem 0.625rem; }
   /* Information only: not a control. */
   .status {
     display: flex;
@@ -559,18 +668,66 @@
     .chip { box-shadow: inset 0 -0.0625rem 0.0625rem var(--g-inner-lo), 0 0.0625rem 0.1875rem rgba(0, 0, 0, 0.1); }
   }
 
+  /* The photo waiting to be sent and its error sit above the row of controls. */
   .composer {
     flex: none;
     display: flex;
-    align-items: flex-end;
-    gap: 0.5rem;
+    flex-direction: column;
     min-height: 3.5rem;
     margin: 0 1rem calc(1.625rem + var(--safe-bottom));
-    padding: 0.375rem 0.375rem 0.375rem 1.125rem;
+    padding: 0.375rem;
     border-radius: 1.75rem;
   }
   /* Keyboard up: close above it. The home indicator is under the keyboard then, so its space is not kept. */
   .chat.keyboard .composer { margin-bottom: 0.5rem; }
+  /* The photo and send buttons sit close to the text; send keeps its 0.5rem from it. */
+  .row { display: flex; align-items: flex-end; gap: 0.25rem; }
+  /* Room above for the remove button, which overhangs the corner. */
+  .attached { position: relative; align-self: flex-start; width: 3.5rem; height: 3.5rem; margin: 0.375rem 0 0.375rem 0.375rem; }
+  /* The photo, or the shimmer in its place while it is being prepared. */
+  .attached img, .attached .sh { display: block; width: 100%; height: 100%; border-radius: 0.75rem; }
+  .attached img { object-fit: cover; }
+  /* A 1.5rem circle on the corner, inside a full-size touch target. */
+  .drop {
+    position: absolute;
+    top: -1rem;
+    right: -1rem;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    border: 0;
+    background: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .x {
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 50%;
+    background: var(--on-bg);
+    color: var(--on-fg);
+    box-shadow: 0 0 0 0.125rem var(--card);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .photo-error { margin: 0.125rem 0.75rem 0.25rem; font-size: 0.84375rem; line-height: 1.3; color: var(--err); }
+  .photo {
+    flex-shrink: 0;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--fg2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  /* Offline, or the conversation has its four photos (then it still takes focus and says why). */
+  .photo:disabled, .photo[aria-disabled='true'] { opacity: 0.4; }
   /* One line (2.75rem with its padding) growing to four (6.5rem); the height is set from the content. */
   textarea {
     flex: 1;
@@ -587,11 +744,16 @@
     font-size: 1rem;
     line-height: 1.25rem;
     color: var(--fg);
+    /* Chromium draws the placeholder's ellipsis from the field's own text-overflow; typed text wraps, so it is
+       not affected. */
+    text-overflow: ellipsis;
   }
-  textarea::placeholder { color: var(--fg3); opacity: 1; }
+  /* One line: a placeholder longer than the field (narrow phones, larger text) ends in an ellipsis. */
+  textarea::placeholder { color: var(--fg3); opacity: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   textarea:disabled::placeholder { color: var(--fg2); }
   .send {
     flex-shrink: 0;
+    margin-left: 0.25rem;
     width: 2.75rem;
     height: 2.75rem;
     border: 0;
@@ -605,15 +767,16 @@
   .send:disabled { opacity: 0.3; }
 
   /* Press feedback: 140 ms on the press, transform only (cards press in PairingCard). */
-  .idea, .back, .new, .send, .retry, .chip { transition: transform 140ms var(--ease-out); }
+  .idea, .back, .new, .send, .photo, .x, .retry, .chip { transition: transform 140ms var(--ease-out); }
   .idea:not(:disabled):active { transform: scale(0.98); }
-  .back:active, .new:active, .chip:active, .send:not(:disabled):active, .retry:not(:disabled):active { transform: scale(0.96); }
+  .back:active, .new:active, .chip:active, .send:not(:disabled):active, .photo:not(:disabled):active, .retry:not(:disabled):active { transform: scale(0.96); }
+  .drop:active .x { transform: scale(0.9); }
 
   /* Reduced motion: nothing moves and nothing shimmers; states still fade (the transitions check it too). */
   @media (prefers-reduced-motion: reduce) {
     .sh::after { display: none; }
     .dot { animation: none; }
-    .idea, .back, .new, .send, .retry, .chip { transition: none; }
-    .idea:active, .back:active, .new:active, .chip:active, .send:active, .retry:active { transform: none; }
+    .idea, .back, .new, .send, .photo, .x, .retry, .chip { transition: none; }
+    .idea:active, .back:active, .new:active, .chip:active, .send:active, .photo:active, .drop:active .x, .retry:active { transform: none; }
   }
 </style>

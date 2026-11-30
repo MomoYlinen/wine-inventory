@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardName, countText, detailsText, doneText, scanText, WEB_TEXT } from './pairingWords';
+import { cardName, countText, detailsText, doneText, PHOTO_TEXT, scanText, SENDING_PHOTO_TEXT, WEB_TEXT } from './pairingWords';
 import type { PairingCard } from './types';
 
 const NB = ' '; // Finnish number formatting groups thousands with a no-break space
@@ -19,6 +19,10 @@ describe('pairing words', () => {
     expect(detailsText(['Beaucastel'], 0)).toEqual({ text: 'Katson tarkemmin: Beaucastel', more: '' });
   });
   it('WEB_TEXT', () => expect(WEB_TEXT).toBe('Etsin tietoa ruokalajista'));
+  it('SENDING_PHOTO_TEXT and PHOTO_TEXT', () => {
+    expect(SENDING_PHOTO_TEXT).toBe('Lähetän kuvaa');
+    expect(PHOTO_TEXT).toBe('Katson kuvaa');
+  });
   it('doneText', () => {
     expect(doneText(62, 4)).toBe('Kävin läpi 62 viiniä, joista 4 tarkemmin');
     expect(doneText(1, 1)).toBe('Kävin läpi kellarin ainoan viinin');

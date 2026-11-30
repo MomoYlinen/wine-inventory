@@ -2,6 +2,7 @@ import { AppError } from './errors';
 import { typeFromDb } from './wineTypes';
 import { title } from './names';
 import { createSseParser } from './pairingStream';
+import { toBase64 } from './image';
 import type {
   Candidate, Member, PairingCard, PairingEvent, PhotoKind, ReadLabelResponse, RefPriceFields, WineDetail, WineDraft, WineEvent, WineListItem, WineReview,
 } from './types';
@@ -325,9 +326,9 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
     /**
      * Asks the pairing chat. `on` gets each event in order, with photo paths already signed. Resolves
      * after `done` or `error`; rejects with `network` when the stream ends without either, or goes
-     * silent for PAIRING_TIMEOUT_MS. A caller's abort rejects with that abort.
+     * silent for PAIRING_TIMEOUT_MS. A caller's abort rejects with that abort, also while the optional `photo` is being encoded (nothing is sent then).
      */
-    async pairing(message: string, conversationId: string | null, on: (e: PairingEvent) => void, signal?: AbortSignal): Promise<void> {
+    async pairing(message: string, conversationId: string | null, on: (e: PairingEvent) => void, signal?: AbortSignal, photo?: Blob | null): Promise<void> {
       const token = await bearer();
       const ctrl = new AbortController();
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -340,12 +341,21 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
       else signal?.addEventListener('abort', follow, { once: true });
       const failed = (): AppError => new AppError('network');
       try {
+        let encoded: string | undefined;
+        if (photo) {
+          try {
+            encoded = await toBase64(photo);
+          } catch {
+            throw signal?.aborted ? signal.reason : new AppError('chat_photo');
+          }
+          if (signal?.aborted) throw signal.reason;
+        }
         arm();
         let res: Response;
         try {
           res = await fetchFn(`${cfg.functionUrl}/pairing`, {
             method: 'POST', headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-            body: JSON.stringify({ message, conversation_id: conversationId }), signal: ctrl.signal,
+            body: JSON.stringify(encoded === undefined ? { message, conversation_id: conversationId } : { message, conversation_id: conversationId, photo: encoded }), signal: ctrl.signal,
           });
         } catch {
           throw signal?.aborted ? signal.reason : failed();

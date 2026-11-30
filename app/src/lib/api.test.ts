@@ -523,6 +523,39 @@ describe('pairing', () => {
     expect(r.seen[1]).toEqual({ type: 'status', phase: 'details', names: ['A'], more: 2 });
     expect(r.seen[6]).toEqual({ type: 'done', conversationId: 'c1' });
   });
+  describe('photo', () => {
+    const bodyOf = (fetchFn: ReturnType<typeof vi.fn>) => JSON.parse((fetchFn.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    const ok = () => vi.fn(async () => streamOf(sse(['done', { conversation_id: 'c' }])));
+    const ask = (fetchFn: unknown, photo?: Blob | null, signal?: AbortSignal) =>
+      createApi(fake().client, cfg, fetchFn as typeof fetch).pairing('Mitä tälle?', null, () => {}, signal, photo);
+
+    it('sends the photo as base64 without a data: prefix', async () => {
+      const fetchFn = ok();
+      await ask(fetchFn, new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])]));
+      expect(bodyOf(fetchFn)).toEqual({ message: 'Mitä tälle?', conversation_id: null, photo: '/9j/4A==' });
+    });
+    it('has no photo key without a photo (missing or null)', async () => {
+      for (const photo of [undefined, null]) {
+        const fetchFn = ok();
+        await ask(fetchFn, photo);
+        expect(Object.keys(bodyOf(fetchFn))).toEqual(['message', 'conversation_id']);
+      }
+    });
+    it('sends nothing when the caller aborts while the photo is being encoded', async () => {
+      const fetchFn = ok();
+      let release!: (b: ArrayBuffer) => void;
+      const slow = { arrayBuffer: () => new Promise<ArrayBuffer>((r) => { release = r; }) } as unknown as Blob;
+      const own = new AbortController();
+      const done = ask(fetchFn, slow, own.signal);
+      const seen = done.then(() => 'ok', (e) => e);
+      await new Promise((r) => setTimeout(r, 0));
+      const reason = new DOMException('Uusi keskustelu', 'AbortError');
+      own.abort(reason);
+      release(new Uint8Array([1]).buffer);
+      expect(await seen).toBe(reason);
+      expect(fetchFn).not.toHaveBeenCalled();
+    });
+  });
   it('maps cards: joined title, Finnish type, signed photo link', async () => {
     const r = run(async () => streamOf(sse(
       ['proposals', { cards: [apiCard(), apiCard({ wine_id: 'w2', producer: '', name: 'Solo', color: 'rosé', vintage: null, region: null, photo_path: null, photo_kind: null })], follow_ups: [] }],

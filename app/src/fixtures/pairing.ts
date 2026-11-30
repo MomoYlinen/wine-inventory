@@ -67,3 +67,29 @@ export const none: PairingSet = {
   cards: [],
   followUps: ['Näytä kuohuvat', 'Mitä kannattaisi ostaa?'],
 };
+
+// Photo turns: the member's photo with a long question under it, and a photo sent alone (an empty question).
+// The photo's address stands in for the object URL the store makes for a sent photo.
+
+export const SENT_PHOTO = 'https://example.test/cheese-board.jpg';
+
+export const photoAsked: PairingSet = {
+  question: 'Tässä on tämäniltainen juustotarjotin: vasemmalla kypsä gouda ja 24 kuukautta kypsytetty comté, keskellä sinihomejuusto ja tryffelibrie, oikealla vuohenjuusto hunajan ja timjamin kanssa. Lisäksi viikunahilloa, paahdettuja saksanpähkinöitä ja ruisnäkkileipää. Mikä kellarin viineistä sopisi koko tarjottimelle, ja kannattaako sinihomejuustolle avata oma pullonsa?',
+  answer: 'Kuvassa on viisi juustoa, ja sinihome on niistä vaativin: se kaipaa makeutta. Muille sopii hapokas valkoviini, joka ei jää kypsän comtén alle:',
+  cards: [
+    card('donnhoff', 'Koko tarjottimelle', 'Weingut Dönnhoff Niederhäuser Hermannshöhle Riesling Großes Gewächs', 2019,
+      'Niederhäuser Hermannshöhle, Nahe, Saksa', 1284,
+      'Hapokkuus kantaa vuohenjuuston ja brien, ja hedelmä riittää goudalle ja comtélle.', 'white'),
+    card('jo', 'Sinihomeelle', 'Jo', 2023, null, 1, 'Makea.', 'photo'),
+  ],
+  followUps: ['Missä järjestyksessä juustot?', 'Entä punaviini?'],
+};
+
+export const photoOnly: PairingSet = {
+  question: '',
+  answer: 'Kuvassa on uunilohta ja tilliperunoita. Rasvainen lohi kestää kevyen, kypsän punaviinin:',
+  cards: [
+    card('riscal', 'Varma valinta', 'Marqués de Riscal Reserva', 2016, 'Rioja', 2, 'Kevyt tanniini ei riitele lohen kanssa.', 'red'),
+  ],
+  followUps: ['Entä kuohuva?'],
+};

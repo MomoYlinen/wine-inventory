@@ -12,19 +12,29 @@ export function targetSize(w: number, h: number, max = MAX_EDGE): { w: number; h
 
 type Rect = { x: number; y: number; w: number; h: number };
 
-/** Draws `src` (a region of the bitmap) onto a canvas of the given size and encodes it as JPEG 0.85. */
-async function encode(bitmap: ImageBitmap, src: Rect, w: number, h: number): Promise<Blob> {
+/**
+ * Draws `src` (a region of the bitmap) onto a canvas of the given size and encodes it as JPEG (quality 0.85 unless
+ * given). With a `background` the canvas is filled with it first, so transparent parts take that colour, not black.
+ */
+async function encode(bitmap: ImageBitmap, src: Rect, w: number, h: number, quality = 0.85, background?: string): Promise<Blob> {
+  const draw = (ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D) => {
+    if (background) {
+      ctx.fillStyle = background;
+      ctx.fillRect(0, 0, w, h);
+    }
+    ctx.drawImage(bitmap, src.x, src.y, src.w, src.h, 0, 0, w, h);
+  };
   if (typeof OffscreenCanvas !== 'undefined') {
     const canvas = new OffscreenCanvas(w, h);
-    canvas.getContext('2d')!.drawImage(bitmap, src.x, src.y, src.w, src.h, 0, 0, w, h);
-    return await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 });
+    draw(canvas.getContext('2d')!);
+    return await canvas.convertToBlob({ type: 'image/jpeg', quality });
   }
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
-  canvas.getContext('2d')!.drawImage(bitmap, src.x, src.y, src.w, src.h, 0, 0, w, h);
+  draw(canvas.getContext('2d')!);
   return await new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('encode'))), 'image/jpeg', 0.85));
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('encode'))), 'image/jpeg', quality));
 }
 
 /**
@@ -39,6 +49,40 @@ export async function downscale(file: Blob): Promise<Blob> {
   } finally {
     bitmap.close();
   }
+}
+
+/** The most JPEG bytes the app sends with a chat message (the server accepts 500,000). */
+export const CHAT_PHOTO_MAX_BYTES = 480_000;
+
+/** Long edge and JPEG quality, tried in order until the photo fits. */
+const CHAT_PHOTO_STEPS: [number, number][] = [[1280, 0.8], [1024, 0.65], [768, 0.5]];
+
+/**
+ * A JPEG of at most CHAT_PHOTO_MAX_BYTES for a chat message. Always re-encoded (EXIF data,
+ * including location, never leaves the phone); rejects when the file is not a readable image
+ * or does not fit even at the smallest step.
+ */
+export async function chatPhoto(file: Blob): Promise<Blob> {
+  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  try {
+    const whole = { x: 0, y: 0, w: bitmap.width, h: bitmap.height };
+    for (const [max, quality] of CHAT_PHOTO_STEPS) {
+      const { w, h } = targetSize(bitmap.width, bitmap.height, max);
+      const out = await encode(bitmap, whole, w, h, quality, '#ffffff'); // a transparent PNG on white, not black
+      if (out.size <= CHAT_PHOTO_MAX_BYTES) return out;
+    }
+    throw new Error('photo_too_large');
+  } finally {
+    bitmap.close();
+  }
+}
+
+/** The blob's bytes as base64, without a `data:` prefix. */
+export async function toBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
 }
 
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));

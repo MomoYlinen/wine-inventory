@@ -14,6 +14,10 @@ describe('errorText', () => {
     expect(errorText('not_a_member')).toBe('Tällä tunnuksella ei ole pääsyä viinikellariin.');
     expect(errorText('network')).toBe('Yhteys katkesi. Yritä uudelleen.');
   });
+  it('has the chat photo texts', () => {
+    expect(errorText('chat_photo')).toBe('Kuvaa ei voitu lukea. Kokeile toista kuvaa.');
+    expect(errorText('chat_photos_full')).toBe('Yhteen keskusteluun mahtuu neljä kuvaa. Aloita uusi keskustelu, niin voit lähettää lisää.');
+  });
   it('falls back for unknown codes, including prototype names, without English words', () => {
     for (const c of ['nonsense', 'constructor', 'toString']) {
       const t = errorText(c);
