@@ -980,6 +980,34 @@ Deno.test("the photo is in the returned history unchanged", async () => {
   assertEquals((member.content as unknown[])[0], PHOTO_BLOCK);
 });
 
+Deno.test("a stored history with a photo is sent unchanged before the next message", async () => {
+  const earlier: Anthropic.MessageParam[] = [
+    {
+      role: "user",
+      content: [PHOTO_BLOCK, { type: "text", text: "Mitä juustoa tälle?" }],
+    } as Anthropic.MessageParam,
+    {
+      role: "assistant",
+      content: [{ type: "text", text: "Kypsä juusto sopii." }],
+    },
+  ];
+  const stored = structuredClone(earlier);
+  const s = scripted([toolTurn("t2", "show_proposals", SHOW)]);
+  const { result } = run(s.deps, {
+    history: earlier,
+    userText: "Entä jotain muuta?",
+  });
+  const out = await result;
+  const sent = s.params[0].messages;
+  assertEquals(sent.slice(0, 2), stored);
+  assertEquals((sent[0].content as unknown[])[0], PHOTO_BLOCK);
+  assertEquals(sent[2], {
+    role: "user",
+    content: [{ type: "text", text: "Entä jotain muuta?" }],
+  });
+  assertEquals(out.history.slice(0, 2), stored);
+});
+
 Deno.test("instructions: photos and questions the other way round", () => {
   const t = buildSystem("Momo", [], "")[0].text;
   for (

@@ -351,6 +351,22 @@ test("a body over 700,000 bytes is refused", async () => {
   assertEquals(calls.rpc, []);
 });
 
+test("a body cut off mid-upload is a plain 400, and nothing is counted or logged", async (lines) => {
+  const { call, calls } = setup();
+  const cut = new ReadableStream<Uint8Array>({
+    pull(c) {
+      c.enqueue(new TextEncoder().encode(`{"message":"x","photo":"/9j/AAAA`));
+      c.error(new Error("connection reset"));
+    },
+  });
+  const r = await call(undefined, { body: cut });
+  assertEquals(r.status, 400);
+  assertEquals(await r.json(), BAD);
+  assertEquals(calls.rpc, []);
+  assertEquals(calls.runs, []);
+  assertEquals(lines, []);
+});
+
 test("a body of a 480 kB photo is read", async () => {
   const { call } = setup();
   const r = await call({ message: MESSAGE, photo: jpegOf(480_000) });

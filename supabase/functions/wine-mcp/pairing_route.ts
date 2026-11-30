@@ -63,21 +63,28 @@ const dbStop = (e: unknown) => {
   return new Stop(`db_${code || "unknown"}`);
 };
 
-/** The request body as text, or null once it is longer than MAX_BODY. */
+/**
+ * The request body as text, or null once it is longer than MAX_BODY or when it cannot be read to the end
+ * (the member went away mid-upload).
+ */
 async function readSmall(req: Request): Promise<string | null> {
   if (!req.body) return "";
   const reader = req.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.length;
-    if (total > MAX_BODY) {
-      await reader.cancel();
-      return null;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > MAX_BODY) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
     }
-    chunks.push(value);
+  } catch {
+    return null;
   }
   const all = new Uint8Array(total);
   let at = 0;
