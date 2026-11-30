@@ -44,7 +44,53 @@ export function cleanText(v: unknown, max: number): string {
   s = s.replace(/\s+/gu, " ").trim();
   const points = Array.from(s);
   if (points.length <= max) return s;
-  return points.slice(0, max - 1).join("") + "…";
+  return points.slice(0, max - 1).join("").trimEnd() + "…";
+}
+
+const ELLIPSIS = "…";
+
+/**
+ * Cleans the answer text one code point at a time, so streamed and whole
+ * answers come out identical: control characters, `*` and backticks are
+ * dropped, whitespace runs become one space that is held back until text
+ * follows, and after LIMITS.answer - 1 code points one `…` ends it.
+ */
+function createAnswerFilter(): (cp: string) => string {
+  let pendingSpace = false;
+  let count = 0;
+  let capped = false;
+  const put = (c: string) => {
+    if (count >= LIMITS.answer - 1) {
+      capped = true;
+      return ELLIPSIS;
+    }
+    count++;
+    return c;
+  };
+  return (cp) => {
+    if (capped) return "";
+    if (cp.length === 1 && cp >= "\ud800" && cp <= "\udfff") cp = "\uFFFD";
+    if (/^\s$/u.test(cp)) {
+      pendingSpace = count > 0;
+      return "";
+    }
+    if (/^\p{Cc}$/u.test(cp) || cp === "*" || cp === "`") return "";
+    let out = "";
+    if (pendingSpace) {
+      pendingSpace = false;
+      out = put(" ");
+      if (capped) return out;
+    }
+    return out + put(cp);
+  };
+}
+
+export function cleanAnswer(text: unknown): string {
+  if (typeof text !== "string") return "";
+  const filter = createAnswerFilter();
+  let out = "";
+  for (const cp of text) out += filter(cp);
+  return out;
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
@@ -61,7 +107,7 @@ export function cleanProposals(
   const out = { answer: "", cards: [] as Card[], followUps: [] as string[] };
   try {
     if (!isObj(input)) return out;
-    out.answer = cleanText(input.answer, LIMITS.answer);
+    out.answer = cleanAnswer(input.answer);
 
     const byShort = new Map<string, CellarRow>();
     for (const r of live) {
@@ -133,11 +179,10 @@ export function createAnswerReader(): { push(fragment: string): string } {
   let curKey = "";
   let answerNext = false; // the value after an "answer" key is coming
   let finished = false; // the answer string has closed
-  let capped = false; // LIMITS.answer code points have been returned
+  const filter = createAnswerFilter();
   let esc = ""; // pending escape text, starting with the backslash
   let high = 0; // pending high surrogate code unit, 0 when none
   let keyBuf = "";
-  let emitted = 0;
   let out = "";
 
   // One decoded UTF-16 unit of the current string.
@@ -157,10 +202,7 @@ export function createAnswerReader(): { push(fragment: string): string } {
   };
   const sink = (s: string) => {
     if (kind === "key") keyBuf += s;
-    else if (kind === "answer" && !capped) {
-      out += s;
-      if (++emitted >= LIMITS.answer) capped = true;
-    }
+    else if (kind === "answer") out += filter(s);
   };
 
   const escape = (ch: string) => {
