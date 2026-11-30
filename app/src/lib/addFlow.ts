@@ -40,7 +40,12 @@ export interface AddFlowDeps {
   /** Shrinks the photo before it is read and uploaded. */
   downscale?: (file: Blob) => Promise<Blob>;
 }
-export interface AddFlowCallbacks { onSaved?: () => void; onUndone?: () => void }
+export interface AddFlowCallbacks {
+  onSaved?: () => void;
+  onUndone?: () => void;
+  /** A write failed with `network`: it may still have committed, so the list should be refreshed. */
+  onUncertain?: () => void;
+}
 
 const emptyDraft = (): Draft => ({ producer: '', color: '' });
 const initial = (): AddFlowState => ({
@@ -50,14 +55,19 @@ const initial = (): AddFlowState => ({
 
 const title = (w: { producer: string; name?: string }) => [w.producer, w.name].filter(Boolean).join(' ');
 const messageOf = (e: unknown) => (e instanceof AppError ? e.message : errorText(''));
+const isNetwork = (e: unknown) => e instanceof AppError && e.code === 'network';
 
-/** A year as typed: empty is "no vintage", anything else must be a whole year 1800-2100. */
+/** The database's vintage rule: a whole year from 1900 to next year. */
+export const validVintage = (n: unknown): n is number =>
+  typeof n === 'number' && Number.isInteger(n) && n >= 1900 && n <= new Date().getFullYear() + 1;
+
+/** A year as typed: empty is "no vintage", anything else must be a valid vintage. */
 function parseVintage(text: string): { value?: number; error: boolean } {
   const t = text.trim();
   if (t === '') return { error: false };
   if (!/^\d{4}$/.test(t)) return { error: true };
   const n = Number(t);
-  return n >= 1800 && n <= 2100 ? { value: n, error: false } : { error: true };
+  return validVintage(n) ? { value: n, error: false } : { error: true };
 }
 
 /** What save() needs: a producer, a type and a valid vintage. */
@@ -89,9 +99,12 @@ export function createAddFlow(deps: AddFlowDeps, cb: AddFlowCallbacks = {}) {
       const r = await api.readLabel(blob);
       if (my !== run) return;
       if (r.status === 'unreadable') return patch({ step: 'failed', error: null });
+      // A vintage that breaks the rule is left empty for the user to fill in, with no error shown.
+      const draft: Draft = { ...r.wine };
+      if (!validVintage(draft.vintage)) delete draft.vintage;
       patch({
-        draft: r.wine, price: r.price, candidates: r.candidates, manual: false,
-        vintageText: r.wine.vintage === undefined ? '' : String(r.wine.vintage), vintageError: false,
+        draft, price: r.price, candidates: r.candidates, manual: false,
+        vintageText: draft.vintage === undefined ? '' : String(draft.vintage), vintageError: false,
         step: r.candidates.length > 0 ? 'duplicate' : 'confirm',
       });
     } catch (e) {
@@ -110,8 +123,10 @@ export function createAddFlow(deps: AddFlowDeps, cb: AddFlowCallbacks = {}) {
     patch({ step: 'confirm', manual: true, draft: emptyDraft(), price: null, candidates: [], error: null, vintageText: '', vintageError: false });
   }
 
+  // The read price belongs to the wine as first identified: changing producer, name or vintage drops it.
   function setField(k: 'producer' | 'name' | 'region', v: string): void {
-    patch({ draft: { ...s.draft, [k]: v } });
+    const identity = k !== 'region' && (s.draft[k] ?? '') !== v;
+    patch({ draft: { ...s.draft, [k]: v }, ...(identity ? { price: null } : {}) });
   }
 
   function setVintage(text: string): void {
@@ -119,7 +134,8 @@ export function createAddFlow(deps: AddFlowDeps, cb: AddFlowCallbacks = {}) {
     const draft = { ...s.draft };
     if (p.value === undefined) delete draft.vintage;
     else draft.vintage = p.value;
-    patch({ draft, vintageText: text, vintageError: p.error });
+    const changed = draft.vintage !== s.draft.vintage;
+    patch({ draft, vintageText: text, vintageError: p.error, ...(changed ? { price: null } : {}) });
   }
 
   function setType(t: WineType): void {
@@ -159,6 +175,7 @@ export function createAddFlow(deps: AddFlowDeps, cb: AddFlowCallbacks = {}) {
           cb.onUndone?.();
         } catch (e) {
           toast.show(errorText(e instanceof AppError ? e.code : ''));
+          if (isNetwork(e)) cb.onUncertain?.();
         }
       })();
     };
@@ -181,6 +198,7 @@ export function createAddFlow(deps: AddFlowDeps, cb: AddFlowCallbacks = {}) {
       cb.onSaved?.();
     } catch (e) {
       patch({ step: 'confirm', error: messageOf(e) });
+      if (isNetwork(e)) cb.onUncertain?.();
     }
   }
 
@@ -201,6 +219,7 @@ export function createAddFlow(deps: AddFlowDeps, cb: AddFlowCallbacks = {}) {
       cb.onSaved?.();
     } catch (e) {
       patch({ step: 'duplicate', error: messageOf(e) });
+      if (isNetwork(e)) cb.onUncertain?.();
     }
   }
 

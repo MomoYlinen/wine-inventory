@@ -7,7 +7,7 @@ export interface WineListItem {
 }
 export interface WineEvent { id: string; type: 'purchase' | 'consume' | 'adjust'; qty: number; price: number | null; by: string; at: string; undone: boolean }
 export interface WineReview { by: string; rating: number | null; note: string | null; eventId: string | null }
-export interface RefPrice { amount: number; source: 'alko' | 'tallink_silja'; checkedAt: string }  // checkedAt YYYY-MM-DD
+export interface RefPrice { amount: number; source: 'alko' | 'tallink_silja' | null; checkedAt: string | null }  // checkedAt YYYY-MM-DD
 export interface WineDetail extends WineListItem {
   abv: number | null; grapes: { grape: string; percent?: number }[]; style: string | null;
   drinkFrom: number | null; drinkUntil: number | null; pairings: string[]; description: string | null;

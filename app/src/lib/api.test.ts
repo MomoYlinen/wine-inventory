@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
-import { createApi, type ApiClient } from './api';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createApi, READ_LABEL_TIMEOUT_MS, RPC_TIMEOUT_MS, UPLOAD_TIMEOUT_MS, withTimeout, type ApiClient } from './api';
 import { AppError } from './errors';
 
 const cfg = { supabaseUrl: 'http://x', publishableKey: 'k', functionUrl: 'http://fn/wine-mcp' };
@@ -97,6 +97,11 @@ describe('getWine', () => {
     expect(w.refPrice).toBeNull();
     expect(w.photoUrl).toBeNull();
     expect(f.singles).toEqual([]);
+  });
+  it('keeps a reference price without a source or date as null fields', async () => {
+    const f = fake({ rpc: { get_wine: { data: detail({ wine: { ref_price_source: null, ref_price_checked_at: null } }) } } });
+    const w = await createApi(f.client, cfg).getWine('w1');
+    expect(w.refPrice).toEqual({ amount: 19.9, source: null, checkedAt: null });
   });
   it('gives photoUrl null when signing fails instead of throwing', async () => {
     const f = fake({ signFails: true, rpc: { get_wine: { data: detail() } } });
@@ -246,10 +251,109 @@ describe('Edge Function routes', () => {
     expect(init.headers).toEqual({ 'content-type': 'image/png' });
     expect(init.body).toBe(blob);
   });
+  it('shows the server text only for the statuses the routes use', async () => {
+    for (const status of [400, 401, 413, 429, 502, 503]) {
+      if (status === 401) continue; // 401 is session_expired, tested above
+      const fetchFn = vi.fn(async () => reply(status, { error: 'Palvelimen viesti.' }));
+      const err = await createApi(fake().client, cfg, fetchFn as unknown as typeof fetch).readLabel(blob).catch((e) => e);
+      expect(err.message, String(status)).toBe('Palvelimen viesti.');
+    }
+    for (const status of [403, 404, 405, 418, 500, 504]) {
+      const fetchFn = vi.fn(async () => reply(status, { error: 'Function not found' }));
+      const api = createApi(fake({ rpc: { create_photo_upload_token: { data: 't' } } }).client, cfg, fetchFn as unknown as typeof fetch);
+      const e1 = await api.readLabel(blob).catch((e) => e);
+      const e2 = await api.uploadLabel('w1', blob).catch((e) => e);
+      expect(e1.message, String(status)).toBe('Jokin meni vikaan. Yritä uudelleen.');
+      expect(e2.message, String(status)).toBe('Jokin meni vikaan. Yritä uudelleen.');
+    }
+  });
   it('uploadLabel rejects with the server message on failure', async () => {
     const f = fake({ rpc: { create_photo_upload_token: { data: 't' } } });
     const fetchFn = vi.fn(async () => reply(400, { error: 'Kuva on liian suuri.' }));
     const err = await createApi(f.client, cfg, fetchFn as unknown as typeof fetch).uploadLabel('w1', blob).catch((e) => e);
     expect(err.message).toBe('Kuva on liian suuri.');
+  });
+});
+
+describe('timeouts', () => {
+  // jsdom's AbortSignal.timeout runs on real timers; route it through the (fake) setTimeout.
+  function fakeTimeoutSignals() {
+    vi.useFakeTimers();
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms: number) => {
+      const c = new AbortController();
+      setTimeout(() => c.abort(new DOMException('signal timed out', 'TimeoutError')), ms);
+      return c.signal;
+    });
+  }
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  /** A fetch that never answers; like the browser's, it rejects when its signal aborts. */
+  const hang = () => vi.fn((_u: unknown, init?: RequestInit) => new Promise<Response>((_, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(init.signal!.reason));
+  }));
+  const blob = new Blob(['x'], { type: 'image/png' });
+  const settled = (p: Promise<unknown>) => {
+    const box = { done: false, value: undefined as unknown };
+    p.then((v) => { box.done = true; box.value = v; }, (e) => { box.done = true; box.value = e; });
+    return box;
+  };
+
+  it('uses 20 s for RPCs, 60 s for reading a label and 30 s for uploading', () => {
+    expect(RPC_TIMEOUT_MS).toBe(20_000);
+    expect(READ_LABEL_TIMEOUT_MS).toBe(60_000);
+    expect(UPLOAD_TIMEOUT_MS).toBe(30_000);
+  });
+
+  it('withTimeout aborts a hung request after the given time', async () => {
+    fakeTimeoutSignals();
+    const f = hang();
+    const box = settled(withTimeout(f as unknown as typeof fetch, RPC_TIMEOUT_MS)('http://x/rest/v1/rpc/drink_bottle', { method: 'POST' }));
+    await vi.advanceTimersByTimeAsync(RPC_TIMEOUT_MS - 1);
+    expect(box.done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(box.done).toBe(true);
+    expect((box.value as Error).name).toBe('TimeoutError');
+  });
+
+  it('withTimeout keeps a caller\'s own abort signal working', async () => {
+    fakeTimeoutSignals();
+    const f = hang();
+    const own = new AbortController();
+    const box = settled(withTimeout(f as unknown as typeof fetch, RPC_TIMEOUT_MS)('http://x', { signal: own.signal }));
+    own.abort(new DOMException('mine', 'AbortError'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(box.done).toBe(true);
+    expect((box.value as Error).name).toBe('AbortError');
+  });
+
+  it('readLabel gives up after 60 s with network', async () => {
+    fakeTimeoutSignals();
+    const box = settled(createApi(fake().client, cfg, hang() as unknown as typeof fetch).readLabel(blob));
+    await vi.advanceTimersByTimeAsync(READ_LABEL_TIMEOUT_MS - 1);
+    expect(box.done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(box.done).toBe(true);
+    expect(box.value).toBeInstanceOf(AppError);
+    expect((box.value as AppError).code).toBe('network');
+  });
+
+  it('uploadLabel gives up after 30 s with network', async () => {
+    fakeTimeoutSignals();
+    const f = fake({ rpc: { create_photo_upload_token: { data: 't' } } });
+    const box = settled(createApi(f.client, cfg, hang() as unknown as typeof fetch).uploadLabel('w1', blob));
+    await vi.advanceTimersByTimeAsync(UPLOAD_TIMEOUT_MS - 1);
+    expect(box.done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(box.done).toBe(true);
+    expect((box.value as AppError).code).toBe('network');
+  });
+
+  it('an RPC aborted by the timeout is network, not the generic error', async () => {
+    // What supabase-js returns when its fetch rejects with an abort or timeout.
+    for (const message of ['AbortError: signal is aborted without reason', 'TimeoutError: signal timed out', 'AbortError: The operation was aborted.']) {
+      const f = fake({ rpc: { drink_bottle: { error: { message, code: '' } } } });
+      const err = await createApi(f.client, cfg).drinkBottle('w1').catch((e) => e);
+      expect(err.code, message).toBe('network');
+    }
   });
 });

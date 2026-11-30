@@ -51,7 +51,8 @@ export function tiedotView(w: WineDetail, opts: { showAllGrapes: boolean }): Tie
 
   let foot: TiedotView['foot'] = null;
   if (hasAny || !blank(w.description)) {
-    const date = w.refPrice ? ` · hinta tarkistettu ${fiDate(w.refPrice.checkedAt)}` : '';
+    const checked = w.refPrice ? fiDate(w.refPrice.checkedAt) : '';
+    const date = checked ? ` · hinta tarkistettu ${checked}` : '';
     foot = w.specsVerified
       ? { kind: 'verified', text: `✓ Tarkistettu${date}` }
       : { kind: 'unverified', text: `Clauden täydentämä${date}` };

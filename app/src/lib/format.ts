@@ -11,8 +11,12 @@ export const wineCount = (n: number): string => `${n} ${plural(n, 'viini', 'viin
 export const fiPercent = (n: number): string => `${fiNumber.format(n)}${NBSP}%`;
 export const fiPrice = (n: number): string => `${fiMoney.format(n)}${NBSP}€`;
 
-export function fiDate(iso: string): string {
-  const p = Object.fromEntries(helsinkiDate.formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
+/** d.m.yyyy in Helsinki time; '' for a missing or unparseable date. */
+export function fiDate(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const p = Object.fromEntries(helsinkiDate.formatToParts(d).map((x) => [x.type, x.value]));
   return `${Number(p.day)}.${Number(p.month)}.${p.year}`;
 }
 

@@ -22,8 +22,9 @@ function setup(over: Record<string, unknown> = {}) {
   const toast = { show: vi.fn() };
   const onSaved = vi.fn();
   const onUndone = vi.fn();
-  const flow = createAddFlow({ api, toast, downscale: async (b: Blob) => b }, { onSaved, onUndone });
-  return { api, toast, flow, onSaved, onUndone, s: () => get(flow) };
+  const onUncertain = vi.fn();
+  const flow = createAddFlow({ api, toast, downscale: async (b: Blob) => b }, { onSaved, onUndone, onUncertain });
+  return { api, toast, flow, onSaved, onUndone, onUncertain, s: () => get(flow) };
 }
 
 describe('addFlow reading', () => {
@@ -145,10 +146,11 @@ describe('addFlow editing', () => {
     expect(s().draft.color).toBe('rosé');
   });
 
-  it('blocks a vintage that is not a whole year between 1800 and 2100', async () => {
+  it('blocks a vintage that is not a whole year between 1900 and next year', async () => {
     const { api, flow, s } = setup();
     await flow.capture(photo);
-    for (const bad of ['abc', '19', '1799', '2101', '2019.5']) {
+    const year = new Date().getFullYear();
+    for (const bad of ['abc', '19', '1899', String(year + 2), '2019.5']) {
       flow.setVintage(bad);
       expect(s().vintageError).toBe(true);
       await flow.save();
@@ -160,6 +162,48 @@ describe('addFlow editing', () => {
     flow.setVintage(' 2020 ');
     expect(s().draft.vintage).toBe(2020);
     expect(s().vintageError).toBe(false);
+    for (const ok of ['1900', String(year + 1)]) {
+      flow.setVintage(ok);
+      expect(s().vintageError).toBe(false);
+      expect(s().draft.vintage).toBe(Number(ok));
+    }
+  });
+
+  it('empties a vintage from the reader that breaks the rule, with no error shown', async () => {
+    const year = new Date().getFullYear();
+    for (const vintage of [2019.5, 1850, year + 2]) {
+      const { flow, s } = setup({ readLabel: vi.fn().mockResolvedValue({ status: 'read', wine: { ...draft, vintage }, price: null, candidates: [] }) });
+      await flow.capture(photo);
+      expect(s().step).toBe('confirm');
+      expect(s().draft).not.toHaveProperty('vintage');
+      expect(s().vintageText).toBe('');
+      expect(s().vintageError).toBe(false);
+    }
+  });
+
+  it('drops the read price when producer, name or vintage changes, not for other fields', async () => {
+    const read = () => setup({ readLabel: vi.fn().mockResolvedValue({ status: 'read', wine: draft, price, candidates: [] }) });
+    for (const change of [
+      (f: ReturnType<typeof setup>['flow']) => f.setField('producer', 'Château Autre'),
+      (f: ReturnType<typeof setup>['flow']) => f.setField('name', 'Autre'),
+      (f: ReturnType<typeof setup>['flow']) => f.setVintage('2018'),
+      (f: ReturnType<typeof setup>['flow']) => f.setVintage(''),
+    ]) {
+      const { api, flow, s } = read();
+      await flow.capture(photo);
+      expect(s().price).toEqual(price);
+      change(flow);
+      expect(s().price).toBeNull();
+      await flow.save();
+      for (const k of REF_KEYS) expect(api.addBottles.mock.calls[0][0].wine).not.toHaveProperty(k);
+    }
+    const { flow, s } = read();
+    await flow.capture(photo);
+    flow.setField('region', 'Pomerol');
+    flow.setType('white');
+    flow.setVintage('2019');
+    flow.setField('producer', 'Château Laroque');
+    expect(s().price).toEqual(price);
   });
 });
 
@@ -270,6 +314,33 @@ describe('addFlow save', () => {
     expect(s().error).toBe('Yhteys katkesi. Yritä uudelleen.');
     expect(toast.show).not.toHaveBeenCalled();
     expect(onSaved).not.toHaveBeenCalled();
+  });
+});
+
+describe('addFlow writes that may have committed', () => {
+  it('calls onUncertain after a network failure of save, addToExisting or undo, not for other errors', async () => {
+    const net = () => vi.fn().mockRejectedValue(new AppError('network'));
+    const a = setup({ addBottles: net() });
+    await a.flow.capture(photo);
+    await a.flow.save();
+    expect(a.onUncertain).toHaveBeenCalledTimes(1);
+
+    const b = setup({ addBottles: net(), readLabel: vi.fn().mockResolvedValue({ status: 'read', wine: draft, price: null, candidates: [cand] }) });
+    await b.flow.capture(photo);
+    await b.flow.addToExisting();
+    expect(b.onUncertain).toHaveBeenCalledTimes(1);
+
+    const c = setup();
+    await c.flow.capture(photo);
+    await c.flow.save();
+    c.api.undoLast.mockRejectedValue(new AppError('network'));
+    await (c.toast.show.mock.calls[0][1].undo as () => Promise<void>)();
+    await vi.waitFor(() => expect(c.onUncertain).toHaveBeenCalledTimes(1));
+
+    const d = setup({ addBottles: vi.fn().mockRejectedValue(new AppError('invalid_value')) });
+    await d.flow.capture(photo);
+    await d.flow.save();
+    expect(d.onUncertain).not.toHaveBeenCalled();
   });
 });
 

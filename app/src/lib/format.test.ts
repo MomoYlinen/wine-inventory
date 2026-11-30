@@ -26,6 +26,14 @@ describe('format', () => {
     expect(fiDate('2026-11-30T10:00:00Z')).toBe('30.11.2026');
     expect(fiDate('2026-12-01T12:00:00Z')).toBe('1.12.2026');
   });
+  it('fiDate is empty for null, undefined, empty or unparseable input', () => {
+    expect(fiDate(null)).toBe('');
+    expect(fiDate(undefined)).toBe('');
+    expect(fiDate('')).toBe('');
+    expect(fiDate('eilen')).toBe('');
+    expect(() => fiDate('2026-13-45')).not.toThrow();
+    expect(fiDate('2026-13-45')).toBe('');
+  });
   it('greeting by hour', () => {
     expect(greeting(5)).toBe('Hyvää huomenta');
     expect(greeting(9)).toBe('Hyvää huomenta');

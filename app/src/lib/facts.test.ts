@@ -16,6 +16,11 @@ describe('factsView', () => {
   it('names Tallink Silja as a source', () => {
     expect(factsView(byId(demo, 'piaff'), 2026).facts.at(-1)!.sub).toBe('Tallink Silja');
   });
+  it('shows a reference price without a source with no sub-line', () => {
+    const w = byId(demo, 'laroque');
+    const f = factsView({ ...w, refPrice: { ...w.refPrice!, source: null } }, 2026).facts.at(-1)!;
+    expect(f).toEqual({ label: 'Hinta', value: '32,90\u00a0€', sub: '' });
+  });
   it('falls back to the latest non-undone purchase price', () => {
     expect(factsView(byId(demo, 'rose'), 2026).facts.at(-1)).toMatchObject({ label: 'Hinta', sub: 'Ostohinta' });
     const w = { ...byId(worst, 'pax'), events: [

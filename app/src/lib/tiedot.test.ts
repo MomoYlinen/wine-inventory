@@ -68,6 +68,13 @@ describe('tiedotView', () => {
     expect(tiedotView(byId(demo, 'laroque'), { showAllGrapes: false }).foot)
       .toEqual({ kind: 'unverified', text: 'Clauden täydentämä · hinta tarkistettu 30.11.2026' });
   });
+  it('leaves out the price clause when the check date is missing or invalid', () => {
+    const w = byId(demo, 'laroque');
+    for (const checkedAt of [null, '', 'eilen']) {
+      const v = tiedotView({ ...w, refPrice: { ...w.refPrice!, checkedAt } }, { showAllGrapes: false });
+      expect(v.foot).toEqual({ kind: 'unverified', text: 'Clauden täydentämä' });
+    }
+  });
   it('only a description: hasAny false but foot present', () => {
     const w = { ...byId(worst, 'pax'), description: 'Kuvaus' };
     const v = tiedotView(w, { showAllGrapes: false });

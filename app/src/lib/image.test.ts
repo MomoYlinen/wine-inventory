@@ -26,11 +26,18 @@ describe('downscale', () => {
     return { ctx, canvas };
   }
 
-  it('returns a small JPEG unchanged', async () => {
-    const file = new Blob(['x'], { type: 'image/jpeg' });
+  it('re-encodes even a small JPEG, so EXIF data (location) never leaves the phone', async () => {
+    const out = new Blob(['y'], { type: 'image/jpeg' });
+    const { canvas } = stubCanvas(out);
     const close = vi.fn();
     vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 800, height: 600, close }));
-    expect(await downscale(file)).toBe(file);
+    const file = new Blob(['x'], { type: 'image/jpeg' });
+    const r = await downscale(file);
+    expect(r).not.toBe(file);
+    expect(r).toBe(out);
+    expect(canvas.width).toBe(800);
+    expect(canvas.height).toBe(600);
+    expect(close).toHaveBeenCalled();
   });
 
   it('re-encodes a large photo as JPEG at 0.85 with EXIF orientation', async () => {

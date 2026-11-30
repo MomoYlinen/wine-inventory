@@ -159,7 +159,7 @@ describe('Wine page', () => {
 
     it('saves the detail and shows the cached copy without the drink bar when the request fails', async () => {
       await open('laroque');
-      expect(localStorage.getItem('viinikellari:wine:laroque')).toBeTruthy();
+      expect(localStorage.getItem('viinikellari:v1:wine:laroque')).toBeTruthy();
       h.api.getWine.mockRejectedValue(new AppError('network'));
       render(Wine, { id: 'laroque' });
       await waitFor(() => expect(screen.getAllByRole('heading', { level: 1 }).length).toBe(2));
@@ -246,7 +246,7 @@ describe('Wine page', () => {
   });
 
   describe('stale responses', () => {
-    const cacheOf = (id: string) => JSON.parse(localStorage.getItem(`viinikellari:wine:${id}`)!) as WineDetail;
+    const cacheOf = (id: string) => JSON.parse(localStorage.getItem(`viinikellari:v1:wine:${id}`)!) as WineDetail;
 
     it('applies the latest reload even when an older one resolves after it', async () => {
       const base = byId(demo, 'laroque');
@@ -276,7 +276,7 @@ describe('Wine page', () => {
       unmount();
       d.resolve(byId(demo, 'laroque'));
       await new Promise((r) => setTimeout(r, 10));
-      expect(localStorage.getItem('viinikellari:wine:laroque')).toBeNull();
+      expect(localStorage.getItem('viinikellari:v1:wine:laroque')).toBeNull();
     });
   });
 

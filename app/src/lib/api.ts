@@ -23,6 +23,24 @@ export interface ApiClient {
 
 const PHOTO_SECONDS = 3600;
 
+/** Request budgets: a hung request ends as `network` instead of leaving a screen disabled. */
+export const RPC_TIMEOUT_MS = 20_000;
+export const READ_LABEL_TIMEOUT_MS = 60_000; // the server's own budget for the reader is 45 s
+export const UPLOAD_TIMEOUT_MS = 30_000;
+
+/** The statuses the Edge Function routes answer with a Finnish `error` text. */
+const ROUTE_STATUSES = [400, 401, 413, 429, 502, 503];
+
+/** A fetch that aborts after `ms` (a caller's own signal still works). */
+export function withTimeout(fetchFn: typeof fetch, ms: number): typeof fetch {
+  return (input, init = {}) => {
+    const timeout = AbortSignal.timeout(ms);
+    const own = init.signal;
+    const signal = own ? AbortSignal.any([own, timeout]) : timeout;
+    return fetchFn(input, { ...init, signal });
+  };
+}
+
 export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fetch = (...a) => fetch(...a)) {
   /** The server rejected our token: drop the local session (SIGNED_OUT then returns the user to login). */
   function sessionExpired(): AppError {
@@ -44,7 +62,8 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
     const message = typeof o.message === 'string' ? o.message : '';
     if (o.code === 'PGRST301' || o.code === 'PGRST303' || o.status === 401 || /jwt/i.test(message)) return sessionExpired();
     if (/^[a-z][a-z_]*$/.test(message)) return new AppError(message);
-    return /fetch|network|load failed/i.test(message) ? new AppError('network') : new AppError('generic');
+    // Browser fetch failures, and our own timeouts (supabase-js reports them as "AbortError: …"/"TimeoutError: …").
+    return /fetch|network|load failed|abort|timeout|timed out/i.test(message) ? new AppError('network') : new AppError('generic');
   }
 
   async function rpc<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -86,16 +105,22 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
     return data.session.access_token;
   }
 
-  async function send(url: string, init: RequestInit): Promise<Response> {
+  /** A failure or a timeout (abort) is `network`. */
+  async function send(url: string, init: RequestInit, ms: number): Promise<Response> {
     try {
-      return await fetchFn(url, init);
+      return await withTimeout(fetchFn, ms)(url, init);
     } catch {
       throw new AppError('network');
     }
   }
 
+  /** The route's own Finnish text for the statuses it uses; anything else (a proxy, a gateway) is generic. */
   async function serverError(res: Response): Promise<AppError> {
     if (res.status === 401) return sessionExpired();
+    if (!ROUTE_STATUSES.includes(res.status)) {
+      await res.body?.cancel().catch(() => {});
+      return new AppError('generic');
+    }
     const body = (await res.json().catch(() => ({}))) as { error?: unknown };
     return typeof body.error === 'string' && body.error ? new AppError('server', body.error) : new AppError('generic');
   }
@@ -148,7 +173,7 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
         style: w.style, drinkFrom: w.drink_from, drinkUntil: w.drink_until,
         pairings: w.pairings ?? [], description: w.description,
         refPrice: w.ref_price === null || w.ref_price === undefined ? null
-          : { amount: Number(w.ref_price), source: w.ref_price_source, checkedAt: w.ref_price_checked_at },
+          : { amount: Number(w.ref_price), source: w.ref_price_source ?? null, checkedAt: w.ref_price_checked_at ?? null },
         events, reviews,
       };
     },
@@ -189,7 +214,7 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
       const token = await rpc<string>('create_photo_upload_token', { p_wine_id: wineId });
       const res = await send(`${cfg.functionUrl}/upload?t=${encodeURIComponent(token)}`, {
         method: 'POST', headers: { 'content-type': blob.type || 'image/jpeg' }, body: blob,
-      });
+      }, UPLOAD_TIMEOUT_MS);
       if (!res.ok) throw await serverError(res);
     },
 
@@ -197,7 +222,7 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
       const token = await bearer();
       const res = await send(`${cfg.functionUrl}/read-label`, {
         method: 'POST', headers: { Authorization: `Bearer ${token}`, 'content-type': blob.type || 'image/jpeg' }, body: blob,
-      });
+      }, READ_LABEL_TIMEOUT_MS);
       if (!res.ok) throw await serverError(res);
       return (await res.json()) as ReadLabelResponse;
     },

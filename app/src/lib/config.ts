@@ -18,6 +18,7 @@ const production: AppConfig = {
   functionUrl: 'https://mavnjqkekhfvzpwdupmc.supabase.co/functions/v1/wine-mcp',
 };
 
+/** Production only on the published host; every other host (localhost, LAN addresses) uses the local stack. */
 export function getConfig(hostname: string): AppConfig {
-  return hostname === 'localhost' || hostname === '127.0.0.1' ? { ...local } : { ...production };
+  return hostname === 'momoylinen.github.io' ? { ...production } : { ...local };
 }

@@ -8,7 +8,10 @@ export interface WindowView { range: string; status: 'ready' | 'young' | 'past';
 const SOURCE = { alko: 'Alko', tallink_silja: 'Tallink Silja' } as const;
 
 function priceFact(w: WineDetail): Fact | null {
-  if (w.refPrice) return { label: 'Hinta', value: fiPrice(w.refPrice.amount), sub: SOURCE[w.refPrice.source] };
+  if (w.refPrice) {
+    const src = w.refPrice.source;
+    return { label: 'Hinta', value: fiPrice(w.refPrice.amount), sub: src && SOURCE[src] ? SOURCE[src] : '' };
+  }
   const bought = w.events
     .filter((e) => e.type === 'purchase' && !e.undone && e.price != null)
     .sort((a, b) => b.at.localeCompare(a.at))[0];
