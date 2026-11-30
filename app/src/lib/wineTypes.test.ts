@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TYPES, TYPE_ORDER, typeFromDb } from './wineTypes';
+import { TYPES, TYPE_ORDER, typeFromDb, typeToDb } from './wineTypes';
 
 describe('wineTypes', () => {
   it('maps database colours', () => {
@@ -7,6 +7,12 @@ describe('wineTypes', () => {
     expect(typeFromDb('sparkling')).toBe('spark');
     expect(typeFromDb('red')).toBe('red');
     expect(typeFromDb('sweet')).toBe('sweet');
+  });
+  it('maps app types back to database colours', () => {
+    expect(typeToDb('spark')).toBe('sparkling');
+    expect(typeToDb('rose')).toBe('rosé');
+    expect(typeToDb('red')).toBe('red');
+    for (const t of TYPE_ORDER) expect(typeFromDb(typeToDb(t))).toBe(t);
   });
   it('has metadata for every type in order', () => {
     expect(TYPE_ORDER).toEqual(['red', 'white', 'spark', 'rose', 'orange', 'sweet']);

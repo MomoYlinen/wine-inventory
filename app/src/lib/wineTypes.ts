@@ -1,9 +1,15 @@
-import type { WineType } from './types';
+import type { WineDraft, WineType } from './types';
 
 export function typeFromDb(color: string): WineType {
   if (color === 'sparkling') return 'spark';
   if (color === 'rosé') return 'rose';
   return color as WineType;
+}
+
+export function typeToDb(t: WineType): WineDraft['color'] {
+  if (t === 'spark') return 'sparkling';
+  if (t === 'rose') return 'rosé';
+  return t;
 }
 
 export const TYPES: Record<WineType, { short: string; plural: string; chip: string; color: string; onColor: string }> = {
