@@ -1,6 +1,9 @@
 import { createClient } from "@supabase/supabase-js";
 import { loadEnv } from "./env.ts";
 import { authenticate, protectedResourceMetadata, supabaseVerifier, unauthorized } from "./auth.ts";
+import { handleMcp } from "./server.ts";
+import { handleUpload } from "./upload.ts";
+import type { Db } from "./tools.ts";
 
 const env = loadEnv();
 const verify = supabaseVerifier(env);
@@ -29,8 +32,19 @@ Deno.serve(async (req) => {
     return json(protectedResourceMetadata(env), 200, { "Access-Control-Allow-Origin": "*" });
   }
 
+  if (path === "/upload") return handleUpload(req, env);
+
+  if (path !== "/") return json({ error: "not_found" }, 404);
+
   const auth = await authenticate(req, verify);
   if (!auth) return unauthorized(env);
 
-  return json({ error: "not_found" }, 404);
+  const db = createClient(env.supabaseUrl, env.anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { headers: { Authorization: `Bearer ${auth.token}` } },
+  });
+  const admin = createClient(env.supabaseUrl, env.serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  return handleMcp(req, { db: db as unknown as Db, admin: admin as unknown as Db, env, fetchFn: fetch });
 });

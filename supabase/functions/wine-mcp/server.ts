@@ -1,0 +1,33 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { runTool, type ToolCtx, tools } from "./tools.ts";
+
+export const SERVER_INSTRUCTIONS = `Home wine inventory for one household. Wine only, counted in whole bottles.
+1. Before adding a wine, always call find_wines with what you read on the label. If it matches, pass its wine_id to add_bottles. Only send new wine details if nothing matches.
+2. If add_bottles returns possible_duplicates, show the candidates and ask the user. Call again with confirm_new only after they say it is a different wine.
+3. For a new wine, fill every spec you can from the label and your own wine knowledge: grapes, region, appellation, style, abv, drinking window, pairings, a short description.
+4. After drink_bottle, ask "How was it?" and save the answer with review_wine. The other person can add their own review too.
+5. For a photo of several bottles, list what you see with counts and get the user's confirmation before adding anything.
+6. "Do we have this?" is find_wines only. Never change stock for a question.
+7. After creating a new wine, use your web search to find its page (the producer's site or a wine shop) and call set_photo_from_url with it. Look at the photo it returns. If it is not this wine and vintage, try another page. If you can't search the web or find nothing, offer get_photo_upload_link instead.`;
+
+export async function handleMcp(req: Request, ctx: ToolCtx): Promise<Response> {
+  const server = new McpServer(
+    { name: "wine-inventory", version: "1.0.0" },
+    { instructions: SERVER_INSTRUCTIONS },
+  );
+  for (const tool of tools) {
+    server.registerTool(
+      tool.name,
+      { description: tool.description, inputSchema: tool.input },
+      // deno-lint-ignore no-explicit-any
+      async (args: any) => (await runTool(ctx, tool, args)) as any,
+    );
+  }
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: true,
+  });
+  await server.connect(transport);
+  return transport.handleRequest(req);
+}
