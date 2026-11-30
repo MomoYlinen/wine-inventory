@@ -259,3 +259,21 @@ that runs a trivial query. That counts as database activity and stops the
 - Whether `add_bottles` also takes a list, for faster first loads.
 - Deployment: decided in the plan. Either deploy into the personal account
   for the user, or give them step-by-step setup.
+
+## Addendum (2026-11-30): wine card in chat (MCP Apps)
+
+Decided with the user after seeing a mockup: the server ships one MCP Apps view,
+`ui://wine-inventory/wine-card` (`text/html;profile=mcp-app`), shown inline in Claude and ChatGPT
+(Gemini is not used for now; it keeps the text answer).
+
+- Shown **after** saving, never as a confirm-before step (duplicates are already guarded; Undo is one tap).
+- Tools that render it: `add_bottles`, `drink_bottle`, `review_wine`, `find_wines`, `get_wine`,
+  `set_photo_from_url`.
+- Full card (add, look up, photo): photo, name and vintage, region, color, abv, stock, grapes, style,
+  drinking window (+ "ready now"), pairings, last purchase; badges for what happened and
+  "Specs not checked". Compact row (drink, review): stock left and everyone's ratings.
+  Possible duplicates: the candidate list.
+- Buttons: **Looks right** → `update_wine {specs_verified: true}`; **Wrong photo** → sends a chat
+  message asking for another page; **Undo** → `undo_last`. The card refreshes itself with `get_wine`.
+- The card data travels in `structuredContent.card`, not in the text the model reads.
+- Photos load from Supabase signed URLs, so the view's CSP allows the project URL as a resource domain.

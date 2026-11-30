@@ -67,7 +67,7 @@ Deno.test("there are exactly the 12 tools from the spec", () => {
 Deno.test("drink_bottle maps to the RPC with p_ arguments", async () => {
   const { ctx, db } = ctxWith(ok({ event_id: "e1", in_stock: 1 }));
   await runTool(ctx, tool("drink_bottle"), { wine_id: "w1", rating: 5 });
-  assertEquals(db.calls, [{ fn: "drink_bottle", args: { p_wine_id: "w1", p_rating: 5 } }]);
+  assertEquals(db.calls[0], { fn: "drink_bottle", args: { p_wine_id: "w1", p_rating: 5 } });
 });
 
 Deno.test("rating 6 is rejected before reaching the database", async () => {
@@ -163,4 +163,36 @@ Deno.test("an AVIF photo is saved but sent as a link, not inline", async () => {
   assertEquals(r.content.filter((c) => c.type === "image").length, 0);
   assertEquals(r.content.some((c) => c.type === "text" && c.text.includes("https://signed/")), true);
   assertEquals(admin.uploads, ["w1.avif"]);
+});
+
+const WINE = {
+  wine: { id: "w1", producer: "Château Laroque", name: "", vintage: 2019, color: "red", label_photo_path: null },
+  in_stock: 1,
+  events: [{ type: "consume", qty_delta: -1, by: "Momo" }],
+  reviews: [{ by: "Momo", rating: 4, note: "great with lamb" }],
+  edits: [],
+};
+
+Deno.test("drink_bottle sends the wine card data for the view, not to the model", async () => {
+  const { ctx } = ctxWith((fn) => fn === "get_wine" ? { data: WINE, error: null } : { data: { event_id: "e1", in_stock: 1 }, error: null });
+  const r = await runTool(ctx, tool("drink_bottle"), { wine_id: "w1", rating: 4 });
+  const card = (r.structuredContent as { card?: { wine: { producer: string }; action: string } }).card;
+  assertEquals(card?.wine.producer, "Château Laroque");
+  assertEquals(card?.action, "drink_bottle");
+  assertEquals((r.content[0] as { text: string }).text.includes("Laroque"), false);
+});
+
+Deno.test("possible duplicates show the candidates and fetch no wine", async () => {
+  const { ctx, db } = ctxWith(ok({ status: "possible_duplicates", candidates: [{ wine_id: "w1", producer: "Château Laroque" }] }));
+  const r = await runTool(ctx, tool("add_bottles"), { quantity: 1, wine: { producer: "Chateau Laroque", color: "red" } });
+  const card = (r.structuredContent as { card?: { candidates?: unknown[]; wine?: unknown } }).card;
+  assertEquals(card?.candidates?.length, 1);
+  assertEquals(card?.wine, undefined);
+  assertEquals(db.calls.map((c) => c.fn), ["add_bottles"]);
+});
+
+Deno.test("a failing card lookup never fails the tool", async () => {
+  const { ctx } = ctxWith((fn) => fn === "get_wine" ? { data: null, error: { message: "boom" } } : { data: { event_id: "e1", in_stock: 1 }, error: null });
+  const r = await runTool(ctx, tool("drink_bottle"), { wine_id: "w1" });
+  assertEquals(r.isError, undefined);
 });
