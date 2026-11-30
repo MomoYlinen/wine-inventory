@@ -181,6 +181,8 @@ export function cleanPhotoPageUrl(v: unknown): string | null {
 }
 
 const MIN_BOX_SIDE = 0.05;
+/** A "label" covering this much of the photo is the whole photo: cutting to it would keep the surroundings. */
+const MAX_BOX_AREA = 0.9;
 const BOX_SLACK = 0.02;
 const r4 = (n: number) => Math.round(n * 10000) / 10000;
 
@@ -194,6 +196,7 @@ function cleanBox(v: unknown): Box | null {
   if (x < 0 || y < 0 || x >= 1 || y >= 1) return null;
   if (w < MIN_BOX_SIDE || h < MIN_BOX_SIDE) return null;
   if (x + w > 1 + BOX_SLACK || y + h > 1 + BOX_SLACK) return null;
+  if (Math.min(w, 1 - x) * Math.min(h, 1 - y) >= MAX_BOX_AREA) return null;
   return {
     x: r4(x),
     y: r4(y),

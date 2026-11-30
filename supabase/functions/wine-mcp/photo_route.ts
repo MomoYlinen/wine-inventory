@@ -7,10 +7,12 @@ import type { Env } from "./env.ts";
 import { cleanPhotoPageUrl } from "./label_reader.ts";
 import type { fetchPhoto } from "./photo_fetch.ts";
 import type { Db } from "./tools.ts";
-import type { storeLabelPhoto } from "./upload.ts";
+import type { storeLabelPhotoIfEmpty } from "./upload.ts";
 
 const MAX_BODY = 2048;
 const FETCH_TIMEOUT_MS = 15_000;
+/** Web photos are shown small on a phone: a bigger file is refused, and the app uses the member's own picture. */
+const WEB_PHOTO_MAX_BYTES = 3 * 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const MSG = {
@@ -25,7 +27,7 @@ export interface PhotoRouteDeps {
   admin: Db;
   fetchFn: typeof fetch;
   fetchPhoto: typeof fetchPhoto;
-  store: typeof storeLabelPhoto;
+  store: typeof storeLabelPhotoIfEmpty;
   timeoutMs?: number;
 }
 
@@ -134,7 +136,7 @@ export async function handlePhotoFromUrl(
       deps.fetchFn(u, { ...init, signal: ctrl.signal })) as typeof fetch;
   try {
     const photo = await Promise.race([
-      deps.fetchPhoto(input.url, fetchWithLimit),
+      deps.fetchPhoto(input.url, fetchWithLimit, WEB_PHOTO_MAX_BYTES),
       gaveUp,
     ]);
     const used = await deps.admin.rpc("consume_photo_upload_token", {

@@ -9,7 +9,7 @@ import {
 import { handleMcp } from "./server.ts";
 import { handleReadLabel } from "./read_label_route.ts";
 import { helsinkiDate, readLabel } from "./label_reader.ts";
-import { handleUpload, storeLabelPhoto } from "./upload.ts";
+import { handleUpload, storeLabelPhotoIfEmpty } from "./upload.ts";
 import { handlePhotoFromUrl } from "./photo_route.ts";
 import { fetchPhoto } from "./photo_fetch.ts";
 import type { Db } from "./tools.ts";
@@ -82,7 +82,7 @@ Deno.serve(async (req) => {
       }) as unknown as Db,
       fetchFn: fetch,
       fetchPhoto,
-      store: storeLabelPhoto,
+      store: storeLabelPhotoIfEmpty,
     });
   }
 

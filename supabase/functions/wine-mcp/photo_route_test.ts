@@ -15,6 +15,7 @@ interface Opts {
   tokenError?: boolean;
   fetch?: "ok" | "throw" | "hang";
   storeError?: boolean;
+  hasPhoto?: boolean;
   timeoutMs?: number;
 }
 function setup(o: Opts = {}) {
@@ -22,6 +23,7 @@ function setup(o: Opts = {}) {
     rpc: [] as string[],
     adminRpc: [] as string[],
     fetched: [] as string[],
+    limits: [] as unknown[],
     stored: [] as unknown[][],
   };
   const db = {
@@ -63,8 +65,9 @@ function setup(o: Opts = {}) {
     admin,
     fetchFn: fetch,
     timeoutMs: o.timeoutMs,
-    fetchPhoto: (url: string) => {
+    fetchPhoto: (url: string, _f: unknown, maxBytes?: number) => {
       calls.fetched.push(url);
+      calls.limits.push(maxBytes);
       if (o.fetch === "throw") return Promise.reject(new Error("fetch_failed"));
       if (o.fetch === "hang") return new Promise<never>(() => {});
       return Promise.resolve({
@@ -76,7 +79,7 @@ function setup(o: Opts = {}) {
       calls.stored.push(args);
       return o.storeError
         ? Promise.reject(new Error("boom"))
-        : Promise.resolve(`${WINE}-1.jpg`);
+        : Promise.resolve(!o.hasPhoto);
     },
   };
   const call = (
@@ -247,4 +250,18 @@ Deno.test("GET is 405 in Finnish", async () => {
   assertEquals(await r.json(), {
     error: "Jokin meni vikaan. Yritä uudelleen.",
   });
+});
+
+Deno.test("web photos are fetched with a 3 MB limit", async () => {
+  const { call, calls } = setup();
+  await call();
+  assertEquals(calls.limits, [3 * 1024 * 1024]);
+});
+
+Deno.test("a wine that got a photo meanwhile keeps it, and the answer is still ok", async () => {
+  const { call, calls } = setup({ hasPhoto: true });
+  const r = await call();
+  assertEquals(r.status, 200);
+  assertEquals(await r.json(), { ok: true });
+  assertEquals(calls.stored.length, 1);
 });

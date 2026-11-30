@@ -482,4 +482,13 @@ Deno.test("parseLabelResponse keeps a sane label box and drops nonsense", () => 
   assertEquals(box({ x: 0.2, y: 0.3, w: NaN, h: 0.4 }), null);
   assertEquals(box("0.2,0.3,0.5,0.4"), null);
   assertEquals(box(undefined), null);
+  // (nearly) the whole photo is not a label: cutting to it would store the raw snapshot
+  assertEquals(box({ x: 0, y: 0, w: 1, h: 1 }), null);
+  assertEquals(box({ x: 0.02, y: 0.02, w: 0.96, h: 0.96 }), null);
+  assertEquals(box({ x: 0.05, y: 0.05, w: 0.9, h: 0.9 }), {
+    x: 0.05,
+    y: 0.05,
+    w: 0.9,
+    h: 0.9,
+  });
 });

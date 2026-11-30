@@ -114,6 +114,19 @@ Deno.test({
         "signed photo URL returned",
       );
 
+      // an upload marked "only if the wine has no photo" leaves the existing one in place
+      const link2 = await callTool("get_photo_upload_link", { wine_id: wineId });
+      const t2 = new URL(link2.url).searchParams.get("t");
+      const up2 = await fetch(`${fnUrl}/upload?t=${t2}&only_if_empty=1`, {
+        method: "POST",
+        headers: { "content-type": "image/png" },
+        body: PNG_1X1,
+      });
+      assertEquals(up2.status, 200, await up2.clone().text());
+      await up2.body?.cancel();
+      const after = await callTool("get_wine", { wine_id: wineId });
+      assertEquals(after.wine.label_photo_path, photoPath);
+
       await client.close();
     } finally {
       if (wineId) {
