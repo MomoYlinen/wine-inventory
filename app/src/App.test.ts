@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { writable } from 'svelte/store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -13,7 +13,11 @@ vi.mock('./stores/wines', async () => {
   return { wines: { ...writable([]), load: vi.fn(async () => []) }, offline: writable(false) };
 });
 
+const api = vi.hoisted(() => ({ getWine: vi.fn() }));
+vi.mock('./lib/supabase', () => ({ api }));
+
 import App from './App.svelte';
+import { byId, demo } from './fixtures';
 
 const setSession = (status: string) => h.session.set({ status, member: status === 'ready' ? { id: '1', name: 'Momo' } : null });
 
@@ -46,5 +50,17 @@ describe('App', () => {
     render(App);
     expect(await screen.findByRole('heading', { name: 'Tänään' })).toBeTruthy();
     expect(screen.getByRole('navigation', { name: 'Päävalikko' })).toBeTruthy();
+  });
+
+  it('gives a different wine a fresh page instead of showing the previous one', async () => {
+    setSession('ready');
+    api.getWine.mockResolvedValueOnce(byId(demo, 'laroque')).mockReturnValueOnce(new Promise(() => {}));
+    window.location.hash = '#/viini/laroque';
+    render(App);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Château Laroque 2019' })).toBeTruthy();
+    window.location.hash = '#/viini/schneider';
+    await fireEvent(window, new HashChangeEvent('hashchange'));
+    await waitFor(() => expect(api.getWine).toHaveBeenCalledWith('schneider'));
+    expect(screen.queryByRole('heading', { level: 1, name: 'Château Laroque 2019' })).toBeNull();
   });
 });

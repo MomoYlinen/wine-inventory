@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, untrack } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
   import FactsStrip from '../components/FactsStrip.svelte';
   import ReviewSheet from '../components/ReviewSheet.svelte';
   import TiedotCard from '../components/TiedotCard.svelte';
@@ -32,6 +32,7 @@
   let verifying = $state(false);
   let eventId = $state<string | null>(null);
   let sheetOpen = $state(false);
+  let sheetNo = 0;
   let saving = $state(false);
   let sheetError = $state('');
   let photoFailed = $state(false);
@@ -49,16 +50,23 @@
   const stockText = $derived(stock <= 0 ? 'Loppunut' : bottles(stock));
   const backLabel = $derived($nav.from === 'today' ? 'Tänään' : 'Kellari');
 
+  // Every load/refresh takes a token; only the latest one may apply its response or write the cache.
+  let seq = 0;
+  onDestroy(() => seq++);
+
   async function load() {
+    const mine = ++seq;
     status = 'loading';
     try {
       const w = await api.getWine(id);
+      if (mine !== seq) return;
       wine = w;
       stock = w.inStock;
       cached = false;
       save(`wine:${id}`, w);
       status = 'ready';
     } catch (e) {
+      if (mine !== seq) return;
       const saved = read<WineDetail>(`wine:${id}`);
       if (saved) {
         wine = saved;
@@ -74,8 +82,10 @@
 
   /** Refreshes Historia and Arviot after a change. A failure is ignored. */
   async function refresh(syncStock = false) {
+    const mine = ++seq;
     try {
       const w = await api.getWine(id);
+      if (mine !== seq) return;
       wine = w;
       save(`wine:${id}`, w);
       if (syncStock && !drinking) stock = w.inStock;
@@ -107,6 +117,7 @@
       stock = before;
       drinking = false;
       show(errorText(code(e)));
+      void refresh(true);
       return;
     }
     drinking = false;
@@ -114,13 +125,14 @@
     wines.patchStock(id, result.inStock);
     eventId = result.eventId;
     sheetError = '';
+    sheetNo++;
     show(`Merkitty juoduksi: ${title(wine)}`, { undo });
     sheetOpen = true;
     void refresh();
   }
 
   async function undo() {
-    sheetOpen = false;
+    void closeSheet();
     try {
       const r = await api.undoLast();
       if (r.wineId === id) stock = r.inStock;
@@ -136,15 +148,18 @@
     if (saving || !eventId) return;
     saving = true;
     sheetError = '';
+    const mine = sheetNo;
+    const stillOpen = () => sheetOpen && mine === sheetNo;
     try {
       await api.reviewWine(id, eventId, rating, note);
     } catch (e) {
-      sheetError = errorText(code(e));
       saving = false;
+      if (stillOpen()) sheetError = errorText(code(e));
+      else show(errorText(code(e)));
       return;
     }
     saving = false;
-    void closeSheet();
+    if (stillOpen()) void closeSheet();
     void refresh();
   }
 

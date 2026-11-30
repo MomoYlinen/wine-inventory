@@ -245,6 +245,55 @@ describe('Wine page', () => {
     });
   });
 
+  describe('stale responses', () => {
+    const cacheOf = (id: string) => JSON.parse(localStorage.getItem(`viinikellari:wine:${id}`)!) as WineDetail;
+
+    it('applies the latest reload even when an older one resolves after it', async () => {
+      const base = byId(demo, 'laroque');
+      const stale = { ...base, inStock: 1, events: [{ ...base.events[0], id: 'drink', type: 'consume' as const, qty: 1, by: 'STALEDRINK', undone: false }, ...base.events] };
+      const fresh = { ...base, inStock: 2, events: base.events.map((e) => ({ ...e })) };
+      h.api.drinkBottle.mockResolvedValue({ eventId: 'ev1', inStock: 1 });
+      h.api.undoLast.mockResolvedValue({ wineId: 'laroque', inStock: 2 });
+      await open('laroque');
+      const r1 = deferred<WineDetail>();
+      h.api.getWine.mockReturnValueOnce(r1.promise).mockResolvedValueOnce(fresh);
+      await fireEvent.click(drinkBtn());
+      await screen.findByRole('dialog');
+      get(toast)!.undo!();
+      await waitFor(() => expect(h.api.getWine).toHaveBeenCalledTimes(3));
+      await waitFor(() => expect(cacheOf('laroque').inStock).toBe(2));
+      r1.resolve(stale);
+      await new Promise((r) => setTimeout(r, 10));
+      expect(cacheOf('laroque').inStock).toBe(2);
+      expect(screen.queryByText(/STALEDRINK/)).toBeNull();
+      expect(screen.getByText('2 pulloa')).toBeTruthy();
+    });
+
+    it('applies nothing from a getWine that resolves after the component is destroyed', async () => {
+      const d = deferred<WineDetail>();
+      h.api.getWine.mockReturnValue(d.promise);
+      const { unmount } = render(Wine, { id: 'laroque' });
+      unmount();
+      d.resolve(byId(demo, 'laroque'));
+      await new Promise((r) => setTimeout(r, 10));
+      expect(localStorage.getItem('viinikellari:wine:laroque')).toBeNull();
+    });
+  });
+
+  describe('failed drink', () => {
+    it('syncs the stock from a reload after out_of_stock', async () => {
+      h.api.drinkBottle.mockRejectedValue(new AppError('out_of_stock'));
+      await open('laroque');
+      const r = deferred<WineDetail>();
+      h.api.getWine.mockReturnValueOnce(r.promise);
+      await fireEvent.click(drinkBtn());
+      await waitFor(() => expect(screen.getByText('2 pulloa')).toBeTruthy());
+      r.resolve({ ...byId(demo, 'laroque'), inStock: 0 });
+      await waitFor(() => expect(screen.getByText('Loppunut')).toBeTruthy());
+      expect(screen.queryByRole('button', { name: 'Merkitse juoduksi' })).toBeNull();
+    });
+  });
+
   describe('review sheet', () => {
     async function sheet() {
       h.api.getWine.mockResolvedValue(byId(demo, 'laroque'));
@@ -313,6 +362,20 @@ describe('Wine page', () => {
       await fireEvent.click(within(dialog).getByRole('button', { name: 'Tallenna arvio' }));
       expect(await within(dialog).findByText('Arvosana ei kelpaa.')).toBeTruthy();
       expect(screen.getByRole('dialog')).toBeTruthy();
+    });
+
+    it('toasts the error when a save fails after Kumoa closed the sheet', async () => {
+      const d = deferred<void>();
+      h.api.reviewWine.mockReturnValue(d.promise);
+      h.api.undoLast.mockResolvedValue({ wineId: 'laroque', inStock: 2 });
+      const dialog = await sheet();
+      await fireEvent.click(within(dialog).getByRole('radio', { name: '3 tähteä' }));
+      await fireEvent.click(within(dialog).getByRole('button', { name: 'Tallenna arvio' }));
+      get(toast)!.undo!();
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      d.reject(new AppError('invalid_rating'));
+      await waitFor(() => expect(toastText()).toBe('Arvosana ei kelpaa.'));
+      expect(screen.queryByRole('dialog')).toBeNull();
     });
 
     it('disables the save button and ignores a second tap while saving', async () => {

@@ -19,7 +19,7 @@
 {:else if $session.status === 'ready'}
   <div class="app">
     {#if $nav.tab === 'cellar'}<Cellar />{:else}<Today />{/if}
-    {#if $nav.wineId}<div class="layer push"><Wine id={$nav.wineId} /></div>{/if}
+    {#if $nav.wineId}{#key $nav.wineId}<div class="layer push"><Wine id={$nav.wineId} /></div>{/key}{/if}
     {#if $nav.add}<div class="layer modal"><AddWine /></div>{/if}
     {#if !$nav.wineId && !$nav.add}<TabBar />{/if}
     <OfflineBanner />
