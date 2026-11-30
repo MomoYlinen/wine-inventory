@@ -19,8 +19,10 @@ function setup(listWines: (includeFinished: boolean) => Promise<WineListItem[]>,
   const win = new EventTarget();
   let now = 1_000_000;
   const api = { listWines: vi.fn(listWines) };
-  const store = createWines(api, { doc, win, now: () => now, online: opts.online ?? (() => true) });
-  return { ...store, api, doc, win, tick: (ms: number) => { now += ms; } };
+  const timers: { fn: () => void; ms: number }[] = [];
+  const later = (fn: () => void, ms: number) => { timers.push({ fn, ms }); };
+  const store = createWines(api, { doc, win, now: () => now, online: opts.online ?? (() => true), later });
+  return { ...store, api, doc, win, timers, tick: (ms: number) => { now += ms; } };
 }
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
@@ -140,14 +142,58 @@ describe('wines store', () => {
     expect(get(s.offline)).toBe(true);
   });
 
-  it('runs one request at a time', async () => {
-    let release!: (v: WineListItem[]) => void;
-    const s = setup(() => new Promise((r) => { release = r; }));
+  it('a refresh asked for while a request is running runs once more afterwards, and its answer wins', async () => {
+    const releases: ((v: WineListItem[]) => void)[] = [];
+    const s = setup(() => new Promise((r) => { releases.push(r); }));
     const a = s.wines.ensureLoaded();
     const b = s.wines.refresh();
-    release([w('a', 1)]);
-    await Promise.all([a, b]);
+    void s.wines.refresh(); // a third ask is folded into the queued one
     expect(s.api.listWines).toHaveBeenCalledTimes(1);
+    releases[0]([w('a', 1)]); // started before the write the refresh was asked for
+    await a;
+    await vi.waitFor(() => expect(s.api.listWines).toHaveBeenCalledTimes(2));
+    releases[1]([w('a', 2)]);
+    await b;
+    await vi.waitFor(() => expect(get(s.wines)[0].inStock).toBe(2));
+    expect(s.api.listWines).toHaveBeenCalledTimes(2);
+  });
+
+  it('a background refresh that fails for a reason other than the network does not say "no connection"', async () => {
+    let fail = false;
+    const s = setup(async () => { if (fail) throw new AppError('generic'); return [w('a', 2)]; });
+    await s.wines.ensureLoaded();
+    fail = true;
+    await s.wines.refresh();
+    expect(get(s.offline)).toBe(false);
+    expect(get(s.wines).map((x) => x.id)).toEqual(['a']);
+    expect(s.timers).toEqual([]);
+  });
+
+  it('after a network failure it tries once more 5 s later and clears "no connection" when that works', async () => {
+    let fail = false;
+    const s = setup(async () => { if (fail) throw new AppError('network'); return [w('a', 2)]; });
+    await s.wines.ensureLoaded();
+    fail = true;
+    await s.wines.refresh();
+    expect(get(s.offline)).toBe(true);
+    expect(s.timers.map((t) => t.ms)).toEqual([5000]);
+    fail = false;
+    s.timers[0].fn();
+    await vi.waitFor(() => expect(get(s.offline)).toBe(false));
+    expect(s.api.listWines).toHaveBeenCalledTimes(3);
+  });
+
+  it('retries only once in a row', async () => {
+    let fail = false;
+    const s = setup(async () => { if (fail) throw new AppError('network'); return [w('a', 2)]; });
+    await s.wines.ensureLoaded();
+    fail = true;
+    await s.wines.refresh();
+    s.timers[0].fn(); // the one retry also fails
+    await vi.waitFor(() => expect(s.api.listWines).toHaveBeenCalledTimes(3));
+    await flush();
+    expect(s.timers.length).toBe(1);
+    expect(get(s.offline)).toBe(true);
   });
 
   it('patchStock changes one wine', async () => {

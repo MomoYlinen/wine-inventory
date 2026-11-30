@@ -24,8 +24,10 @@ export interface SessionEnv {
   online: () => boolean;
   /** Where the `online` event fires. */
   win: EventTarget;
-  /** Explicit sign-out: reset the rest of the app (list, toast, route). */
+  /** Signed out, by the user or by the server: reset the rest of the app (list, toast, route). */
   afterSignOut: () => void;
+  /** The member was confirmed with the server (login, start, reconnect): a good moment to refresh the list. */
+  afterMember?: () => void;
 }
 
 const MEMBER_KEY = 'member';
@@ -46,10 +48,13 @@ export function createSession(client: SessionClient, api: SessionApi, env: Sessi
 
   const ready = () => get(state).status === 'ready';
 
+  /** However the session ended, the result is the same: nothing cached, and an app that had been in use is reset. */
   const signedOut = () => {
     latest++;
-    offlineCache.remove(MEMBER_KEY);
+    const inUse = ready() || get(state).status === 'noAccess';
+    offlineCache.clearAll();
     state.set({ status: 'signedOut', member: null });
+    if (inUse) env.afterSignOut();
   };
 
   async function lookUp(): Promise<void> {
@@ -60,6 +65,7 @@ export function createSession(client: SessionClient, api: SessionApi, env: Sessi
       if (member) {
         offlineCache.save(MEMBER_KEY, member);
         state.set({ status: 'ready', member });
+        env.afterMember?.();
       } else {
         offlineCache.remove(MEMBER_KEY);
         state.set({ status: 'noAccess', member: null });
@@ -119,9 +125,7 @@ export function createSession(client: SessionClient, api: SessionApi, env: Sessi
     try {
       await client.auth.signOut({ scope: 'local' });
     } finally {
-      offlineCache.clearAll();
-      env.afterSignOut();
-      signedOut();
+      signedOut(); // a no-op reset if auth-js already reported SIGNED_OUT
     }
   }
 
@@ -139,4 +143,5 @@ export const { session, signIn, signOut } = createSession(supabase as unknown as
   online: () => typeof navigator === 'undefined' || navigator.onLine !== false,
   win: window,
   afterSignOut: resetApp,
+  afterMember: () => void wines.refresh(),
 });
