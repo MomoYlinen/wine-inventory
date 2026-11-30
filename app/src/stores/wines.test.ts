@@ -14,12 +14,12 @@ const w = (id: string, inStock: number): WineListItem => ({
 });
 
 /** A store with its own document/window stand-ins and clock. */
-function setup(listWines: (includeFinished: boolean) => Promise<WineListItem[]>) {
+function setup(listWines: (includeFinished: boolean) => Promise<WineListItem[]>, opts: { online?: () => boolean } = {}) {
   const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' as DocumentVisibilityState });
   const win = new EventTarget();
   let now = 1_000_000;
   const api = { listWines: vi.fn(listWines) };
-  const store = createWines(api, { doc, win, now: () => now });
+  const store = createWines(api, { doc, win, now: () => now, online: opts.online ?? (() => true) });
   return { ...store, api, doc, win, tick: (ms: number) => { now += ms; } };
 }
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -49,6 +49,23 @@ describe('wines store', () => {
     expect(get(down.wines)).toEqual(rows);
     expect(get(down.offline)).toBe(true);
     expect(get(down.listState).status).toBe('ready');
+  });
+
+  it('opening offline shows the saved list at once, while the request still waits (e.g. on a token refresh)', async () => {
+    const rows = [w('a', 2)];
+    await setup(async () => rows).wines.ensureLoaded();
+    let release!: (v: WineListItem[]) => void;
+    let online = false;
+    const s = setup(() => new Promise((r) => { release = r; }), { online: () => online });
+    const p = s.wines.ensureLoaded();
+    expect(get(s.listState).status).toBe('ready');
+    expect(get(s.wines)).toEqual(rows);
+    expect(get(s.offline)).toBe(true);
+    online = true;
+    release([w('a', 1)]);
+    await p;
+    expect(get(s.offline)).toBe(false);
+    expect(get(s.wines)[0].inStock).toBe(1);
   });
 
   it('is in error with the Finnish text when the first load fails and nothing is saved', async () => {

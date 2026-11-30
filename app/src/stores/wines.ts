@@ -17,6 +17,7 @@ interface Env {
   doc: EventTarget & { visibilityState: DocumentVisibilityState };
   win: EventTarget;
   now: () => number;
+  online: () => boolean;
 }
 
 /**
@@ -26,7 +27,10 @@ interface Env {
  */
 export function createWines(
   api: { listWines(includeFinished: boolean): Promise<WineListItem[]> },
-  env: Env = { doc: document, win: window, now: () => Date.now() },
+  env: Env = {
+    doc: document, win: window, now: () => Date.now(),
+    online: () => typeof navigator === 'undefined' || navigator.onLine !== false,
+  },
 ) {
   const list = writable<WineListItem[]>([]);
   const offline = writable(false);
@@ -38,7 +42,16 @@ export function createWines(
   function fetchList(): Promise<void> {
     if (inflight) return inflight;
     const mine = generation;
-    const first = get(state).status !== 'ready';
+    let first = get(state).status !== 'ready';
+    // Opening offline: show the saved list at once. The request may wait a long time first
+    // (auth-js retries an expired token's refresh for about 25 s) and then runs as a background refresh.
+    const saved = first && !env.online() ? offlineCache.read<WineListItem[]>('wines') : null;
+    if (saved) {
+      list.set(saved);
+      offline.set(true);
+      state.set({ status: 'ready', error: '' });
+      first = false;
+    }
     if (first) state.set({ status: 'loading', error: '' });
     inflight = (async () => {
       try {

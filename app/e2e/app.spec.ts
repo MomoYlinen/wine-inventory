@@ -160,6 +160,53 @@ test('(g) offline: the list still shows with the banner and adding is blocked', 
   await expect(page.getByText('Lisääminen vaatii yhteyden.')).toBeVisible();
 });
 
+/** True when two boxes share any area. */
+const overlaps = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+test('(l) offline with an expired token: the cellar still opens, and the banner goes when the connection returns', async ({ page, context }) => {
+  await login(page, BUILT);
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await tab(page, 'Kellari').click();
+  await expect(tile(page, env('E2E_RED'))).toBeVisible();
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+
+  // Age the stored session past its expiry, as after an hour away: opening now needs a token refresh.
+  const expired = await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) => /^sb-.+-auth-token$/.test(k));
+    if (!key) return false;
+    const session = JSON.parse(localStorage.getItem(key)!);
+    session.expires_at = Math.floor(Date.now() / 1000) - 3600;
+    localStorage.setItem(key, JSON.stringify(session));
+    return true;
+  });
+  expect(expired).toBe(true);
+
+  await context.setOffline(true);
+  await page.reload();
+  const banner = page.getByText('Ei yhteyttä – näytetään viimeksi haetut tiedot');
+  await expect(page.getByRole('heading', { name: 'Kellari', level: 1 })).toBeVisible();
+  await expect(tile(page, env('E2E_RED'))).toBeVisible();
+  await expect(banner).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Kirjaudu', exact: true })).toHaveCount(0);
+
+  // The banner covers no control: not the profile button, the search field or the tab bar.
+  const box = (await banner.boundingBox())!;
+  for (const control of [
+    page.getByRole('button', { name: 'Profiili ja uloskirjautuminen' }),
+    page.getByRole('searchbox', { name: 'Hae viiniä' }),
+    tab(page, 'Tänään'),
+    tab(page, 'Kellari'),
+  ]) {
+    expect(overlaps(box, (await control.boundingBox())!)).toBe(false);
+  }
+  expect(await banner.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none');
+
+  await context.setOffline(false);
+  await expect(banner).toBeHidden({ timeout: 30_000 });
+  await expect(tile(page, env('E2E_RED'))).toBeVisible();
+});
+
 test('(h) the consent and upload pages are their own pages, not the app shell', async ({ page }) => {
   for (const [path, title] of [['oauth/consent/', 'Connect wine inventory'], ['upload/', 'Add label photo']]) {
     const res = await page.goto(BUILT + path);
