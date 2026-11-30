@@ -1,5 +1,8 @@
 import type { PairingCard } from './types';
 
+/** Viiniapuri's ready-made questions: on the chat's start screen, and the first three as chips on Tänään. */
+export const QUESTIONS = ['Mitä grilliruoalle?', 'Mikä pitäisi juoda pian?', 'Kevyt viini alkuillaksi', 'Jotain juhlavaa lauantaille'];
+
 const fi = new Intl.NumberFormat('fi-FI');
 
 export const scanText = (total: number): string =>

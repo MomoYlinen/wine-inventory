@@ -96,9 +96,28 @@ const rectOf = (el: Element): Rect => {
  * chat open the tab screen is never searched: it is hidden behind the chat. The same wine can be on several
  * cards of one conversation; the newest one that is on screen is the one that was tapped or will be seen.
  */
+let preferred: WeakRef<HTMLElement> | null = null;
+
+function centreOnScreen(r: { x: number; y: number; w: number; h: number }, v: { w: number; h: number }): boolean {
+  const cx = r.x + r.w / 2;
+  const cy = r.y + r.h / 2;
+  return cx >= 0 && cx <= v.w && cy >= 0 && cy <= v.h;
+}
+
+/**
+ * The element the member tapped (a bottle on one of the Tänään shelves) is the zoom's source when its wine is on
+ * screen more than once; kept until the next call, so the close lands back in the same element.
+ */
+export function preferSource(el: HTMLElement): void {
+  preferred = new WeakRef(el);
+}
+
 function sourceFor(id: string): HTMLElement | null {
   const below = document.querySelector('.layer.chat') ?? document.querySelector('.base');
   if (!below) return null;
+  const pick = preferred?.deref();
+  // A shelf bottle's photo box is wider than the bottle and may reach past the screen edge: its centre counts.
+  if (pick && below.contains(pick) && pick.dataset.zoomId === id && centreOnScreen(rectOf(pick), view())) return pick;
   const marked = below.querySelectorAll<HTMLElement>(`[data-zoom-id="${id.replace(/["\\]/g, '\\$&')}"]`);
   return [...marked].reverse().find((el) => onScreen(rectOf(el), view())) ?? null;
 }

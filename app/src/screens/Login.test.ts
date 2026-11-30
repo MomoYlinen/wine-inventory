@@ -27,6 +27,14 @@ describe('Login', () => {
     expect(screen.getByPlaceholderText('Salasana')).toBeTruthy();
   });
 
+  it('stands five drawn bottles in warm light above the name', () => {
+    const { container } = render(Login);
+    const bottles = [...container.querySelectorAll('svg.ph')];
+    expect(bottles).toHaveLength(5);
+    expect(bottles.map((b) => [...b.classList].find((c) => c.startsWith('ph-')))).toEqual(['ph-white', 'ph-rose', 'ph-red', 'ph-spark', 'ph-sweet']);
+    expect(screen.getByRole('heading', { level: 1, name: 'Viinikellari' })).toBeTruthy();
+  });
+
   it('gives both fields an accessible name and the right input hints', () => {
     render(Login);
     const email = screen.getByLabelText('Sähköposti');

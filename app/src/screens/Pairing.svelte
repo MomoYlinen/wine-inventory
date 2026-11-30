@@ -13,6 +13,8 @@
   import type { TransitionConfig } from 'svelte/transition';
   import PairingCard from '../components/PairingCard.svelte';
   import { errorText } from '../lib/errors';
+  import { wantsFocus } from '../lib/askOpen';
+  import { QUESTIONS } from '../lib/pairingWords';
   import { prefersReducedMotion } from '../lib/gestures';
   import { chatPhoto } from '../lib/image';
   import { fade } from '../lib/transitions';
@@ -22,7 +24,6 @@
 
   // Everything from the server (answer, labels, reasons, names, follow-ups) is rendered as plain text only.
 
-  const QUESTIONS = ['Mitä grilliruoalle?', 'Mikä pitäisi juoda pian?', 'Kevyt viini alkuillaksi', 'Jotain juhlavaa lauantaille'];
   /** "Yritä uudelleen" only where trying again can help; the limits are final. */
   const RETRYABLE: ReadonlySet<Turn['error']> = new Set(['chat_cut', 'chat_failed']);
 
@@ -167,6 +168,10 @@
   // on screen does not enter again. Entrances count from the first update after the screen has rendered.
   let opened = false;
   onMount(() => void tick().then(() => (opened = true)));
+  // Opened from the Tänään field: the focus (and the keyboard it raised inside the tap) moves into the composer.
+  onMount(() => {
+    if (wantsFocus()) field?.focus({ preventScroll: true });
+  });
 
   // With the keyboard up, the field sits close above it instead of keeping its resting gap and the space
   // for the home indicator. The visible area says so only once the keyboard has risen, so on a touch screen
@@ -304,10 +309,10 @@
 
   <div class="body" bind:this={list}>
     {#if turns.length === 0}
-      <h1 bind:this={heading} tabindex="-1">Mitä avataan tänään?</h1>
-      <p class="help">Kerro, mitä on ruokana tai millainen ilta on tulossa. Ehdotan pulloja omasta kellaristanne.</p>
+      <h1 bind:this={heading} tabindex="-1" data-ask-rise>Mitä avataan tänään?</h1>
+      <p class="help" data-ask-rise>Kerro, mitä on ruokana tai millainen ilta on tulossa. Ehdotan pulloja omasta kellaristanne.</p>
       {#each QUESTIONS as q (q)}
-        <button class="idea" disabled={blocked} onclick={() => ask(q)}>
+        <button class="idea" data-ask-rise disabled={blocked} onclick={() => ask(q)}>
           {q}<svg class="go" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1 1 6 6-6 6"></path></svg>
         </button>
       {/each}
@@ -387,7 +392,7 @@
     </div>
   {/if}
 
-  <div class="glass composer">
+  <div class="glass composer" data-ask-composer>
     {#if preparing || photo}
       <div class="attached" in:drift={{ y: '0.375rem' }}>
         {#if previewUrl && !preparing}<img src={previewUrl} alt="" />{:else}<span class="sh" aria-hidden="true"></span>{/if}
@@ -494,10 +499,11 @@
 
   h1 {
     margin: 0.5rem 0.25rem 0;
+    font-family: var(--font-display);
     font-size: 2.125rem;
-    line-height: 1.1;
-    font-weight: 700;
-    letter-spacing: -0.02em;
+    line-height: 1.15;
+    font-weight: 400;
+    letter-spacing: 0;
     outline: none;
   }
   .help { margin: 0 0.25rem 0.625rem; font-size: 1rem; line-height: 1.4; color: var(--fg2); }
