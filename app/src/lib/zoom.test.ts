@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { REST, bottleFrom, dragFrame, onScreen, startFrame } from './zoom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { REST, ZOOM, bottleFrom, dragFrame, onScreen, startFrame, zoomIn, zoomOut } from './zoom';
 
 const view = { w: 390, h: 844 };
 const nums = (s: string) => (s.match(/-?\d+(\.\d+)?(e[-+]?\d+)?/gi) ?? []).map(Number);
@@ -62,5 +62,108 @@ describe('zoom geometry', () => {
     expect(onScreen({ x: 10, y: -10, w: 100, h: 100 }, view)).toBe(false);
     expect(onScreen({ x: 10, y: 10, w: 100, h: 100 }, view)).toBe(true);
     expect(onScreen({ x: 300, y: 10, w: 100, h: 100 }, view)).toBe(false);
+  });
+});
+
+// ---- Open and close (Task 2) ----
+
+type Run = { el: Element; keyframes: Keyframe[]; options: KeyframeAnimationOptions; anim: Animation & { done(): void } };
+let runs: Run[] = [];
+const realAnimate = Element.prototype.animate;
+
+function rect(el: Element, x: number, y: number, w: number, h: number) {
+  el.getBoundingClientRect = () => ({ x, y, left: x, top: y, width: w, height: h, right: x + w, bottom: y + h, toJSON: () => ({}) }) as DOMRect;
+}
+
+/** A tab screen with one tile (on screen unless told otherwise) and an open wine layer with a 380 px hero. */
+function scene(tileOnScreen = true) {
+  document.body.innerHTML = `
+    <div class="base"><div class="art" data-zoom-id="w1" style="border-radius: 16px"><img></div></div>
+    <div class="layer"><div class="scroll"><main class="wine"><div class="hero"></div></main></div></div>`;
+  const art = document.querySelector<HTMLElement>('.art')!;
+  rect(art, 16, tileOnScreen ? 300 : -200, 175, 172);
+  rect(document.querySelector('.hero')!, 0, 0, window.innerWidth, 380);
+  return { art, layer: document.querySelector<HTMLElement>('.layer')!, scroll: document.querySelector<HTMLElement>('.scroll')! };
+}
+
+describe('zoom open and close', () => {
+  beforeEach(() => {
+    runs = [];
+    Element.prototype.animate = function (this: Element, keyframes: Keyframe[], options: KeyframeAnimationOptions) {
+      const anim = {
+        onfinish: null as null | (() => void),
+        commitStyles: vi.fn(),
+        cancel: vi.fn(),
+        done() { anim.onfinish?.(); },
+      };
+      runs.push({ el: this, keyframes, options, anim: anim as unknown as Run['anim'] });
+      return anim as unknown as Animation;
+    } as typeof Element.prototype.animate;
+  });
+  afterEach(() => {
+    Element.prototype.animate = realAnimate;
+    document.body.innerHTML = '';
+  });
+
+  const layerRuns = (layer: Element) => runs.filter((r) => r.el === layer);
+
+  it('zoomIn animates the layer from the tile\'s start frame to rest in 720 ms', () => {
+    const { layer } = scene();
+    const t = zoomIn(layer, { id: 'w1' });
+    const [run] = layerRuns(layer);
+    expect(t.duration).toBe(ZOOM.open);
+    expect(run.options.duration).toBe(720);
+    expect(run.options.easing).toBe('cubic-bezier(0.32, 0.72, 0, 1)');
+    expect(run.keyframes[0].transform).toMatch(/scale\(0\.45/);
+    expect(run.keyframes[0].clipPath).toMatch(/^inset\(/);
+    expect(run.keyframes[1].transform).toBe('translate(0px, 0px) scale(1)');
+  });
+
+  it('falls back without a source', () => {
+    const { layer } = scene(false);
+    const t = zoomIn(layer, { id: 'w1' });
+    const [run] = layerRuns(layer);
+    expect(t.duration).toBe(250);
+    expect(run.keyframes[0].opacity).toBe(0);
+    expect(run.keyframes[0].transform).toMatch(/scale\(0\.94\)/);
+    expect(run.keyframes[1].opacity).toBe(1);
+  });
+
+  it('closes from the current values while the open still runs', () => {
+    const { layer } = scene();
+    zoomIn(layer, { id: 'w1' });
+    const open = layerRuns(layer)[0];
+    (open.anim.commitStyles as unknown as ReturnType<typeof vi.fn>).mockImplementation(() => {
+      layer.style.transform = 'translate(5px, 6px) scale(0.7)';
+    });
+    const t = zoomOut(layer);
+    expect(open.anim.commitStyles).toHaveBeenCalled();
+    expect(open.anim.cancel).toHaveBeenCalled();
+    const close = layerRuns(layer)[1];
+    expect(t.duration).toBe(400);
+    expect(close.keyframes[0].transform).toBe('translate(5px, 6px) scale(0.7)');
+    expect(close.keyframes[1].transform).toMatch(/scale\(0\.45/);
+  });
+
+  it('scrolls back up while closing', () => {
+    const { layer, scroll } = scene();
+    zoomIn(layer, { id: 'w1' });
+    scroll.scrollTop = 500;
+    zoomOut(layer);
+    expect(scroll.scrollTop).toBe(0);
+    const content = runs.find((r) => r.el === scroll.firstElementChild)!;
+    expect(content.keyframes).toEqual([{ transform: 'translateY(-500px)' }, { transform: 'translateY(0px)' }]);
+    expect(content.options.duration).toBe(400);
+  });
+
+  it('hides the source art while open and shows it after the close', () => {
+    const { art, layer } = scene();
+    zoomIn(layer, { id: 'w1' });
+    layerRuns(layer)[0].anim.done();
+    expect(art.style.visibility).toBe('hidden');
+    zoomOut(layer);
+    expect(art.style.visibility).toBe('hidden');
+    layerRuns(layer).at(-1)!.anim.done();
+    expect(art.style.visibility).toBe('');
   });
 });

@@ -2,7 +2,8 @@
   import { session } from './stores/session';
   import { back, nav } from './stores/nav';
   import { swipeBack, swipeDown } from './lib/gestures';
-  import { push, rise, skipNextLeave } from './lib/transitions';
+  import { fade, rise, skipNextLeave } from './lib/transitions';
+  import { zoomIn, zoomOut } from './lib/zoom';
   import Login from './screens/Login.svelte';
   import NoAccess from './screens/NoAccess.svelte';
   import Today from './screens/Today.svelte';
@@ -16,31 +17,13 @@
 
   const covered = $derived(!!$nav.wineId || $nav.add);
 
-  let base = $state<HTMLDivElement>();
   let addView = $state<ReturnType<typeof AddWine>>();
-
-  // While the wine page is dragged, the tab screen under it follows from −25 % to 0.
-  function follow(p: number) {
-    if (!base) return;
-    base.style.transition = 'none';
-    base.style.transform = `translateX(${-25 * (1 - p)}%)`;
-  }
-  // Back to the stylesheet: .under (−25 %) while the page is open, none once it has gone.
-  function release() {
-    if (!base) return;
-    base.style.transition = '';
-    base.style.transform = '';
-  }
 
   const backSwipe = (el: HTMLElement) =>
     swipeBack(el, {
-      onProgress: follow,
-      onCommit: () => {
-        skipNextLeave(); // the spring already took the page off screen
-        back();
-        release(); // the page and .under go in the same frame, so the screen below stays put at 0
-      },
-      onCancel: release,
+      onProgress: () => {},
+      onCommit: () => back(), // zoomOut takes the page on from where the drag left it
+      onCancel: () => {},
       canStart: () => !el.querySelector('[aria-modal="true"]'), // not while the review sheet is up
     });
 
@@ -65,12 +48,13 @@
   <NoAccess />
 {:else if $session.status === 'ready'}
   <div class="app">
-    <div class="base" class:under={!!$nav.wineId} inert={covered} bind:this={base}>
+    <div class="base" inert={covered}>
       {#if $nav.tab === 'cellar'}<Cellar />{:else}<Today />{/if}
     </div>
-    {#if !covered}<TabBar />{/if}
+    <!-- The tab bar fades with the zoom instead of popping out and back in. -->
+    {#if !covered}<div class="tabs" in:fade={{ duration: 400 }} out:fade={{ duration: 200 }}><TabBar /></div>{/if}
     {#if $nav.wineId}
-      <div class="layer push" in:push out:push {@attach backSwipe}>
+      <div class="layer push" in:zoomIn={{ id: $nav.wineId ?? "" }} out:zoomOut {@attach backSwipe}>
         <div class="scroll">{#key $nav.wineId}<Wine id={$nav.wineId} />{/key}</div>
       </div>
     {/if}

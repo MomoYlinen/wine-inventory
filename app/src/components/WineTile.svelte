@@ -18,7 +18,7 @@
   class:done
   aria-label="{title(wine)}, {vintageLabel(wine)}, {stock}"
   onclick={() => onopen(wine.id)}>
-  <div class="art" class:studio={!!photo} class:spark={wine.type === 'spark' && !photo} style:--tc={t.color} style:--toc={t.onColor} aria-hidden="true">
+  <div class="art" data-zoom-id={wine.id} class:studio={!!photo} class:spark={wine.type === 'spark' && !photo} style:--tc={t.color} style:--toc={t.onColor} aria-hidden="true">
     {#if photo}
       <img class={wine.photoKind === 'web' ? 'web' : 'own'} src={photo} alt="" loading="lazy" onerror={() => (photoFailed = true)} />
     {:else}
