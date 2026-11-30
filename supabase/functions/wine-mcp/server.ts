@@ -1,6 +1,10 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { runTool, type ToolCtx, tools } from "./tools.ts";
+import { CARD_HTML } from "./card_html.ts";
+
+export const CARD_URI = "ui://wine-inventory/wine-card";
+const CARD_MIME = "text/html;profile=mcp-app";
 
 export const SERVER_INSTRUCTIONS = `Home wine inventory for one household. Wine only, counted in whole bottles.
 1. Before adding a wine, always call find_wines with what you read on the label. If it matches, pass its wine_id to add_bottles. Only send new wine details if nothing matches.
@@ -11,19 +15,35 @@ export const SERVER_INSTRUCTIONS = `Home wine inventory for one household. Wine 
 6. "Do we have this?" is find_wines only. Never change stock for a question.
 7. After creating a new wine, use your web search to find its page (the producer's site or a wine shop) and call set_photo_from_url with it. Look at the photo it returns. If it is not this wine and vintage, try another page. If you can't search the web or find nothing, offer get_photo_upload_link instead.`;
 
-export async function handleMcp(req: Request, ctx: ToolCtx): Promise<Response> {
+export function buildServer(ctx: ToolCtx): McpServer {
   const server = new McpServer(
-    { name: "wine-inventory", version: "1.0.0" },
+    { name: "wine-inventory", version: "1.1.0" },
     { instructions: SERVER_INSTRUCTIONS },
+  );
+  const cardMeta = { ui: { csp: { resourceDomains: [ctx.env.publicSupabaseUrl.replace(/\/+$/, "")] } } };
+  server.registerResource(
+    "wine-card",
+    CARD_URI,
+    { mimeType: CARD_MIME, description: "Wine card: what was just saved or found, with photo, specs and stock.", _meta: cardMeta },
+    () => Promise.resolve({ contents: [{ uri: CARD_URI, mimeType: CARD_MIME, text: CARD_HTML, _meta: cardMeta }] }),
   );
   for (const tool of tools) {
     server.registerTool(
       tool.name,
-      { description: tool.description, inputSchema: tool.input },
+      {
+        description: tool.description,
+        inputSchema: tool.input,
+        ...(tool.card ? { _meta: { ui: { resourceUri: CARD_URI } } } : {}),
+      },
       // deno-lint-ignore no-explicit-any
       async (args: any) => (await runTool(ctx, tool, args)) as any,
     );
   }
+  return server;
+}
+
+export async function handleMcp(req: Request, ctx: ToolCtx): Promise<Response> {
+  const server = buildServer(ctx);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,

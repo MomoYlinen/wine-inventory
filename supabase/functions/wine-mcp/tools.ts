@@ -45,9 +45,25 @@ export interface ToolDef {
   name: string;
   description: string;
   input: z.ZodRawShape;
+  /** Render the result with the wine card view (MCP Apps). */
+  card?: boolean;
   // deno-lint-ignore no-explicit-any
   run(ctx: ToolCtx, input: any): Promise<ToolOutput>;
 }
+
+/** Data for the wine card view. Sent in structuredContent only, so the model doesn't read it twice. */
+export type Card = {
+  action: string;
+  status?: string;
+  quantity?: number;
+  wine?: Record<string, unknown>;
+  in_stock?: number;
+  photo_url?: string | null;
+  reviews?: unknown[];
+  last_event?: unknown;
+  matches?: unknown[];
+  candidates?: unknown[];
+};
 
 export type ToolResult = {
   content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[];
@@ -101,6 +117,7 @@ const wineDetails = z.object({
 export const tools: ToolDef[] = [
   {
     name: "find_wines",
+    card: true,
     description:
       "Search the inventory by what you read on a label (producer and wine name). Read-only: use it for \"do we have this?\" and before every add. Returns matches with stock.",
     input: {
@@ -114,6 +131,7 @@ export const tools: ToolDef[] = [
   },
   {
     name: "get_wine",
+    card: true,
     description: "Full details of one wine: specs, stock, purchase/drink history, everyone's reviews and edits.",
     input: { wine_id: wineId },
     run: async (ctx, i) => {
@@ -146,6 +164,7 @@ export const tools: ToolDef[] = [
   },
   {
     name: "add_bottles",
+    card: true,
     description:
       "Record bought bottles. Pass wine_id for a wine already in the inventory, or `wine` with full details for a new one. A new wine that looks like an existing one returns possible_duplicates and saves nothing; ask the user, then repeat with confirm_new only if it really is a different wine.",
     input: {
@@ -171,6 +190,7 @@ export const tools: ToolDef[] = [
   },
   {
     name: "drink_bottle",
+    card: true,
     description:
       "Record that one bottle was drunk (stock −1). Optionally include the caller's rating and note; otherwise ask \"How was it?\" afterwards and use review_wine.",
     input: { wine_id: wineId, rating: rating.optional(), note: z.string().optional() },
@@ -183,6 +203,7 @@ export const tools: ToolDef[] = [
   },
   {
     name: "review_wine",
+    card: true,
     description:
       "Add or update the caller's own review (rating and/or note). Defaults to the most recent bottle drunk of that wine, so each person can review the same bottle.",
     input: {
@@ -250,6 +271,7 @@ export const tools: ToolDef[] = [
   },
   {
     name: "set_photo_from_url",
+    card: true,
     description:
       "Save a bottle photo for a wine from a web page (producer's site or a wine shop) or a direct image link. The saved photo is returned so you can check it's the right wine and vintage; call again with another page to replace it.",
     input: { wine_id: wineId, url: z.string().url() },
@@ -279,6 +301,50 @@ export const tools: ToolDef[] = [
   },
 ];
 
+/** Build the card for a tool result. Never throws: a missing card only means a plainer view. */
+async function buildCard(
+  ctx: ToolCtx,
+  tool: ToolDef,
+  // deno-lint-ignore no-explicit-any
+  input: any,
+  json: Record<string, unknown>,
+): Promise<Card | undefined> {
+  if (!tool.card) return undefined;
+  const base: Card = { action: tool.name, status: json.status as string | undefined, quantity: input.quantity };
+  try {
+    if (json.status === "possible_duplicates") return { ...base, candidates: json.candidates as unknown[] };
+    let wineId = (input.wine_id ?? json.wine_id) as string | undefined;
+    let matches: unknown[] | undefined;
+    if (tool.name === "find_wines") {
+      matches = (json.matches as { wine_id: string }[] | null) ?? [];
+      wineId = (matches[0] as { wine_id?: string } | undefined)?.wine_id;
+      if (!wineId) return { ...base, matches };
+    }
+    if (!wineId) return undefined;
+    const data = (tool.name === "get_wine" ? json : await call(ctx.db, "get_wine", { p_wine_id: wineId })) as {
+      wine: Record<string, unknown>;
+      in_stock: number;
+      events?: unknown[];
+      reviews?: unknown[];
+      label_photo_url?: string | null;
+    };
+    const path = data.wine?.label_photo_path as string | undefined;
+    const photo = (json.photo_url as string | undefined) ?? data.label_photo_url ??
+      (path ? await signedUrl(ctx.db, path) : null);
+    return {
+      ...base,
+      wine: data.wine,
+      in_stock: data.in_stock,
+      photo_url: photo,
+      reviews: (data.reviews ?? []).slice(0, 5),
+      last_event: (data.events ?? [])[0],
+      matches,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 export async function runTool(ctx: ToolCtx, tool: ToolDef, input: unknown): Promise<ToolResult> {
   const parsed = z.object(tool.input).safeParse(input ?? {});
   if (!parsed.success) {
@@ -298,7 +364,8 @@ export async function runTool(ctx: ToolCtx, tool: ToolDef, input: unknown): Prom
         });
       }
     }
-    return { content, structuredContent: out.json };
+    const card = await buildCard(ctx, tool, parsed.data, out.json);
+    return { content, structuredContent: card ? { ...out.json, card } : out.json };
   } catch (e) {
     const err = e as ToolError;
     return { content: [{ type: "text", text: friendlyError(err.message, err.details) }], isError: true };
