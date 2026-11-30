@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<title>Tänään – tervetuloa</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..700&amp;family=Instrument+Serif&amp;display=swap">
+<style>
+body{margin:0}
+.vk{--bg:#000;--card:#1C1C1E;--fg:#fff;--fg2:rgba(235,235,245,.72);--fg3:rgba(235,235,245,.5);--sep:rgba(84,84,88,.65);--on-bg:#fff;--on-fg:#000;--g-fill:rgba(120,120,128,.18);--g-rim:rgba(255,255,255,.3);--studio-a:#EDEDF0;--studio-b:#CDCDD4;--glow:rgba(142,29,58,.6);--glow2:rgba(217,178,95,.16);--floor:rgba(255,214,190,.13);--rack-a:#21151a;--rack-b:#0f0a0c;--hole:rgba(0,0,0,.55)}
+.vk.light{--bg:#F2F2F7;--card:#fff;--fg:#000;--fg2:rgba(60,60,67,.72);--fg3:rgba(60,60,67,.5);--sep:rgba(60,60,67,.16);--on-bg:#000;--on-fg:#fff;--g-fill:rgba(255,255,255,.5);--g-rim:rgba(255,255,255,.95);--studio-a:#fff;--studio-b:#E6E6EC;--glow:rgba(196,104,92,.36);--glow2:rgba(217,178,95,.26);--floor:rgba(110,50,40,.12);--rack-a:#f1e8e1;--rack-b:#e3d6cc;--hole:rgba(90,50,40,.16)}
+.vk{position:relative;width:390px;height:844px;overflow:hidden;border-radius:44px;background:var(--bg);color:var(--fg);font-family:-apple-system,"SF Pro Text",Inter,system-ui,sans-serif}
+.vk.stage{background:linear-gradient(180deg,#2b0c15,#0b0406 70%)}
+.vk *{box-sizing:border-box}
+:where(.vk button){font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0;text-align:left}
+.muted{color:var(--fg2)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.glass{background:var(--g-fill);-webkit-backdrop-filter:blur(10px) saturate(190%);backdrop-filter:blur(10px) saturate(190%);box-shadow:inset 0 1px 0 var(--g-rim),0 8px 24px rgba(0,0,0,.22)}
+.smoke{background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,0) 60%),rgba(22,22,24,.42);-webkit-backdrop-filter:blur(14px) saturate(140%);backdrop-filter:blur(14px) saturate(140%);box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 8px 22px rgba(0,0,0,.3);color:#fff}
+.t-red{color:#8E1D3A;--c:#8E1D3A}.t-white{color:#D2DB8E;--c:#D2DB8E}.t-spark{color:#D9B25F;--c:#D9B25F}.t-rose{color:#F09A8A;--c:#F09A8A}.t-sweet{color:#C98A1E;--c:#C98A1E}
+/* arrival */
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes stand{from{opacity:0;transform:translateY(40px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes settle{from{opacity:0;transform:translateY(18px) scale(.94)}to{opacity:1;transform:none}}
+@keyframes light{from{opacity:0}to{opacity:1}}
+@keyframes beam{from{opacity:0;transform:scaleY(.55)}to{opacity:1;transform:none}}
+@keyframes pop{from{opacity:0;transform:scale(.3)}to{opacity:1;transform:none}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.anim{animation-duration:.7s;animation-timing-function:cubic-bezier(.23,1,.32,1);animation-fill-mode:both}
+.rise{animation-name:rise;animation-duration:.36s}
+.stand{animation-name:stand;animation-duration:.8s}
+.settle{animation-name:settle;animation-duration:1s}
+.light{animation-name:light;animation-duration:1.1s;animation-timing-function:ease-out}
+.beam{animation-name:beam;animation-duration:1.1s;transform-origin:50% 0}
+.pop{animation-name:pop;animation-duration:.42s;animation-delay:calc(.12s + var(--r) * 40ms + var(--k) * 22ms)}
+.dl0{animation-delay:0s}.dl1{animation-delay:.08s}.dl2{animation-delay:.16s}.dl3{animation-delay:.24s}.dl4{animation-delay:.32s}.dl5{animation-delay:.45s}.dl6{animation-delay:.52s}.dl7{animation-delay:.59s}.dl8{animation-delay:.66s}.dl9{animation-delay:.73s}
+.r0{--r:0}.r1{--r:1}.r2{--r:2}.r3{--r:3}.r4{--r:4}.r5{--r:5}
+.k0{--k:0}.k1{--k:1}.k2{--k:2}.k3{--k:3}.k4{--k:4}.k5{--k:5}.k6{--k:6}.k7{--k:7}.k8{--k:8}.k9{--k:9}
+@media (prefers-reduced-motion:reduce){.vk .anim{animation-name:fade!important;animation-duration:.2s!important;animation-delay:0s!important}}
+/* home: shared */
+.top{position:absolute;left:16px;right:16px;top:54px;z-index:5;display:flex;align-items:center;justify-content:space-between;padding:0 4px}
+.greet{margin:0;font-size:15px}
+/* the greeting is the title; "Tänään" stays for screen readers (the tab bar already says it) */
+.hello{margin:0;font-size:30px;line-height:1.1}
+h1{margin:0;font-size:34px;font-weight:700;letter-spacing:-.02em;line-height:1.1}
+.avatar{width:44px;height:44px;border-radius:50%;font-size:15px;font-weight:600;display:flex;align-items:center;justify-content:center}
+.body{position:absolute;left:16px;right:16px;z-index:4}
+.body-a{top:380px}
+/* A: the assistant waits on the shelf, drawn like the chat's own composer */
+.ask-head{display:flex;align-items:center;gap:10px;padding:0 4px}
+.composer2{display:flex;align-items:center;gap:8px;width:100%;margin-top:12px;min-height:56px;padding:6px 6px 6px 18px;border-radius:28px;transition:opacity .12s linear}
+.composer2 .field-p{flex:1;min-width:0;font-size:16px;color:var(--fg3);line-height:44px}
+.ideas2{display:flex;gap:8px;margin:10px -16px 0;padding:2px 32px 6px 16px;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 32px),transparent)}
+.chip2{flex-shrink:0;height:40px;padding:0 14px;border-radius:999px;font-size:14px;font-weight:500;white-space:nowrap;display:flex;align-items:center}
+/* opening Viiniapuri: the shelf hops, a ring bursts from the field, the chat floods in from it and the field docks at the bottom */
+@keyframes hop{0%{transform:none}38%{transform:translateY(-26px) rotate(-4deg)}70%{transform:translateY(2px)}100%{transform:none}}
+@keyframes flare{0%{opacity:1;transform:none}45%{opacity:1;transform:scale(1.18)}100%{opacity:1;transform:none}}
+@keyframes ring{from{opacity:.9;transform:scale(1)}to{opacity:0;transform:scale(15)}}
+@keyframes flood{from{clip-path:circle(28px at 195px 450px)}to{clip-path:circle(980px at 195px 450px)}}
+@keyframes dock{0%,18%{transform:translateY(-340px)}100%{transform:none}}
+.opening .ab img{animation:hop .55s cubic-bezier(.3,.7,.4,1) both}
+.opening .p1 img{animation-delay:.04s}.opening .p2 img{animation-delay:.08s}.opening .p3 img{animation-delay:.12s}.opening .p4 img{animation-delay:.16s}.opening .p5 img{animation-delay:.2s}.opening .p6 img{animation-delay:.24s}
+.opening .a-glow{animation:flare .7s ease-out both}
+.opening .composer2,.opening .ideas2{opacity:0}
+.chatlayer{position:absolute;inset:0;z-index:20}
+.cl-bg{position:absolute;inset:0;background:radial-gradient(ellipse 110% 55% at 50% 100%,rgba(142,29,58,.38),transparent 62%),var(--bg);animation:flood .7s cubic-bezier(.77,0,.175,1) .16s both}
+.cl-ring{position:absolute;left:167px;top:422px;width:56px;height:56px;border-radius:50%;box-shadow:0 0 0 2px rgba(214,80,112,.9),0 0 24px rgba(214,80,112,.7);animation:ring .7s cubic-bezier(.23,1,.32,1) .05s both}
+.cl-back{position:absolute;left:16px;top:54px;height:44px;padding:0 16px 0 12px;border-radius:999px;display:flex;align-items:center;gap:6px;font-size:15px;font-weight:600}
+.cl-body{position:absolute;left:20px;right:20px;top:128px}
+.cl-body h2{margin:0;font-size:28px;font-weight:700;letter-spacing:-.02em;line-height:1.15}
+.cl-help{margin:8px 0 18px;font-size:16px;line-height:1.4}
+.cl-idea{width:100%;display:flex;align-items:center;justify-content:space-between;min-height:52px;padding:0 16px;margin-bottom:8px;border-radius:16px;background:var(--card);font-size:16px;font-weight:500}
+.cl-composer{position:absolute;left:16px;right:16px;bottom:26px;display:flex;align-items:center;gap:8px;min-height:56px;padding:6px 6px 6px 18px;border-radius:28px;animation:dock .75s cubic-bezier(.32,.72,0,1) both}
+.cl-composer .field-p{flex:1;font-size:16px;color:var(--fg3);line-height:44px}
+.cl-in{animation:rise .4s cubic-bezier(.23,1,.32,1) both}
+.cl-d1{animation-delay:.6s}.cl-d2{animation-delay:.66s}.cl-d3{animation-delay:.72s}.cl-d4{animation-delay:.78s}.cl-d5{animation-delay:.84s}.cl-d6{animation-delay:.9s}
+@media (prefers-reduced-motion:reduce){.opening .ab img,.opening .a-glow{animation:none}.cl-ring{display:none}.cl-bg{animation:fade .2s both}.cl-composer{animation:none}.cl-in{animation:fade .2s both}.ab,.tag{transition:opacity .2s}}
+.mark{position:relative;width:30px;height:30px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;color:#ffe3ea;background:radial-gradient(circle at 35% 30%,#c23a5c,#8E1D3A 55%,#4f0c1f)}
+.mark::after{content:"";position:absolute;inset:-4px;border-radius:50%;box-shadow:0 0 0 2px rgba(194,58,92,.45),0 0 14px rgba(194,58,92,.5);opacity:0;animation:breathe 3.2s ease-in-out 1.2s infinite}
+@keyframes breathe{0%,100%{opacity:0}50%{opacity:1}}
+.ask-t{font-size:20px;font-weight:700;letter-spacing:-.01em}
+.field{display:flex;align-items:center;gap:8px;margin:12px 12px 0;padding:4px 4px 4px 16px;border-radius:26px;background:var(--bg);box-shadow:inset 0 0 0 1px var(--sep)}
+.field-p{flex:1;min-width:0;font-size:16px;color:var(--fg3);line-height:44px}
+.send{width:44px;height:44px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;background:var(--on-bg);color:var(--on-fg)}
+.ideas{display:flex;gap:8px;margin-top:10px;padding:0 28px 0 12px;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 32px),transparent)}
+.idea{flex-shrink:0;height:40px;padding:0 14px;border-radius:999px;font-size:14px;font-weight:500;white-space:nowrap;background:var(--sep);display:flex;align-items:center}
+.vk.light .idea{background:rgba(120,120,128,.12)}
+@media (prefers-reduced-motion:reduce){.mark::after{animation:none}}
+/* scrolled view: the page moved up, the bar keeps a soft background */
+.up{transform:translateY(-220px)}
+.topbg{position:absolute;left:0;right:0;top:0;height:140px;z-index:5;background:linear-gradient(var(--bg) 62%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);-webkit-mask-image:linear-gradient(#000 60%,transparent);mask-image:linear-gradient(#000 60%,transparent)}
+.top{z-index:6}
+/* A: "Viimeksi lisätyt" is a shelf of the newest bottles */
+.shead-row{display:flex;align-items:baseline;justify-content:space-between;margin:24px 4px 6px}
+.shead-row .shead{margin:0}
+.more{font-size:15px;font-weight:500;color:var(--fg2);min-height:44px;display:flex;align-items:center}
+.shelf{position:relative;margin:0 -16px;padding:0 16px;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent)}
+.plank{position:absolute;left:0;right:0;top:134px;height:10px;border-radius:5px;background:linear-gradient(180deg,rgba(255,236,224,.16),rgba(255,236,224,.04));box-shadow:0 10px 20px rgba(0,0,0,.45)}
+.vk.light .plank{background:linear-gradient(180deg,#fff,#e6dfd8);box-shadow:0 8px 16px rgba(60,30,20,.14)}
+.shelf-glow{position:absolute;left:0;right:0;top:20px;height:120px;background:radial-gradient(ellipse 60% 70% at 30% 100%,var(--glow2),transparent 70%);opacity:.9}
+.shelf-row{position:relative;display:flex;gap:2px}
+.sbot{flex-shrink:0;width:104px;display:flex;flex-direction:column;align-items:center}
+.sbot-img{position:relative;z-index:1;width:104px;height:136px;overflow:hidden;display:flex;justify-content:center}
+.sbot-img img{height:150px;display:block}
+.sbot-img img.tall{margin-top:-3px}
+/* no studio photo yet: a drawn bottle of its own type, with the household's label photo (or the vintage) on its label */
+.sbot-img svg.ph{width:37.3px;height:124.5px;margin-top:12.7px;overflow:visible;filter:drop-shadow(0 6px 8px rgba(0,0,0,.35))}
+.ph-paper{fill:#efe7d6}
+.ph-vint{font:700 9px Georgia,serif;fill:#3a2a1a}
+.ph-stripe{opacity:.9}
+.sbot-n{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;width:100%;margin-top:14px;padding:0 4px;font-size:13px;font-weight:600;line-height:1.25;text-align:center}
+.sbot-m{display:block;margin-top:2px;font-size:12px;text-align:center}.body-b{top:568px}.body-c{top:378px}
+.cap.empty{background:none;box-shadow:none}
+.cta{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:20px;border-radius:24px;background:var(--on-bg);color:var(--on-fg);box-shadow:0 12px 30px rgba(0,0,0,.18)}
+.cta-t{display:block;font-size:21px;font-weight:700;letter-spacing:-.01em}
+.cta-b{display:block;font-size:15px;opacity:.85;margin-top:4px}
+.go{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(127,127,127,.22);flex-shrink:0}
+.quicks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}
+.quick{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:16px;border-radius:20px;background:var(--card)}
+.qicon{width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;background:var(--sep)}
+.qt{display:block;font-size:16px;font-weight:600}
+.qs{display:block;font-size:13px}
+.shead{margin:24px 4px 10px;font-size:20px;font-weight:700;letter-spacing:-.01em}
+.list{background:var(--card);border-radius:18px;overflow:hidden}
+.row{width:100%;display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 14px}
+.row+.row{border-top:.5px solid var(--sep)}
+.thumb{width:44px;height:58px;border-radius:10px;overflow:hidden;background:linear-gradient(180deg,var(--studio-a),var(--studio-b));display:flex;justify-content:center}
+.thumb img{height:100%;display:block}
+.rn{display:block;font-size:16px;font-weight:600;line-height:1.25}
+.rm{display:block;font-size:13px;margin-top:2px}
+.num{display:block;font-size:20px;font-weight:600;text-align:right}
+.unit{display:block;font-size:11px;color:var(--fg3);text-align:right}
+.tabbar{position:absolute;left:50%;bottom:28px;transform:translateX(-50%);display:flex;gap:4px;padding:5px;border-radius:999px;z-index:6}
+.tab{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:92px;padding:7px 18px;border-radius:999px;font-size:11px;font-weight:600;color:var(--fg2)}
+.tab.on{background:var(--sep);color:var(--fg)}
+/* A: the shelf */
+.a-hero{position:absolute;left:0;right:0;top:0;height:410px;overflow:hidden}
+.a-glow{position:absolute;left:-60px;right:-60px;top:0;height:420px;background:radial-gradient(ellipse 52% 50% at 50% 60%,var(--glow),transparent 72%),radial-gradient(ellipse 34% 26% at 50% 34%,var(--glow2),transparent 72%)}
+.a-floor{position:absolute;left:0;right:0;top:352px;height:58px;background:radial-gradient(ellipse 58% 100% at 50% 0,var(--floor),transparent 72%)}
+/* one scale for every bottle; each photo's foot (measured) lands on the floor at y 360 */
+.ab{position:absolute;top:160px;width:52px;height:200px;display:block;transition:transform .45s cubic-bezier(.23,1,.32,1),opacity .3s ease;z-index:2}
+.ab.tall{top:156px}
+.ab img{position:absolute;left:50%;top:0;width:160px;height:220px;margin-left:-80px;display:block;pointer-events:none}
+.p0{left:13px}.p1{left:65px}.p2{left:117px}.p3{left:169px}.p4{left:221px}.p5{left:273px}.p6{left:325px}
+.p0 img,.p6 img{filter:brightness(.78)}.p1 img,.p5 img{filter:brightness(.9)}
+.ab.lifted{transform:translateY(-18px);z-index:3}
+.ab.dim{opacity:.45}
+.tag{position:absolute;bottom:calc(100% + 14px);max-width:230px;height:36px;padding:0 10px 0 14px;border-radius:999px;display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600;white-space:nowrap;opacity:0;transform:translateY(8px) scale(.94);transition:opacity .2s ease,transform .35s cubic-bezier(.23,1,.32,1);pointer-events:none}
+.tag span{overflow:hidden;text-overflow:ellipsis}
+.tag-c{left:50%;margin-left:-100px;width:200px;justify-content:center}
+.tag-l{left:0}.tag-r{right:0}
+.lifted .tag{opacity:1;transform:none;pointer-events:auto}
+.lift-pool{position:absolute;left:50%;top:186px;width:90px;height:24px;margin-left:-45px;background:radial-gradient(ellipse 50% 50% at 50% 50%,rgba(255,226,200,.4),transparent 70%);opacity:0;transition:opacity .3s ease}
+.lifted .lift-pool{opacity:1}
+/* B: the spotlight */
+.b-stage{position:absolute;left:16px;right:16px;top:132px;height:422px;border-radius:28px;overflow:hidden;background:linear-gradient(180deg,#2b0c15,#0b0406 78%);box-shadow:0 16px 40px rgba(0,0,0,.28)}
+.b-beam{position:absolute;left:50%;top:-30px;width:300px;margin-left:-150px;height:440px;background:radial-gradient(ellipse 46% 74% at 50% 0,rgba(255,226,200,.3),transparent 74%)}
+.b-pool{position:absolute;left:50%;top:330px;width:260px;margin-left:-130px;height:50px;background:radial-gradient(ellipse 50% 50% at 50% 50%,rgba(255,222,196,.22),transparent 72%)}
+.b-bottle{position:absolute;left:50%;top:22px;height:340px;width:247px;margin-left:-123.5px;display:block}
+.b-cap{position:absolute;left:18px;top:16px;right:18px;font-size:13px;font-weight:500;color:rgba(255,255,255,.66)}
+.b-cta{position:absolute;left:10px;right:10px;bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 14px 14px 18px;border-radius:20px}
+.b-cta .cta-t{font-size:19px}
+.b-cta .go{background:rgba(255,255,255,.18)}
+/* C: the rack */
+.c-rack{position:absolute;left:16px;right:16px;top:132px;padding:16px 14px;border-radius:26px;background:linear-gradient(180deg,var(--rack-a),var(--rack-b));box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 14px 34px rgba(0,0,0,.2)}
+.c-grid{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4px}
+.slot{aspect-ratio:1;border-radius:50%;background:var(--hole);padding:3px}
+.cap{display:block;width:100%;height:100%;border-radius:50%;background:radial-gradient(circle at 36% 30%,rgba(255,255,255,.6),rgba(255,255,255,0) 38%),radial-gradient(circle at 50% 50%,var(--c) 0 52%,rgba(0,0,0,.28) 54% 58%,var(--c) 60%);box-shadow:0 1px 2px rgba(0,0,0,.45)}
+/* sign-in */
+.lg-title{position:absolute;left:0;right:0;text-align:center;font-size:34px;font-weight:700;letter-spacing:-.02em;z-index:4}
+.lg-form{position:absolute;left:24px;right:24px;top:556px;display:flex;flex-direction:column;gap:14px;z-index:4}
+.fields{overflow:hidden;border-radius:16px;background:var(--card)}
+.lfield{display:block;width:100%;height:54px;padding:0 16px;font:inherit;font-size:17px;color:var(--fg);background:transparent;border:0;outline:none}
+.lfield::placeholder{color:var(--fg3)}
+.rule{height:1px;background:var(--sep);margin-left:16px}
+.primary{display:flex;align-items:center;justify-content:center;width:100%;height:52px;border-radius:14px;background:var(--on-bg);color:var(--on-fg);font-size:17px;font-weight:600}
+.sb{position:absolute;display:block}
+.sb0{left:163px;top:242px;width:63px;height:210px;z-index:3}
+.sb1l{left:110px;top:262px;width:57px;height:190px;z-index:2}.sb1r{left:222px;top:262px;width:57px;height:190px;z-index:2}
+.sb2l{left:57px;top:280px;width:52px;height:172px;z-index:1;opacity:.85}.sb2r{left:281px;top:280px;width:52px;height:172px;z-index:1;opacity:.85}
+.sbB{left:153px;top:186px;width:84px;height:280px;z-index:3}
+.c-mini{position:absolute;left:50%;top:214px;width:236px;margin-left:-118px;padding:14px;border-radius:24px;background:linear-gradient(180deg,var(--rack-a),var(--rack-b));box-shadow:0 14px 34px rgba(0,0,0,.22)}
+.c-mini .c-grid{grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+.vk.stage .fields{background:rgba(255,255,255,.08)}
+.vk.stage .lfield{color:#fff}
+.vk.stage .lfield::placeholder{color:rgba(235,235,245,.5)}
+.vk.stage .rule{background:rgba(255,255,255,.12)}
+.vk.stage .primary{background:#fff;color:#000}
+
+/* display type: the font switch (Tweaks: font) */
+.vk{--display:-apple-system,"SF Pro Display",Inter,system-ui,sans-serif;--dw:700;--dls:-.02em}
+.vk.f-ny{--display:ui-serif,"New York",Georgia,serif;--dw:600;--dls:-.01em}
+.vk.f-fr{--display:"Fraunces",Georgia,serif;--dw:600;--dls:-.015em}
+.vk.f-is{--display:"Instrument Serif",Georgia,serif;--dw:400;--dls:0}
+.vk .hello,.vk .ask-t,.vk .shead,.vk .lg-title,.vk .cl-body h2,.vk .sbot-n,.vk .tag span,.vk .rn,.vk .cta-t,.vk .b-cap{font-family:var(--display);font-weight:var(--dw);letter-spacing:var(--dls)}
+.vk.f-fr .hello,.vk.f-fr .lg-title{font-variation-settings:"opsz" 72}
+.vk.f-is .lg-title{font-size:42px}
+.vk.f-is .hello{font-size:38px}
+.vk.f-is .ask-t,.vk.f-is .shead{font-size:24px}
+.vk.f-is .cl-body h2{font-size:34px}
+.vk.f-is .sbot-n,.vk.f-is .rn{font-size:16px}
+/* label-style small line, like the vintage and region on a wine label */
+.vk:not(.f-sf) .sbot-m{text-transform:uppercase;letter-spacing:.09em;font-size:10px;font-weight:600}
+</style>
+</helmet>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+<linearGradient id="vkglass" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#0c120e"/><stop offset=".3" stop-color="#273a2d"/><stop offset=".52" stop-color="#141e17"/><stop offset="1" stop-color="#070a08"/></linearGradient>
+<symbol id="vkb" viewBox="0 0 60 200">
+<path d="M24 2h12v62c0 10 18 16 18 36v92a6 6 0 0 1-6 6H12a6 6 0 0 1-6-6v-92c0-20 18-26 18-36z" fill="url(#vkglass)"/>
+<rect x="23" y="0" width="14" height="48" rx="2" fill="currentColor"/>
+<rect x="23" y="44" width="14" height="3" fill="#000" opacity=".25"/>
+<rect x="9" y="124" width="42" height="46" rx="2" fill="#efe7d6" opacity=".92"/>
+<rect x="17" y="138" width="26" height="3" rx="1.5" fill="currentColor" opacity=".9"/>
+<rect x="21" y="148" width="18" height="2" rx="1" fill="#6b5a44" opacity=".6"/>
+<rect x="11" y="74" width="4" height="114" rx="2" fill="#fff" opacity=".13"/>
+</symbol>
+<linearGradient id="phDark" x1="0" x2="1"><stop offset="0" stop-color="#0b120d"/><stop offset=".3" stop-color="#2a3d2f"/><stop offset=".55" stop-color="#121b14"/><stop offset="1" stop-color="#060907"/></linearGradient>
+<linearGradient id="phGreen" x1="0" x2="1"><stop offset="0" stop-color="#3f5320"/><stop offset=".3" stop-color="#8ea65a"/><stop offset=".55" stop-color="#5d7432"/><stop offset="1" stop-color="#2c3a16"/></linearGradient>
+<linearGradient id="phSheen" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".22" stop-color="#fff" stop-opacity=".35"/><stop offset=".34" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<clipPath id="phFillRose"><rect x="0" y="70" width="60" height="130"/></clipPath>
+<clipPath id="phFillOrange"><rect x="0" y="62" width="60" height="140"/></clipPath>
+<clipPath id="phFillSweet"><rect x="0" y="96" width="60" height="110"/></clipPath>
+<symbol id="ph-red" viewBox="0 0 60 200"><path d="M25 4h10v60c0 8 17 12 17 30v98a6 6 0 0 1-6 6H14a6 6 0 0 1-6-6V94c0-18 17-22 17-30z" fill="url(#phDark)"/><rect x="24" y="2" width="12" height="44" rx="2" fill="#8E1D3A"/><rect x="24" y="40" width="12" height="3" fill="#000" opacity=".25"/><path d="M25 4h10v60c0 8 17 12 17 30v98a6 6 0 0 1-6 6H14a6 6 0 0 1-6-6V94c0-18 17-22 17-30z" fill="url(#phSheen)"/></symbol>
+<symbol id="ph-white" viewBox="0 0 60 200"><path d="M26 4h8v44c0 14 14 30 14 52v92a6 6 0 0 1-6 6H18a6 6 0 0 1-6-6v-92c0-22 14-38 14-52z" fill="url(#phGreen)"/><rect x="25" y="2" width="10" height="40" rx="2" fill="#D2DB8E"/><path d="M26 4h8v44c0 14 14 30 14 52v92a6 6 0 0 1-6 6H18a6 6 0 0 1-6-6v-92c0-22 14-38 14-52z" fill="url(#phSheen)"/></symbol>
+<symbol id="ph-spark" viewBox="0 0 60 200"><path d="M24 6h12v36c0 18 20 26 20 50v100a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6V92c0-24 20-32 20-50z" fill="url(#phDark)"/><path d="M22 4h16v38c0 10 6 16 9 22H13c3-6 9-12 9-22z" fill="#D9B25F"/><rect x="21" y="0" width="18" height="9" rx="4" fill="#e8c878"/><path d="M24 6h12v36c0 18 20 26 20 50v100a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6V92c0-24 20-32 20-50z" fill="url(#phSheen)"/></symbol>
+<symbol id="ph-rose" viewBox="0 0 60 200"><path d="M25 4h10v44c0 10 17 18 17 40c0 34-4 44-4 64v40a6 6 0 0 1-6 6H18a6 6 0 0 1-6-6v-40c0-20-4-30-4-64c0-22 17-30 17-40z" fill="rgba(255,255,255,.12)" stroke="rgba(160,160,170,.55)" stroke-width=".8"/><path clip-path="url(#phFillRose)" d="M25 4h10v44c0 10 17 18 17 40c0 34-4 44-4 64v40a6 6 0 0 1-6 6H18a6 6 0 0 1-6-6v-40c0-20-4-30-4-64c0-22 17-30 17-40z" fill="#F09A8A"/><rect x="24" y="2" width="12" height="34" rx="2" fill="#f6c3b8"/><path d="M25 4h10v44c0 10 17 18 17 40c0 34-4 44-4 64v40a6 6 0 0 1-6 6H18a6 6 0 0 1-6-6v-40c0-20-4-30-4-64c0-22 17-30 17-40z" fill="url(#phSheen)"/></symbol>
+<symbol id="ph-orange" viewBox="0 0 60 200"><path d="M25 4h10v40c0 16 18 26 18 48v100a6 6 0 0 1-6 6H13a6 6 0 0 1-6-6V92c0-22 18-32 18-48z" fill="rgba(255,255,255,.12)" stroke="rgba(160,160,170,.55)" stroke-width=".8"/><path clip-path="url(#phFillOrange)" d="M25 4h10v40c0 16 18 26 18 48v100a6 6 0 0 1-6 6H13a6 6 0 0 1-6-6V92c0-22 18-32 18-48z" fill="#D9773A"/><rect x="24" y="2" width="12" height="40" rx="2" fill="#3a2418"/><path d="M25 4h10v40c0 16 18 26 18 48v100a6 6 0 0 1-6 6H13a6 6 0 0 1-6-6V92c0-22 18-32 18-48z" fill="url(#phSheen)"/></symbol>
+<symbol id="ph-sweet" viewBox="0 0 60 200"><path d="M26 62h8v34c0 8 12 12 12 26v70a6 6 0 0 1-6 6H20a6 6 0 0 1-6-6v-70c0-14 12-18 12-26z" fill="rgba(255,255,255,.12)" stroke="rgba(160,160,170,.55)" stroke-width=".8"/><path clip-path="url(#phFillSweet)" d="M26 62h8v34c0 8 12 12 12 26v70a6 6 0 0 1-6 6H20a6 6 0 0 1-6-6v-70c0-14 12-18 12-26z" fill="#C98A1E"/><rect x="25" y="60" width="10" height="28" rx="2" fill="#C98A1E"/><rect x="25" y="60" width="10" height="28" rx="2" fill="#fff" opacity=".25"/><path d="M26 62h8v34c0 8 12 12 12 26v70a6 6 0 0 1-6 6H20a6 6 0 0 1-6-6v-70c0-14 12-18 12-26z" fill="url(#phSheen)"/></symbol>
+</defs>
+</svg>
+
+<div class="{{rootCls}}">
+<sc-if value="{{show}}" hint-placeholder-val="{{true}}">
+
+<sc-if value="{{isHome}}" hint-placeholder-val="{{true}}">
+
+<sc-if value="{{isA}}" hint-placeholder-val="{{true}}">
+<div class="{{heroCls}}">
+<div class="a-glow anim light dl0" aria-hidden="true"></div>
+<div class="a-floor anim light dl2" aria-hidden="true"></div>
+<sc-for list="{{shelf}}" as="b" hint-placeholder-count="7">
+<button class="{{b.cls}}" aria-label="{{b.name}}" onClick="{{b.pick}}">
+<span class="lift-pool" aria-hidden="true"></span>
+<img class="{{b.imgCls}}" src="{{b.src}}" alt="">
+<span class="{{b.tagCls}}"><span>{{b.name}}</span><svg width="7" height="12" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1 1 6 6-6 6"></path></svg></span>
+</button>
+</sc-for>
+</div>
+</sc-if>
+
+<sc-if value="{{scrolled}}" hint-placeholder-val="{{false}}"><div class="topbg" aria-hidden="true"></div></sc-if>
+<div class="top anim rise dl0">
+<div>
+<h1 class="sr">Tänään</h1>
+<p class="hello">Hyvää iltaa,<br>Momo</p>
+</div>
+<button class="glass avatar" aria-label="Profiili">M</button>
+</div>
+
+<sc-if value="{{isB}}" hint-placeholder-val="{{false}}">
+<div class="b-stage">
+<div class="b-beam anim beam dl0" aria-hidden="true"></div>
+<div class="b-pool anim light dl2" aria-hidden="true"></div>
+<button aria-label="Penfolds Max's Cabernet Sauvignon 2022">
+<img class="b-bottle anim settle dl1" src="/_blob/ba1cc6a464b4861876b71d7cee28f112" alt="">
+</button>
+<span class="b-cap anim rise dl7">Penfolds Max's Cabernet Sauvignon 2022</span>
+<button class="smoke b-cta anim rise dl5">
+<span><span class="cta-t">Mitä avataan tänään?</span><span class="cta-b">50 pulloa · 45 viiniä kellarissa</span></span>
+<span class="go" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m9 6 6 6-6 6"></path></svg></span>
+</button>
+</div>
+</sc-if>
+
+<sc-if value="{{isC}}" hint-placeholder-val="{{false}}">
+<div class="c-rack" role="img" aria-label="Kellarissa 50 pulloa: 18 punaista, 17 kuohuvaa, 6 roséta, 6 valkoista ja 3 jälkiruokaviiniä">
+<div class="c-grid">
+<sc-for list="{{rack}}" as="c" hint-placeholder-count="60">
+<span class="slot"><span class="{{c.cls}}"></span></span>
+</sc-for>
+</div>
+</div>
+</sc-if>
+
+<div class="{{bodyCls}}">
+<sc-if value="{{isA}}" hint-placeholder-val="{{true}}">
+<div class="ask-head anim rise dl5">
+<span class="mark" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h10l-.6 6.2A4.4 4.4 0 0 1 12 13.2a4.4 4.4 0 0 1-4.4-4L7 3z"></path><path d="M12 13.2V20M8.5 21h7"></path></svg></span>
+<span class="ask-t">Mitä avataan tänään?</span>
+</div>
+<div class="anim rise dl5">
+<button class="glass composer2" aria-label="Kysy Viiniapurilta" onClick="{{openChat}}">
+<span class="field-p">Mitä on ruokana?</span>
+<span class="send" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"></path></svg></span>
+</button>
+</div>
+<div class="ideas2 anim rise dl6">
+<button class="glass chip2" onClick="{{openChat}}">Mitä grilliruoalle?</button>
+<button class="glass chip2" onClick="{{openChat}}">Mikä pitäisi juoda pian?</button>
+<button class="glass chip2" onClick="{{openChat}}">Kevyt viini alkuillaksi</button>
+</div>
+</sc-if>
+<sc-if value="{{hasCta}}" hint-placeholder-val="{{false}}">
+<button class="cta anim rise dl5">
+<span><span class="cta-t">Mitä avataan tänään?</span><span class="cta-b">50 pulloa · 45 viiniä kellarissa</span></span>
+<span class="go" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m9 6 6 6-6 6"></path></svg></span>
+</button>
+</sc-if>
+<div class="quicks anim rise dl6">
+<button class="quick"><span class="qicon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></span><span><span class="qt">Lisää viini</span><span class="qs muted">Kuvaa etiketti Claudelle</span></span></button>
+<button class="quick"><span class="qicon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></span><span><span class="qt">Onko meillä?</span><span class="qs muted">Hae kellarista</span></span></button>
+</div>
+<sc-if value="{{isA}}" hint-placeholder-val="{{true}}">
+<div class="shead-row anim rise dl7"><h2 class="shead">Viimeksi lisätyt</h2><button class="more">Kaikki</button></div>
+<div class="shelf">
+<div class="shelf-glow anim light dl7" aria-hidden="true"></div>
+<div class="plank anim light dl7" aria-hidden="true"></div>
+<div class="shelf-row">
+<sc-for list="{{recent}}" as="b" hint-placeholder-count="5">
+<button class="{{b.cls}}">
+<sc-if value="{{b.web}}" hint-placeholder-val="{{true}}"><span class="sbot-img"><img class="{{b.imgCls}}" src="{{b.src}}" alt=""></span></sc-if>
+<sc-if value="{{b.ph}}" hint-placeholder-val="{{false}}"><span class="sbot-img"><svg class="ph" viewBox="0 0 60 200" aria-hidden="true"><use href="{{b.sym}}" width="60" height="200"></use><rect class="ph-paper" x="{{b.lx}}" y="{{b.ly}}" width="{{b.lw}}" height="{{b.lh}}" rx="2"></rect><rect class="ph-stripe" x="{{b.lx}}" y="{{b.sy}}" width="{{b.lw}}" height="3" fill="{{b.color}}"></rect><text class="ph-vint" x="30" y="{{b.ty}}" text-anchor="middle">{{b.vint}}</text><image href="{{b.photo}}" x="{{b.lx}}" y="{{b.ly}}" width="{{b.lw}}" height="{{b.lh}}" preserveAspectRatio="xMidYMid slice"></image></svg></span></sc-if>
+<span class="sbot-n">{{b.name}}</span><span class="sbot-m muted">{{b.meta}}</span>
+</button>
+</sc-for>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{notA}}" hint-placeholder-val="{{false}}">
+<h2 class="shead anim rise dl7">Viimeksi lisätyt</h2>
+<div class="list anim rise dl8">
+<button class="row"><span class="thumb"><img src="/_blob/acefa3450a453995fe6cce8e3c0d6540" alt=""></span><span><span class="rn">Canard-Duchêne Cuvée Léonie Brut</span><span class="rm muted">Kuohuva</span></span><span><span class="num">1</span><span class="unit">pullo</span></span></button>
+<button class="row"><span class="thumb"><img src="/_blob/39fa57fa0905918805adfecad81286b8" alt=""></span><span><span class="rn">Domaine des Griffes Sancerre</span><span class="rm muted">Valkoinen</span></span><span><span class="num">2</span><span class="unit">pulloa</span></span></button>
+<button class="row"><span class="thumb"><img src="/_blob/6b37a6db2130251e25cff4ef66a13b86" alt=""></span><span><span class="rn">Perrier-Jouët Grand Brut</span><span class="rm muted">Kuohuva</span></span><span><span class="num">1</span><span class="unit">pullo</span></span></button>
+</div>
+</sc-if>
+</div>
+
+<nav class="glass tabbar" aria-label="Päävalikko">
+<button class="tab on" aria-current="page"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"></path></svg>Tänään</button>
+<button class="tab"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"></path></svg>Kellari</button>
+</nav>
+<sc-if value="{{open}}" hint-placeholder-val="{{false}}">
+<div class="chatlayer">
+<div class="cl-bg" aria-hidden="true"></div>
+<div class="cl-ring" aria-hidden="true"></div>
+<button class="glass cl-back cl-in cl-d1" onClick="{{closeChat}}"><svg width="10" height="16" viewBox="0 0 10 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2 2 8l6 6"></path></svg>Tänään</button>
+<div class="cl-body">
+<h2 class="cl-in cl-d1">Mitä avataan tänään?</h2>
+<p class="cl-help muted cl-in cl-d2">Kerro, mitä on ruokana tai millainen ilta on tulossa. Ehdotan pulloja omasta kellaristanne.</p>
+<button class="cl-idea cl-in cl-d3">Mitä grilliruoalle?<svg width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1 1 6 6-6 6"></path></svg></button>
+<button class="cl-idea cl-in cl-d4">Mikä pitäisi juoda pian?<svg width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1 1 6 6-6 6"></path></svg></button>
+<button class="cl-idea cl-in cl-d5">Kevyt viini alkuillaksi<svg width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1 1 6 6-6 6"></path></svg></button>
+<button class="cl-idea cl-in cl-d6">Jotain juhlavaa lauantaille<svg width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1 1 6 6-6 6"></path></svg></button>
+</div>
+<div class="glass cl-composer">
+<span class="field-p">Mitä on ruokana?</span>
+<span class="send" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"></path></svg></span>
+</div>
+</div>
+</sc-if>
+</sc-if>
+
+<sc-if value="{{isLogin}}" hint-placeholder-val="{{false}}">
+<sc-if value="{{isA}}" hint-placeholder-val="{{false}}">
+<div class="a-hero" aria-hidden="true" style="top:60px">
+<div class="a-glow anim light dl0"></div>
+<div class="a-floor anim light dl2" style="top:388px"></div>
+</div>
+<svg class="sb sb2l t-white anim stand dl4" viewBox="0 0 60 200" aria-hidden="true"><use href="#vkb" width="60" height="200"></use></svg>
+<svg class="sb sb2r t-sweet anim stand dl4" viewBox="0 0 60 200" aria-hidden="true"><use href="#vkb" width="60" height="200"></use></svg>
+<svg class="sb sb1l t-rose anim stand dl3" viewBox="0 0 60 200" aria-hidden="true"><use href="#vkb" width="60" height="200"></use></svg>
+<svg class="sb sb1r t-spark anim stand dl3" viewBox="0 0 60 200" aria-hidden="true"><use href="#vkb" width="60" height="200"></use></svg>
+<svg class="sb sb0 t-red anim stand dl2" viewBox="0 0 60 200" aria-hidden="true"><use href="#vkb" width="60" height="200"></use></svg>
+<h1 class="lg-title anim rise dl5" style="top:482px">Viinikellari</h1>
+</sc-if>
+<sc-if value="{{isB}}" hint-placeholder-val="{{false}}">
+<div class="b-beam anim beam dl0" aria-hidden="true" style="top:0;height:560px;width:360px;margin-left:-180px"></div>
+<div class="b-pool anim light dl2" aria-hidden="true" style="top:446px"></div>
+<svg class="sb sbB t-red anim settle dl1" viewBox="0 0 60 200" aria-hidden="true"><use href="#vkb" width="60" height="200"></use></svg>
+<h1 class="lg-title anim rise dl5" style="top:490px;color:#fff">Viinikellari</h1>
+</sc-if>
+<sc-if value="{{isC}}" hint-placeholder-val="{{false}}">
+<div class="c-mini" aria-hidden="true">
+<div class="c-grid">
+<sc-for list="{{mini}}" as="c" hint-placeholder-count="24">
+<span class="slot"><span class="{{c.cls}}"></span></span>
+</sc-for>
+</div>
+</div>
+<h1 class="lg-title anim rise dl5" style="top:470px">Viinikellari</h1>
+</sc-if>
+<form class="lg-form anim rise dl6">
+<div class="fields">
+<label for="vkw-email" class="sr">Sähköposti</label>
+<input id="vkw-email" class="lfield" type="email" placeholder="Sähköposti">
+<div class="rule"></div>
+<label for="vkw-pass" class="sr">Salasana</label>
+<input id="vkw-pass" class="lfield" type="password" placeholder="Salasana">
+</div>
+<button class="primary" type="button">Kirjaudu</button>
+</form>
+</sc-if>
+
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"look":{"editor":"enum","options":["a","b","c"],"default":"a"},"screen":{"editor":"enum","options":["home","login"],"default":"home"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"loop":{"editor":"boolean","default":true},"scrolled":{"editor":"boolean","default":false},"font":{"editor":"enum","options":["newyork","fraunces","instrument","sf"],"default":"newyork"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  componentDidMount() {
+    if (this.props.loop ?? true) {
+      this.timer = setInterval(() => {
+        this.setState({ off: true, open: false, picked: null });
+        this.again = setTimeout(() => this.setState({ off: false }), 120);
+      }, 5200);
+    }
+  }
+  componentWillUnmount() {
+    clearInterval(this.timer);
+    clearTimeout(this.again);
+  }
+  renderVals() {
+    const look = this.props.look ?? 'a';
+    const screen = this.props.screen ?? 'home';
+    const theme = this.props.theme ?? 'dark';
+    const st = this.state || {};
+    // the cellar as a rack: 60 holes, 50 bottles, sorted by type
+    const counts = [['red', 18], ['spark', 17], ['rose', 6], ['white', 6], ['sweet', 3]];
+    const caps = [];
+    counts.forEach(([t, n]) => { for (let i = 0; i < n; i++) caps.push(t); });
+    const rack = [];
+    for (let i = 0; i < 60; i++) {
+      const r = Math.floor(i / 10), k = i % 10;
+      rack.push({ cls: (caps[i] ? 'cap t-' + caps[i] : 'cap') + ' anim pop r' + r + ' k' + k + (caps[i] ? '' : ' empty') });
+    }
+    const pattern = ['red', 'spark', 'red', 'white', 'rose', 'red', 'spark', 'red', 'sweet', 'red', 'spark', 'white', 'red', 'rose', 'spark', 'red', 'white', 'red', 'spark', 'red', 'rose', 'sweet', 'red', 'spark'];
+    const mini = pattern.map((t, i) => ({ cls: 'cap t-' + t + ' anim pop r' + Math.floor(i / 6) + ' k' + (i % 6) }));
+
+    const LABEL = {"red": [11, 116, 38, 50], "white": [14, 120, 32, 46], "spark": [9, 118, 42, 46], "rose": [12, 120, 36, 40], "orange": [10, 118, 40, 48], "sweet": [16, 136, 28, 36]};
+    const COLOR = { red: '#8E1D3A', white: '#D2DB8E', spark: '#D9B25F', rose: '#F09A8A', orange: '#D9773A', sweet: '#C98A1E' };
+    // newest first; `blob` = studio photo, `photo` = own label photo, neither = vintage on the label
+    const R = [
+      { name: 'Huet-Oudin Blanc de Blancs Brut', meta: 'Kuohuva · 1', type: 'spark', photo: 'e422ace119f2df50a86a7345dd225853', vint: 'NV' },
+      { name: 'Canard-Duchêne Cuvée Léonie Brut', meta: 'Kuohuva · 1', blob: 'acefa3450a453995fe6cce8e3c0d6540' },
+      { name: 'Charles Smith Kung Fu Girl Riesling 2024', meta: 'Valkoinen · 1', type: 'white', photo: '11db729023daf18ad973ff5954694078', vint: '2024' },
+      { name: 'Domaine des Griffes Sancerre', meta: 'Valkoinen · 2', blob: '39fa57fa0905918805adfecad81286b8' },
+      { name: 'Señorío de Gayán Gran Reserva 2019', meta: 'Punainen · 1', type: 'red', vint: '2019' },
+    ];
+    const recent = R.map((w, i) => {
+      const dl = 'dl' + Math.min(7 + i, 9);
+      if (w.blob) return { name: w.name, meta: w.meta, web: true, ph: false, cls: 'sbot anim stand ' + dl, src: '/_blob/' + w.blob, imgCls: w.tall ? 'tall' : '' };
+      const [lx, ly, lw, lh] = LABEL[w.type];
+      return { name: w.name, meta: w.meta, web: false, ph: true, cls: 'sbot anim stand ' + dl, sym: '#ph-' + w.type, lx, ly, lw, lh, sy: ly + 8, ty: ly + lh / 2 + 6, vint: w.vint, color: COLOR[w.type], photo: w.photo ? '/_blob/' + w.photo : '' };
+    });
+    const stage = screen === 'login' && look === 'b';
+    // the shelf, left to right; every studio photo has its foot on the same pixel row (y 998 of 1100), so one offset fits all
+    const B = [
+      ['sancerre', '39fa57fa0905918805adfecad81286b8', 'Domaine des Griffes Sancerre', false],
+      ['minuty', '44f9c3bad1d5e2972698fa7624b7a6d4', 'Château Minuty Prestige Rosé 2025', false],
+      ['nipozzano', '8fdfdab18f65507aeac84106a385fcf3', 'Frescobaldi Nipozzano Riserva 2021', false],
+      ['penfolds', 'ba1cc6a464b4861876b71d7cee28f112', "Penfolds Max's Cabernet Sauvignon 2022", false],
+      ['pj', '6b37a6db2130251e25cff4ef66a13b86', 'Perrier-Jouët Grand Brut', false],
+      ['canard', 'acefa3450a453995fe6cce8e3c0d6540', 'Canard-Duchêne Cuvée Léonie Brut', false],
+      ['beeren', '669908974dd7df056d3c968ed8b1fde4', 'Langguth Erben Beerenauslese 2020', false],
+    ];
+    const delay = ['dl4', 'dl3', 'dl2', 'dl1', 'dl2', 'dl3', 'dl4'];
+    const shelf = B.map(([id, blob, name, tall], i) => ({
+      name,
+      src: '/_blob/' + blob,
+      cls: 'ab p' + i + (tall ? ' tall' : '') + (st.picked === id ? ' lifted' : st.picked ? ' dim' : ''),
+      imgCls: 'anim stand ' + delay[i],
+      tagCls: 'smoke tag ' + (i < 2 ? 'tag-l' : i > 4 ? 'tag-r' : 'tag-c'),
+      pick: () => this.setState({ picked: st.picked === id ? null : id }),
+    }));
+    return {
+      rootCls: 'vk f-' + ({ sf: 'sf', newyork: 'ny', fraunces: 'fr', instrument: 'is' }[this.props.font ?? 'newyork'] || 'ny') + (stage ? ' stage' : theme === 'light' ? ' light' : '') + (st.open ? ' opening' : ''),
+      shelf,
+      recent,
+      open: !!st.open,
+      openChat: () => this.setState({ open: true, picked: null }),
+      closeChat: () => this.setState({ open: false }),
+      show: !st.off,
+      isHome: screen === 'home',
+      isLogin: screen === 'login',
+      isA: look === 'a',
+      isB: look === 'b',
+      isC: look === 'c',
+      hasCta: look === 'c',
+      notA: look !== 'a',
+      scrolled: !!this.props.scrolled,
+      heroCls: 'a-hero' + (this.props.scrolled ? ' up' : ''),
+      bodyCls: 'body body-' + look + (this.props.scrolled ? ' up' : ''),
+      rack,
+      mini,
+    };
+  }
+}
+</script>
+</body>
+</html>

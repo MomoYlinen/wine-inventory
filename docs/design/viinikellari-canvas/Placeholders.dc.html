@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<title>Paikanvaraajat tyypeittäin</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.pg{width:1000px;height:560px;box-sizing:border-box;padding:36px 40px;background:radial-gradient(ellipse 60% 50% at 50% 30%,rgba(142,29,58,.35),transparent 70%),#0b0b0c;color:#fff;font-family:-apple-system,"SF Pro Text",Inter,system-ui,sans-serif;border-radius:28px;display:flex;flex-direction:column;gap:26px}
+.h{margin:0;font-size:13px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:rgba(235,235,245,.6)}
+.shelf{position:relative;display:flex;gap:28px;align-items:flex-end;padding:0 10px}
+.shelf::after{content:"";position:absolute;left:0;right:0;bottom:30px;height:10px;border-radius:5px;background:linear-gradient(180deg,rgba(255,236,224,.16),rgba(255,236,224,.04));box-shadow:0 10px 20px rgba(0,0,0,.45)}
+.cell{position:relative;z-index:1;width:120px;display:flex;flex-direction:column;align-items:center;gap:16px}
+.pb{width:54px;height:180px;display:block;filter:drop-shadow(0 8px 10px rgba(0,0,0,.4));margin-bottom:-8px}
+.lab{font-size:13px;font-weight:600;color:rgba(235,235,245,.8);text-align:center}
+</style>
+</helmet>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<linearGradient id="phDark" x1="0" x2="1"><stop offset="0" stop-color="#0b120d"/><stop offset=".3" stop-color="#2a3d2f"/><stop offset=".55" stop-color="#121b14"/><stop offset="1" stop-color="#060907"/></linearGradient>
+<linearGradient id="phGreen" x1="0" x2="1"><stop offset="0" stop-color="#3f5320"/><stop offset=".3" stop-color="#8ea65a"/><stop offset=".55" stop-color="#5d7432"/><stop offset="1" stop-color="#2c3a16"/></linearGradient>
+<linearGradient id="phSheen" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".22" stop-color="#fff" stop-opacity=".35"/><stop offset=".34" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<clipPath id="phFillRose"><rect x="0" y="70" width="60" height="130"/></clipPath>
+<clipPath id="phFillOrange"><rect x="0" y="62" width="60" height="140"/></clipPath>
+<clipPath id="phFillSweet"><rect x="0" y="96" width="60" height="110"/></clipPath>
+<symbol id="ph-red" viewBox="0 0 60 200"><path d="M25 4h10v60c0 8 17 12 17 30v98a6 6 0 0 1-6 6H14a6 6 0 0 1-6-6V94c0-18 17-22 17-30z" fill="url(#phDark)"/><rect x="24" y="2" width="12" height="44" rx="2" fill="#8E1D3A"/><rect x="24" y="40" width="12" height="3" fill="#000" opacity=".25"/><path d="M25 4h10v60c0 8 17 12 17 30v98a6 6 0 0 1-6 6H14a6 6 0 0 1-6-6V94c0-18 17-22 17-30z" fill="url(#phSheen)"/></symbol>
+<symbol id="ph-white" viewBox="0 0 60 200"><path d="M26 4h8v44c0 14 14 30 14 52v92a6 6 0 0 1-6 6H18a6 6 0 0 1-6-6v-92c0-22 14-38 14-52z" fill="url(#phGreen)"/><rect x="25" y="2" width="10" height="40" rx="2" fill="#D2DB8E"/><path d="M26 4h8v44c0 14 14 30 14 52v92a6 6 0 0 1-6 6H18a6 6 0 0 1-6-6v-92c0-22 14-38 14-52z" fill="url(#phSheen)"/></symbol>
+<symbol id="ph-spark" viewBox="0 0 60 200"><path d="M24 6h12v36c0 18 20 26 20 50v100a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6V92c0-24 20-32 20-50z" fill="url(#phDark)"/><path d="M22 4h16v38c0 10 6 16 9 22H13c3-6 9-12 9-22z" fill="#D9B25F"/><rect x="21" y="0" width="18" height="9" rx="4" fill="#e8c878"/><path d="M24 6h12v36c0 18 20 26 20 50v100a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6V92c0-24 20-32 20-50z" fill="url(#phSheen)"/></symbol>
+<symbol id="ph-rose" viewBox="0 0 60 200"><path d="M25 4h10v44c0 10 17 18 17 40c0 34-4 44-4 64v40a6 6 0 0 1-6 6H18a6 6 0 0 1-6-6v-40c0-20-4-30-4-64c0-22 17-30 17-40z" fill="rgba(255,255,255,.12)" stroke="rgba(160,160,170,.55)" stroke-width=".8"/><path clip-path="url(#phFillRose)" d="M25 4h10v44c0 10 17 18 17 40c0 34-4 44-4 64v40a6 6 0 0 1-6 6H18a6 6 0 0 1-6-6v-40c0-20-4-30-4-64c0-22 17-30 17-40z" fill="#F09A8A"/><rect x="24" y="2" width="12" height="34" rx="2" fill="#f6c3b8"/><path d="M25 4h10v44c0 10 17 18 17 40c0 34-4 44-4 64v40a6 6 0 0 1-6 6H18a6 6 0 0 1-6-6v-40c0-20-4-30-4-64c0-22 17-30 17-40z" fill="url(#phSheen)"/></symbol>
+<symbol id="ph-orange" viewBox="0 0 60 200"><path d="M25 4h10v40c0 16 18 26 18 48v100a6 6 0 0 1-6 6H13a6 6 0 0 1-6-6V92c0-22 18-32 18-48z" fill="rgba(255,255,255,.12)" stroke="rgba(160,160,170,.55)" stroke-width=".8"/><path clip-path="url(#phFillOrange)" d="M25 4h10v40c0 16 18 26 18 48v100a6 6 0 0 1-6 6H13a6 6 0 0 1-6-6V92c0-22 18-32 18-48z" fill="#D9773A"/><rect x="24" y="2" width="12" height="40" rx="2" fill="#3a2418"/><path d="M25 4h10v40c0 16 18 26 18 48v100a6 6 0 0 1-6 6H13a6 6 0 0 1-6-6V92c0-22 18-32 18-48z" fill="url(#phSheen)"/></symbol>
+<symbol id="ph-sweet" viewBox="0 0 60 200"><path d="M26 62h8v34c0 8 12 12 12 26v70a6 6 0 0 1-6 6H20a6 6 0 0 1-6-6v-70c0-14 12-18 12-26z" fill="rgba(255,255,255,.12)" stroke="rgba(160,160,170,.55)" stroke-width=".8"/><path clip-path="url(#phFillSweet)" d="M26 62h8v34c0 8 12 12 12 26v70a6 6 0 0 1-6 6H20a6 6 0 0 1-6-6v-70c0-14 12-18 12-26z" fill="#C98A1E"/><rect x="25" y="60" width="10" height="28" rx="2" fill="#C98A1E"/><rect x="25" y="60" width="10" height="28" rx="2" fill="#fff" opacity=".25"/><path d="M26 62h8v34c0 8 12 12 12 26v70a6 6 0 0 1-6 6H20a6 6 0 0 1-6-6v-70c0-14 12-18 12-26z" fill="url(#phSheen)"/></symbol>
+</defs></svg>
+<div class="pg">
+<p class="h">Ei vielä studiokuvaa: vuosikerta etiketissä</p>
+<div class="shelf">
+<div class="cell"><svg class="pb" viewBox="0 0 60 200" aria-hidden="true"><use href="#ph-red" width="60" height="200"></use><rect x="11" y="116" width="38" height="50" rx="2" fill="#efe7d6"></rect><rect x="11" y="124" width="38" height="3" fill="#8E1D3A"></rect><text x="30" y="147.0" text-anchor="middle" font-family="Georgia,serif" font-weight="700" font-size="9" fill="#3a2a1a">2019</text></svg><span class="lab">Punainen</span></div>
+<div class="cell"><svg class="pb" viewBox="0 0 60 200" aria-hidden="true"><use href="#ph-white" width="60" height="200"></use><rect x="14" y="120" width="32" height="46" rx="2" fill="#efe7d6"></rect><rect x="14" y="128" width="32" height="3" fill="#D2DB8E"></rect><text x="30" y="149.0" text-anchor="middle" font-family="Georgia,serif" font-weight="700" font-size="9" fill="#3a2a1a">2024</text></svg><span class="lab">Valkoinen</span></div>
+<div class="cell"><svg class="pb" viewBox="0 0 60 200" aria-hidden="true"><use href="#ph-spark" width="60" height="200"></use><rect x="9" y="118" width="42" height="46" rx="2" fill="#efe7d6"></rect><rect x="9" y="126" width="42" height="3" fill="#D9B25F"></rect><text x="30" y="147.0" text-anchor="middle" font-family="Georgia,serif" font-weight="700" font-size="9" fill="#3a2a1a">NV</text></svg><span class="lab">Kuohuva</span></div>
+<div class="cell"><svg class="pb" viewBox="0 0 60 200" aria-hidden="true"><use href="#ph-rose" width="60" height="200"></use><rect x="12" y="120" width="36" height="40" rx="2" fill="#efe7d6"></rect><rect x="12" y="128" width="36" height="3" fill="#F09A8A"></rect><text x="30" y="146.0" text-anchor="middle" font-family="Georgia,serif" font-weight="700" font-size="9" fill="#3a2a1a">2025</text></svg><span class="lab">Rosé</span></div>
+<div class="cell"><svg class="pb" viewBox="0 0 60 200" aria-hidden="true"><use href="#ph-orange" width="60" height="200"></use><rect x="10" y="118" width="40" height="48" rx="2" fill="#efe7d6"></rect><rect x="10" y="126" width="40" height="3" fill="#D9773A"></rect><text x="30" y="148.0" text-anchor="middle" font-family="Georgia,serif" font-weight="700" font-size="9" fill="#3a2a1a">2021</text></svg><span class="lab">Oranssi</span></div>
+<div class="cell"><svg class="pb" viewBox="0 0 60 200" aria-hidden="true"><use href="#ph-sweet" width="60" height="200"></use><rect x="16" y="136" width="28" height="36" rx="2" fill="#efe7d6"></rect><rect x="16" y="144" width="28" height="3" fill="#C98A1E"></rect><text x="30" y="160.0" text-anchor="middle" font-family="Georgia,serif" font-weight="700" font-size="9" fill="#3a2a1a">2020</text></svg><span class="lab">Jälkiruoka</span></div>
+</div>
+<p class="h">Oma etikettikuva etiketin paikalla</p>
+<div class="shelf">
+<div class="cell"><svg class="pb" viewBox="0 0 60 200" aria-hidden="true"><use href="#ph-spark" width="60" height="200"></use><rect x="9" y="118" width="42" height="46" rx="2" fill="#efe7d6"></rect><rect x="9" y="126" width="42" height="3" fill="#D9B25F"></rect><text x="30" y="147.0" text-anchor="middle" font-family="Georgia,serif" font-weight="700" font-size="9" fill="#3a2a1a">NV</text><image href="/_blob/e422ace119f2df50a86a7345dd225853" x="9" y="118" width="42" height="46" preserveAspectRatio="xMidYMid slice"></image></svg><span class="lab">Kuohuva + oma kuva</span></div>
+<div class="cell"><svg class="pb" viewBox="0 0 60 200" aria-hidden="true"><use href="#ph-white" width="60" height="200"></use><rect x="14" y="120" width="32" height="46" rx="2" fill="#efe7d6"></rect><rect x="14" y="128" width="32" height="3" fill="#D2DB8E"></rect><text x="30" y="149.0" text-anchor="middle" font-family="Georgia,serif" font-weight="700" font-size="9" fill="#3a2a1a">2024</text><image href="/_blob/11db729023daf18ad973ff5954694078" x="14" y="120" width="32" height="46" preserveAspectRatio="xMidYMid slice"></image></svg><span class="lab">Valkoinen + oma kuva</span></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1000,"height":560}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
