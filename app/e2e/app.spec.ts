@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { expect, test, type Page } from '@playwright/test';
+import sharp from 'sharp';
 
 const env = (k: string) => process.env[k] as string;
 const FORBIDDEN = ['Loading', 'Error', 'Sign in', 'Add', 'Undo'];
@@ -46,7 +47,7 @@ const sse = (events: SseEvent[]) => events.map(([name, data]) => `event: ${name}
  * A stream with no `done` or `error` at its end is a cut connection. Returns the request bodies it has seen.
  */
 async function mockPairing(page: Page, ...streams: SseEvent[][]) {
-  const seen: { message: string; conversation_id: string | null }[] = [];
+  const seen: { message: string; conversation_id: string | null; photo?: string }[] = [];
   await page.route('**/functions/v1/wine-mcp/pairing', (route) => {
     const body = sse(streams[Math.min(seen.length, streams.length - 1)]);
     seen.push(route.request().postDataJSON());
@@ -86,6 +87,20 @@ async function seededAnswer(): Promise<{ events: SseEvent[]; text: string }> {
     ],
   };
 }
+
+/** A 1600x1200 JPEG with some noise, so the app has real work to do shrinking it. */
+async function bigJpeg(): Promise<Buffer> {
+  const w = 1600, h = 1200;
+  const raw = Buffer.alloc(w * h * 3);
+  for (let i = 0; i < raw.length; i++) raw[i] = ((i / 3 | 0) % w) / 8 + Math.random() * 60;
+  return sharp(raw, { raw: { width: w, height: h, channels: 3 } }).jpeg({ quality: 92 }).toBuffer();
+}
+
+const choosePhoto = async (page: Page) =>
+  page.locator('input.pick').setInputFiles({ name: 'pullo.jpg', mimeType: 'image/jpeg', buffer: await bigJpeg() });
+
+const plainAnswer = (text: string, id = '11111111-1111-4111-8111-111111111111'): SseEvent[] =>
+  [['text', { delta: text }], ['done', { conversation_id: id }]];
 
 const openChat = async (page: Page) => {
   await page.locator('button.cta').click();
@@ -347,6 +362,90 @@ test.describe('signed in', () => {
     await expect(page.locator('.chat .err span', { hasText: 'Tämän päivän kysymykset on käytetty. Uusia voi kysyä taas huomenna.' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Yritä uudelleen' })).toHaveCount(0);
     await expect(page.locator('.chat .me')).toHaveCount(1);
+  });
+
+  test('(u) Viiniapuri: a photo with a question shows above the text and goes to the server shrunk', async ({ page }) => {
+    const seen = await mockPairing(page, plainAnswer('Tälle sopii kypsä juusto.'));
+    await openChat(page);
+    await choosePhoto(page);
+    await expect(page.locator('.attached img')).toBeVisible();
+    await page.getByLabel('Viesti').fill('Mitä juustoa tälle?');
+    await page.getByRole('button', { name: 'Lähetä' }).click();
+    const bubble = page.locator('.chat .me');
+    await expect(bubble).toHaveClass(/shot/);
+    await expect(bubble.locator('img.pic')).toHaveAttribute('alt', 'Lähettämäsi kuva');
+    await expect(bubble.locator('p.q')).toHaveText('Mitä juustoa tälle?');
+    const [img, q] = await Promise.all([bubble.locator('img.pic').boundingBox(), bubble.locator('p.q').boundingBox()]);
+    expect(img!.y + img!.height).toBeLessThanOrEqual(q!.y + 1);
+    await expect(page.locator('.chat .text')).toHaveText('Tälle sopii kypsä juusto.');
+    await expect(page.locator('.chat button.card')).toHaveCount(0);
+    await expect(page.locator('.chat .ph-text, .chat .ph-card')).toHaveCount(0);
+    await expect(page.locator('.attached')).toHaveCount(0);
+    expect(seen).toHaveLength(1);
+    expect(seen[0].message).toBe('Mitä juustoa tälle?');
+    expect(seen[0].conversation_id).toBeNull();
+    expect(seen[0].photo!.startsWith('/9j/')).toBe(true);
+    expect(seen[0].photo!.length).toBeLessThan(640_000);
+  });
+
+  test('(v) Viiniapuri: a photo alone is sent with an empty message and shows no text', async ({ page }) => {
+    const seen = await mockPairing(page, plainAnswer('Tämä on punaviini.'));
+    await openChat(page);
+    await choosePhoto(page);
+    await expect(page.locator('.attached img')).toBeVisible();
+    await page.getByRole('button', { name: 'Lähetä' }).click();
+    const bubble = page.locator('.chat .me');
+    await expect(bubble.locator('img.pic')).toBeVisible();
+    await expect(bubble.locator('p.q')).toHaveCount(0);
+    await expect(bubble).toHaveText('');
+    await expect(page.locator('.chat .text')).toHaveText('Tämä on punaviini.');
+    expect(seen).toHaveLength(1);
+    expect(seen[0].message).toBe('');
+    expect(seen[0].photo!.startsWith('/9j/')).toBe(true);
+  });
+
+  test('(w) Viiniapuri: retry sends the same photo and leaves one bubble', async ({ page }) => {
+    const seen = await mockPairing(page, [['error', { code: 'failed' }]], plainAnswer('Kokeile Rieslingiä.'));
+    await openChat(page);
+    await choosePhoto(page);
+    await page.getByLabel('Viesti').fill('Mikä tämä on?');
+    await page.getByRole('button', { name: 'Lähetä' }).click();
+    await page.getByRole('button', { name: 'Yritä uudelleen' }).click();
+    await expect(page.locator('.chat .text')).toHaveText('Kokeile Rieslingiä.');
+    await expect(page.locator('.chat .me')).toHaveCount(1);
+    await expect(page.locator('.chat .me img.pic')).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'Yritä uudelleen' })).toHaveCount(0);
+    expect(seen).toHaveLength(2);
+    expect(seen[0].photo).toBeTruthy();
+    expect(seen[1].photo).toBe(seen[0].photo);
+    expect(seen.map((r) => r.message)).toEqual(['Mikä tämä on?', 'Mikä tämä on?']);
+  });
+
+  test('(x) Viiniapuri: the fifth photo is refused with the four-photo text, and a text message still sends', async ({ page }) => {
+    const seen = await mockPairing(page, plainAnswer('Selvä.'));
+    await openChat(page);
+    for (let i = 1; i <= 4; i++) {
+      await choosePhoto(page);
+      await expect(page.locator('.attached img')).toBeVisible();
+      await page.getByRole('button', { name: 'Lähetä' }).click();
+      await expect(page.locator('.chat .me img.pic')).toHaveCount(i);
+      await expect(page.locator('.chat .text')).toHaveCount(i);
+    }
+    const photoButton = page.getByRole('button', { name: 'Lisää kuva' });
+    await expect(photoButton).toHaveAttribute('aria-disabled', 'true');
+    await photoButton.click({ force: true }); // aria-disabled, but it still takes the tap and says why
+    const toast = page.getByRole('status').filter({ hasText: 'Yhteen keskusteluun mahtuu neljä kuvaa.' });
+    await expect(toast).toHaveText('Yhteen keskusteluun mahtuu neljä kuvaa. Aloita uusi keskustelu, niin voit lähettää lisää.');
+    await expect(toast).toBeVisible();
+    const [t, composer] = await Promise.all([toast.boundingBox(), page.locator('.composer').boundingBox()]);
+    expect(t!.y + t!.height).toBeLessThanOrEqual(composer!.y + 1);
+    await expect(page.locator('.attached')).toHaveCount(0);
+    await page.getByLabel('Viesti').fill('Kiitos!');
+    await page.getByRole('button', { name: 'Lähetä' }).click();
+    await expect(page.locator('.chat .text')).toHaveCount(5);
+    expect(seen).toHaveLength(5);
+    expect(seen[4].message).toBe('Kiitos!');
+    expect(seen[4].photo).toBeUndefined();
   });
 
   test('(r) Viiniapuri: no horizontal scroll and no English UI words, empty and with an answer', async ({ page }) => {

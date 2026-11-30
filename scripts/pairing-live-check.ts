@@ -17,8 +17,19 @@
 //   deno run --allow-net --allow-env --allow-run=supabase --allow-read \
 //     --config supabase/functions/wine-mcp/deno.json \
 //     scripts/pairing-live-check.ts timing
+//
+// photos: every *.jpg in PAIRING_PHOTOS_DIR (default scripts/pairing-photos/, in name order; gitignored) is
+// sent as the first message of its own conversation, with the text of the .txt file of the same name as the
+// message when there is one, then one follow-up ("Entä jotain muuta?") in the same conversation. Same local
+// guard and setup as timing. It prints timings, the answer text and the proposed wines' names (the photos are
+// your own test photos), and deletes the conversations it made.
+//
+//   deno run --allow-net --allow-env --allow-run=supabase --allow-read \
+//     --config supabase/functions/wine-mcp/deno.json \
+//     scripts/pairing-live-check.ts photos
 import Anthropic from "@anthropic-ai/sdk";
 import { createClient } from "@supabase/supabase-js";
+import { encodeBase64 } from "@std/encoding/base64";
 
 const MODEL = "claude-opus-5-5";
 const MIN_DELTAS = 5;
@@ -147,6 +158,8 @@ interface Timing {
   done: number | null;
   calls: number | null;
   cards: boolean;
+  text: string;
+  wines: string[];
   outcome: string;
   conversationId: string | null;
 }
@@ -206,6 +219,7 @@ async function ask(
   conversationId: string | null,
   kind: Timing["kind"],
   logPath: string | undefined,
+  photo?: string,
 ): Promise<Timing> {
   const logOffset = logPath ? (await Deno.stat(logPath)).size : 0;
   const t0 = performance.now();
@@ -217,6 +231,8 @@ async function ask(
     done: null,
     calls: null,
     cards: false,
+    text: "",
+    wines: [],
     outcome: "cut",
     conversationId,
   };
@@ -226,7 +242,11 @@ async function ask(
       Authorization: `Bearer ${token}`,
       "content-type": "application/json",
     },
-    body: JSON.stringify({ message, conversation_id: conversationId }),
+    body: JSON.stringify(
+      photo === undefined
+        ? { message, conversation_id: conversationId }
+        : { message, conversation_id: conversationId, photo },
+    ),
   });
   if (res.status !== 200 || !res.body) {
     await res.body?.cancel();
@@ -243,9 +263,20 @@ async function ask(
       name === "status" && r.status === null && data &&
       JSON.parse(data).phase === "scan"
     ) r.status = ms();
-    else if (name === "text" && r.firstText === null) r.firstText = ms();
-    else if (name === "proposals" && data) {
-      r.cards = (JSON.parse(data).cards?.length ?? 0) > 0;
+    else if (name === "text") {
+      if (r.firstText === null) r.firstText = ms();
+      if (data) r.text += JSON.parse(data).delta ?? "";
+    } else if (name === "proposals" && data) {
+      const cards: {
+        producer?: string;
+        name?: string;
+        vintage?: number | null;
+      }[] = JSON.parse(data).cards ?? [];
+      r.cards = cards.length > 0;
+      r.wines = cards.map((c) =>
+        [c.producer, c.name, c.vintage].filter((x) => x != null && x !== "")
+          .join(" ")
+      );
     } else if (name === "done" && data) {
       r.done = ms();
       r.outcome = "ok";
@@ -271,11 +302,20 @@ async function ask(
   return r;
 }
 
-async function timing() {
+/**
+ * Runs `run` as a throwaway local member and removes everything it created afterwards. Refuses to start
+ * against anything but the local stack. `label` names the mode in the refusal and in the member's name.
+ */
+async function withLocalMember<T>(
+  label: string,
+  run: (
+    ctx: { fnUrl: string; token: string; logPath: string | undefined },
+  ) => Promise<T>,
+): Promise<T> {
   const { url, anon, service } = await localStack();
   if (!LOCAL.test(url)) {
     console.error(
-      "timing runs against the local stack only (http://127.0.0.1 or http://localhost)",
+      `${label} runs against the local stack only (http://127.0.0.1 or http://localhost)`,
     );
     Deno.exit(1);
   }
@@ -284,7 +324,7 @@ async function timing() {
   const admin = createClient(url, service, { auth: { persistSession: false } });
   const suffix = crypto.randomUUID().slice(0, 8);
   const password = crypto.randomUUID() + "Aa1!";
-  const email = `timing-${suffix}@test.local`;
+  const email = `${label}-${suffix}@test.local`;
   let userId: string | null = null;
   let memberId: string | null = null;
   let cleaned = false;
@@ -311,9 +351,9 @@ async function timing() {
       const id = userId;
       steps.push(["auth user", () => admin.auth.admin.deleteUser(id)]);
     }
-    for (const [name, run] of steps) {
+    for (const [name, step] of steps) {
       try {
-        if ((await run()).error) console.error(`cleanup failed: ${name}`);
+        if ((await step()).error) console.error(`cleanup failed: ${name}`);
       } catch {
         console.error(`cleanup failed: ${name}`);
       }
@@ -325,9 +365,6 @@ async function timing() {
     Deno.exit(130);
   };
   Deno.addSignalListener("SIGINT", onInterrupt);
-
-  const results: Timing[] = [];
-  let stopped: string | null = null;
   try {
     const created = await admin.auth.admin.createUser({
       email,
@@ -338,7 +375,7 @@ async function timing() {
     userId = created.data.user.id;
     const member = await admin.from("members").insert({
       user_id: userId,
-      name: "Timing",
+      name: label,
     }).select().single();
     if (member.error) throw member.error;
     memberId = member.data.id;
@@ -348,8 +385,21 @@ async function timing() {
     }).auth
       .signInWithPassword({ email, password });
     if (session.error) throw session.error;
-    const token = session.data.session!.access_token;
+    return await run({
+      fnUrl,
+      token: session.data.session!.access_token,
+      logPath,
+    });
+  } finally {
+    Deno.removeSignalListener("SIGINT", onInterrupt);
+    await cleanup();
+  }
+}
 
+async function timing() {
+  const results: Timing[] = [];
+  let stopped: string | null = null;
+  await withLocalMember("timing", async ({ fnUrl, token, logPath }) => {
     // A paid run stops at the first question that did not get a normal answer.
     const conversations: (string | null)[] = [];
     for (let i = 0; i < FIRST_QUESTIONS.length + FOLLOW_UPS.length; i++) {
@@ -370,10 +420,7 @@ async function timing() {
         break;
       }
     }
-  } finally {
-    Deno.removeSignalListener("SIGINT", onInterrupt);
-    await cleanup();
-  }
+  });
   if (stopped) {
     console.error(stopped);
     Deno.exit(1);
@@ -427,9 +474,122 @@ async function timing() {
   console.log(`median model calls: ${median(results.map((r) => r.calls))}`);
 }
 
+// ---- photos ----
+
+const PHOTO_FOLLOW_UP = "Entä jotain muuta?";
+const MAX_PHOTO_BYTES = 500_000;
+
+interface PhotoFile {
+  name: string;
+  base64: string;
+  message: string;
+}
+
+/** Reads and checks every photo before any request is made; exits with a clear message when one is unusable. */
+async function readPhotos(dir: string): Promise<PhotoFile[]> {
+  const names: string[] = [];
+  try {
+    for await (const e of Deno.readDir(dir)) {
+      if (e.isFile && /\.jpg$/i.test(e.name)) names.push(e.name);
+    }
+  } catch {
+    console.error(`cannot read the photo folder ${dir}`);
+    Deno.exit(1);
+  }
+  names.sort();
+  if (names.length === 0) {
+    console.error(`no .jpg files in ${dir}`);
+    Deno.exit(1);
+  }
+  const files: PhotoFile[] = [];
+  for (const name of names) {
+    const bytes = await Deno.readFile(`${dir}/${name}`);
+    if (
+      bytes.length < 3 || bytes[0] !== 0xff || bytes[1] !== 0xd8 ||
+      bytes[2] !== 0xff
+    ) {
+      console.error(`${name} is not a JPEG`);
+      Deno.exit(1);
+    }
+    if (bytes.length > MAX_PHOTO_BYTES) {
+      console.error(
+        `${name} is ${bytes.length} bytes; the limit is ${MAX_PHOTO_BYTES}`,
+      );
+      Deno.exit(1);
+    }
+    let message = "";
+    try {
+      message =
+        (await Deno.readTextFile(`${dir}/${name.replace(/\.jpg$/i, ".txt")}`))
+          .trim();
+    } catch { /* no text file: the photo goes alone */ }
+    files.push({ name, base64: encodeBase64(bytes), message });
+  }
+  return files;
+}
+
+async function photos() {
+  const dir = Deno.env.get("PAIRING_PHOTOS_DIR") ?? "scripts/pairing-photos";
+  const files = await readPhotos(dir);
+  const results: { label: string; t: Timing }[] = [];
+  let stopped: string | null = null;
+  await withLocalMember("photos", async ({ fnUrl, token, logPath }) => {
+    for (const f of files) {
+      const first = await ask(
+        fnUrl,
+        token,
+        f.message,
+        null,
+        "first",
+        logPath,
+        f.base64,
+      );
+      results.push({ label: `${f.name} (photo)`, t: first });
+      if (first.outcome !== "ok") {
+        stopped = `stopped at ${f.name}: ${first.outcome}`;
+        return;
+      }
+      const follow = await ask(
+        fnUrl,
+        token,
+        PHOTO_FOLLOW_UP,
+        first.conversationId,
+        "follow-up",
+        logPath,
+      );
+      results.push({ label: `${f.name} (follow-up)`, t: follow });
+      if (follow.outcome !== "ok") {
+        stopped = `stopped at the follow-up of ${f.name}: ${follow.outcome}`;
+        return;
+      }
+    }
+  });
+  for (const { label, t } of results) {
+    console.log(
+      `${label}: 1st text ${t.firstText ?? "-"} ms, done ${
+        t.done ?? "-"
+      } ms, ${t.outcome}`,
+    );
+    console.log(`  answer: ${t.text || "-"}`);
+    console.log(`  wines: ${t.wines.length ? t.wines.join("; ") : "-"}`);
+  }
+  if (stopped) {
+    console.error(stopped);
+    Deno.exit(1);
+  }
+  console.log(
+    `median ms to first text: ${median(results.map((r) => r.t.firstText))}`,
+  );
+  console.log(`median ms to done: ${median(results.map((r) => r.t.done))}`);
+}
+
 const mode = Deno.args[0];
 if (mode === "timing") {
   await timing();
+  Deno.exit(0);
+}
+if (mode === "photos") {
+  await photos();
   Deno.exit(0);
 }
 const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
@@ -440,6 +600,6 @@ if (!apiKey) {
 if (mode === "spike") {
   await spike(apiKey);
 } else {
-  console.error("usage: pairing-live-check.ts spike | timing");
+  console.error("usage: pairing-live-check.ts spike | timing | photos");
   Deno.exit(1);
 }
