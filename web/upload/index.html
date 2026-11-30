@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Add label photo</title>
+  <link rel="stylesheet" href="../style.css">
+  <script src="../config.js"></script>
+</head>
+<body>
+<main>
+  <div class="card">
+    <h1>Add a label photo</h1>
+    <p class="muted">Take a photo of the bottle, or pick one from your phone. This link works once.</p>
+    <form id="form">
+      <label for="file">Photo</label>
+      <input id="file" type="file" accept="image/*" capture="environment" required>
+      <img id="preview" class="preview" alt="" hidden>
+      <button id="go" type="submit">Upload</button>
+    </form>
+    <div id="status" class="status" role="status"></div>
+  </div>
+</main>
+<script>
+  const token = new URLSearchParams(location.search).get("t") || "";
+  const form = document.getElementById("form");
+  const file = document.getElementById("file");
+  const preview = document.getElementById("preview");
+  const status = document.getElementById("status");
+  const go = document.getElementById("go");
+  const show = (text, kind) => { status.textContent = text; status.className = "status " + (kind || ""); };
+
+  if (!token) { show("This link is missing its code. Ask for a new upload link.", "err"); go.disabled = true; }
+
+  file.addEventListener("change", () => {
+    const f = file.files[0];
+    if (!f) { preview.hidden = true; return; }
+    preview.src = URL.createObjectURL(f);
+    preview.hidden = false;
+    show("");
+  });
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = file.files[0];
+    if (!f) return;
+    go.disabled = true;
+    show("Uploading…");
+    try {
+      const res = await fetch(`${window.WINE.functionUrl}/upload?t=${encodeURIComponent(token)}`, {
+        method: "POST",
+        headers: { "content-type": f.type || "image/jpeg" },
+        body: f,
+      });
+      const body = await res.json().catch(() => ({}));
+      if (res.ok) { show("Saved ✓ You can close this page.", "ok"); return; }
+      show(body.error || "Upload failed.", "err");
+    } catch {
+      show("Couldn't reach the server. Check your connection and try again.", "err");
+    }
+    go.disabled = false;
+  });
+</script>
+</body>
+</html>

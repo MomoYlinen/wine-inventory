@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Connect wine inventory</title>
+  <link rel="stylesheet" href="../../style.css">
+  <script src="../../config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.min.js"></script>
+</head>
+<body>
+<main>
+  <div class="card">
+    <section id="login" hidden>
+      <h1>Log in</h1>
+      <p class="muted">Log in to connect your assistant to the wine inventory.</p>
+      <form id="login-form">
+        <label for="email">Email</label>
+        <input id="email" type="email" autocomplete="username" required>
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" required>
+        <button type="submit">Log in</button>
+      </form>
+    </section>
+
+    <section id="consent" hidden>
+      <h1 id="consent-title">Allow access?</h1>
+      <p><strong id="client-name">This app</strong> wants access to your wine inventory.</p>
+      <p class="muted">It will be able to read the inventory and add, drink and review wines as <span id="who"></span>.</p>
+      <button id="approve" type="button">Allow</button>
+      <button id="deny" type="button" class="secondary">Deny</button>
+      <button id="switch" type="button" class="secondary">Use a different account</button>
+    </section>
+
+    <div id="status" class="status" role="status"></div>
+  </div>
+</main>
+<script>
+  const authorizationId = new URLSearchParams(location.search).get("authorization_id");
+  const sb = window.supabase.createClient(window.WINE.supabaseUrl, window.WINE.publishableKey);
+  const $ = (id) => document.getElementById(id);
+  const show = (text, kind) => { $("status").textContent = text; $("status").className = "status " + (kind || ""); };
+  const view = (name) => { $("login").hidden = name !== "login"; $("consent").hidden = name !== "consent"; };
+  const go = (url) => { show("Returning to your assistant…", "ok"); location.assign(url); };
+
+  async function loadConsent() {
+    if (!authorizationId) {
+      view(null);
+      show("This page opens when you connect an assistant to the wine inventory. Start from your assistant's connector settings.", "err");
+      return;
+    }
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) { view("login"); return; }
+
+    show("");
+    const { data, error } = await sb.auth.oauth.getAuthorizationDetails(authorizationId);
+    if (error) { view(null); show(error.message || "This connection request is no longer valid. Start again from your assistant.", "err"); return; }
+    if (data.redirect_url) { go(data.redirect_url); return; } // already approved earlier
+    $("client-name").textContent = (data.client && (data.client.name || data.client.client_name)) || "An assistant";
+    $("who").textContent = (data.user && data.user.email) || session.user.email;
+    view("consent");
+  }
+
+  $("login-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    show("Logging in…");
+    const { error } = await sb.auth.signInWithPassword({ email: $("email").value.trim(), password: $("password").value });
+    if (error) { show("Wrong email or password.", "err"); return; }
+    $("password").value = "";
+    await loadConsent();
+  });
+
+  async function decide(approve) {
+    $("approve").disabled = $("deny").disabled = true;
+    const fn = approve ? sb.auth.oauth.approveAuthorization : sb.auth.oauth.denyAuthorization;
+    const { data, error } = await fn.call(sb.auth.oauth, authorizationId, { skipBrowserRedirect: true });
+    if (error) {
+      show(error.message || "Something went wrong. Start again from your assistant.", "err");
+      $("approve").disabled = $("deny").disabled = false;
+      return;
+    }
+    go(data.redirect_url);
+  }
+  $("approve").addEventListener("click", () => decide(true));
+  $("deny").addEventListener("click", () => decide(false));
+  $("switch").addEventListener("click", async () => { await sb.auth.signOut(); show(""); view("login"); });
+
+  loadConsent().catch(() => show("Couldn't reach the server. Check your connection and try again.", "err"));
+</script>
+</body>
+</html>
