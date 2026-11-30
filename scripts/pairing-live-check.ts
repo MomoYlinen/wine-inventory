@@ -17,8 +17,26 @@
 //   deno run --allow-net --allow-env --allow-run=supabase --allow-read \
 //     --config supabase/functions/wine-mcp/deno.json \
 //     scripts/pairing-live-check.ts timing
+//
+// photos: every *.jpg in PAIRING_PHOTOS_DIR (default scripts/pairing-photos/, in name order; gitignored) is
+// sent as the first message of its own conversation, with the text of the .txt file of the same name as the
+// message when there is one, then one follow-up ("Entä jotain muuta?") in the same conversation. With at least
+// four photos, one more conversation sends the first four as four messages, then the follow-up. Same local
+// guard and setup as timing; PAIRING_FUNCTION_LOG is required here (the tokens come from the function's log).
+// It prints timings, the answer text and the proposed wines' names (the photos are your own test photos), and
+// deletes the conversations it made.
+//
+// timing and photos print each message's model calls and tokens (in, out, cache read, cache write) from the
+// function's log line, and their medians for first messages and for follow-ups. A cost is printed only when
+// all four prices are given, in USD per million tokens: PAIRING_PRICE_IN, PAIRING_PRICE_OUT,
+// PAIRING_PRICE_CACHE_READ and PAIRING_PRICE_CACHE_WRITE (take them from the current price list).
+//
+//   deno run --allow-net --allow-env --allow-run=supabase --allow-read \
+//     --config supabase/functions/wine-mcp/deno.json \
+//     scripts/pairing-live-check.ts photos
 import Anthropic from "@anthropic-ai/sdk";
 import { createClient } from "@supabase/supabase-js";
+import { encodeBase64 } from "@std/encoding/base64";
 
 const MODEL = "claude-opus-5-5";
 const MIN_DELTAS = 5;
@@ -140,22 +158,41 @@ const TARGET = {
   followUpDone: 5000,
 };
 
+/** What the function's log line says one message used. */
+interface Usage {
+  calls: number;
+  in: number;
+  out: number;
+  cache: number;
+  cacheWrite: number;
+}
+
 interface Timing {
   kind: "first" | "follow-up";
   status: number | null;
   firstText: number | null;
   done: number | null;
-  calls: number | null;
+  /** null when no function log is given or it has no line for this message. */
+  usage: Usage | null;
   cards: boolean;
+  text: string;
+  wines: string[];
   outcome: string;
   conversationId: string | null;
 }
 
-const median = (xs: (number | null)[]): number | null => {
+/** The median without rounding (for money). */
+const medianExact = (xs: (number | null)[]): number | null => {
   const v = xs.filter((x): x is number => x !== null).sort((a, b) => a - b);
   if (v.length === 0) return null;
   const m = v.length >> 1;
-  return v.length % 2 ? v[m] : Math.round((v[m - 1] + v[m]) / 2);
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+};
+
+/** The median, rounded to a whole number (ms, tokens). */
+const median = (xs: (number | null)[]): number | null => {
+  const v = medianExact(xs);
+  return v === null ? null : Math.round(v);
 };
 
 async function localStack(): Promise<
@@ -185,18 +222,96 @@ async function localStack(): Promise<
   return { url, anon, service };
 }
 
-/** Model calls the function logged since `offset` of its log file; null when no log is given. */
-async function callsSince(
+const LOG_LINE =
+  /pairing: \w+ why=\S+ calls=(\d+) .*?\bin=(\d+) out=(\d+) cache=(\d+) cache_write=(\d+)/g;
+
+/** The last `pairing:` line the function logged since `offset` of its log file; null when there is none. */
+async function usageSince(
   logPath: string | undefined,
   offset: number,
-): Promise<number | null> {
+): Promise<Usage | null> {
   if (!logPath) return null;
   await new Promise((r) => setTimeout(r, 400)); // the function logs just after it closes the stream
   const text = new TextDecoder().decode(
     (await Deno.readFile(logPath)).subarray(offset),
   );
-  const all = [...text.matchAll(/pairing: \w+ why=\S+ calls=(\d+)/g)];
-  return all.length ? Number(all[all.length - 1][1]) : null;
+  const last = [...text.matchAll(LOG_LINE)].at(-1);
+  if (!last) return null;
+  const [calls, input, out, cache, cacheWrite] = last.slice(1).map(Number);
+  return { calls, in: input, out, cache, cacheWrite };
+}
+
+/** USD per million tokens. */
+interface Prices {
+  in: number;
+  out: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
+const PRICE_VARS = {
+  in: "PAIRING_PRICE_IN",
+  out: "PAIRING_PRICE_OUT",
+  cacheRead: "PAIRING_PRICE_CACHE_READ",
+  cacheWrite: "PAIRING_PRICE_CACHE_WRITE",
+} as const;
+
+/** The four prices from the environment, or null unless all four are given as numbers of zero or more. */
+function prices(): Prices | null {
+  const out: Partial<Prices> = {};
+  for (const [k, name] of Object.entries(PRICE_VARS)) {
+    const raw = Deno.env.get(name)?.trim();
+    const v = raw ? Number(raw) : NaN;
+    if (!Number.isFinite(v) || v < 0) return null;
+    out[k as keyof Prices] = v;
+  }
+  return out as Prices;
+}
+
+const cost = (u: Usage, p: Prices) =>
+  (u.in * p.in + u.out * p.out + u.cache * p.cacheRead +
+    u.cacheWrite * p.cacheWrite) / 1_000_000;
+
+const usd = (v: number | null) => (v === null ? "-" : `$${v.toFixed(4)}`);
+
+/** One message's model calls, tokens and (with prices) cost, on one line. */
+function usageLine(u: Usage | null, p: Prices | null): string {
+  if (!u) return "calls - (no log line)";
+  return `calls ${u.calls}, in ${u.in}, out ${u.out}, cache ${u.cache}, cache_write ${u.cacheWrite}${
+    p ? `, ${usd(cost(u, p))}` : ""
+  }`;
+}
+
+/** Median tokens (and cost) per message, for first messages and for follow-ups. */
+function printUsageMedians(results: Timing[], p: Prices | null) {
+  for (const kind of ["first", "follow-up"] as const) {
+    const us = results.filter((r) => r.kind === kind).flatMap((r) =>
+      r.usage ? [r.usage] : []
+    );
+    const m = (f: (u: Usage) => number) => median(us.map(f));
+    console.log(
+      `median per ${kind} message (${us.length}): calls ${
+        m((u) => u.calls) ?? "-"
+      }, in ${m((u) => u.in) ?? "-"}, out ${m((u) => u.out) ?? "-"}, cache ${
+        m((u) => u.cache) ?? "-"
+      }, cache_write ${m((u) => u.cacheWrite) ?? "-"}${
+        p
+          ? `, ${
+            usd(
+              us.length ? medianExact(us.map((u) => cost(u, p))) : null,
+            )
+          }`
+          : ""
+      }`,
+    );
+  }
+  if (!p) {
+    console.log(
+      `prices were not given (${
+        Object.values(PRICE_VARS).join(", ")
+      }, USD per million tokens), so no cost is shown`,
+    );
+  }
 }
 
 async function ask(
@@ -206,6 +321,7 @@ async function ask(
   conversationId: string | null,
   kind: Timing["kind"],
   logPath: string | undefined,
+  photo?: string,
 ): Promise<Timing> {
   const logOffset = logPath ? (await Deno.stat(logPath)).size : 0;
   const t0 = performance.now();
@@ -215,8 +331,10 @@ async function ask(
     status: null,
     firstText: null,
     done: null,
-    calls: null,
+    usage: null,
     cards: false,
+    text: "",
+    wines: [],
     outcome: "cut",
     conversationId,
   };
@@ -226,7 +344,11 @@ async function ask(
       Authorization: `Bearer ${token}`,
       "content-type": "application/json",
     },
-    body: JSON.stringify({ message, conversation_id: conversationId }),
+    body: JSON.stringify(
+      photo === undefined
+        ? { message, conversation_id: conversationId }
+        : { message, conversation_id: conversationId, photo },
+    ),
   });
   if (res.status !== 200 || !res.body) {
     await res.body?.cancel();
@@ -243,9 +365,20 @@ async function ask(
       name === "status" && r.status === null && data &&
       JSON.parse(data).phase === "scan"
     ) r.status = ms();
-    else if (name === "text" && r.firstText === null) r.firstText = ms();
-    else if (name === "proposals" && data) {
-      r.cards = (JSON.parse(data).cards?.length ?? 0) > 0;
+    else if (name === "text") {
+      if (r.firstText === null) r.firstText = ms();
+      if (data) r.text += JSON.parse(data).delta ?? "";
+    } else if (name === "proposals" && data) {
+      const cards: {
+        producer?: string;
+        name?: string;
+        vintage?: number | null;
+      }[] = JSON.parse(data).cards ?? [];
+      r.cards = cards.length > 0;
+      r.wines = cards.map((c) =>
+        [c.producer, c.name, c.vintage].filter((x) => x != null && x !== "")
+          .join(" ")
+      );
     } else if (name === "done" && data) {
       r.done = ms();
       r.outcome = "ok";
@@ -267,15 +400,27 @@ async function ask(
       buffer = buffer.slice(end + 2);
     }
   }
-  r.calls = await callsSince(logPath, logOffset);
+  r.usage = await usageSince(logPath, logOffset);
   return r;
 }
 
-async function timing() {
+/** The throwaway member's name: the model is told who is asking, so a person's name reads naturally. */
+const MEMBER_NAME = "Testaaja";
+
+/**
+ * Runs `run` as a throwaway local member and removes everything it created afterwards. Refuses to start
+ * against anything but the local stack. `label` names the mode in the refusal and in the member's e-mail.
+ */
+async function withLocalMember<T>(
+  label: string,
+  run: (
+    ctx: { fnUrl: string; token: string; logPath: string | undefined },
+  ) => Promise<T>,
+): Promise<T> {
   const { url, anon, service } = await localStack();
   if (!LOCAL.test(url)) {
     console.error(
-      "timing runs against the local stack only (http://127.0.0.1 or http://localhost)",
+      `${label} runs against the local stack only (http://127.0.0.1 or http://localhost)`,
     );
     Deno.exit(1);
   }
@@ -284,7 +429,7 @@ async function timing() {
   const admin = createClient(url, service, { auth: { persistSession: false } });
   const suffix = crypto.randomUUID().slice(0, 8);
   const password = crypto.randomUUID() + "Aa1!";
-  const email = `timing-${suffix}@test.local`;
+  const email = `${label}-${suffix}@test.local`;
   let userId: string | null = null;
   let memberId: string | null = null;
   let cleaned = false;
@@ -311,9 +456,9 @@ async function timing() {
       const id = userId;
       steps.push(["auth user", () => admin.auth.admin.deleteUser(id)]);
     }
-    for (const [name, run] of steps) {
+    for (const [name, step] of steps) {
       try {
-        if ((await run()).error) console.error(`cleanup failed: ${name}`);
+        if ((await step()).error) console.error(`cleanup failed: ${name}`);
       } catch {
         console.error(`cleanup failed: ${name}`);
       }
@@ -325,9 +470,6 @@ async function timing() {
     Deno.exit(130);
   };
   Deno.addSignalListener("SIGINT", onInterrupt);
-
-  const results: Timing[] = [];
-  let stopped: string | null = null;
   try {
     const created = await admin.auth.admin.createUser({
       email,
@@ -338,7 +480,7 @@ async function timing() {
     userId = created.data.user.id;
     const member = await admin.from("members").insert({
       user_id: userId,
-      name: "Timing",
+      name: MEMBER_NAME,
     }).select().single();
     if (member.error) throw member.error;
     memberId = member.data.id;
@@ -348,8 +490,21 @@ async function timing() {
     }).auth
       .signInWithPassword({ email, password });
     if (session.error) throw session.error;
-    const token = session.data.session!.access_token;
+    return await run({
+      fnUrl,
+      token: session.data.session!.access_token,
+      logPath,
+    });
+  } finally {
+    Deno.removeSignalListener("SIGINT", onInterrupt);
+    await cleanup();
+  }
+}
 
+async function timing() {
+  const results: Timing[] = [];
+  let stopped: string | null = null;
+  await withLocalMember("timing", async ({ fnUrl, token, logPath }) => {
     // A paid run stops at the first question that did not get a normal answer.
     const conversations: (string | null)[] = [];
     for (let i = 0; i < FIRST_QUESTIONS.length + FOLLOW_UPS.length; i++) {
@@ -370,10 +525,7 @@ async function timing() {
         break;
       }
     }
-  } finally {
-    Deno.removeSignalListener("SIGINT", onInterrupt);
-    await cleanup();
-  }
+  });
   if (stopped) {
     console.error(stopped);
     Deno.exit(1);
@@ -387,7 +539,7 @@ async function timing() {
     console.log(
       `${String(i + 1).padStart(2)} ${r.kind.padEnd(9)} ${cell(r.status)} ${
         cell(r.firstText)
-      } ${cell(r.done)} ${cell(r.calls).padStart(6)}  ${
+      } ${cell(r.done)} ${cell(r.usage?.calls ?? null).padStart(6)}  ${
         r.cards ? "yes  " : "no   "
       }  ${r.outcome}`,
     );
@@ -424,12 +576,188 @@ async function timing() {
       verdict(med.followUpDone, TARGET.followUpDone)
     }`,
   );
-  console.log(`median model calls: ${median(results.map((r) => r.calls))}`);
+  const p = prices();
+  results.forEach((r, i) =>
+    console.log(`${String(i + 1).padStart(2)} ${usageLine(r.usage, p)}`)
+  );
+  printUsageMedians(results, p);
+}
+
+// ---- photos ----
+
+const PHOTO_FOLLOW_UP = "Entä jotain muuta?";
+const MAX_PHOTO_BYTES = 500_000;
+
+interface PhotoFile {
+  name: string;
+  base64: string;
+  message: string;
+}
+
+/** Reads and checks every photo before any request is made; exits with a clear message when one is unusable. */
+async function readPhotos(dir: string): Promise<PhotoFile[]> {
+  const names: string[] = [];
+  try {
+    for await (const e of Deno.readDir(dir)) {
+      if (e.isFile && /\.jpg$/i.test(e.name)) names.push(e.name);
+    }
+  } catch {
+    console.error(`cannot read the photo folder ${dir}`);
+    Deno.exit(1);
+  }
+  names.sort();
+  if (names.length === 0) {
+    console.error(`no .jpg files in ${dir}`);
+    Deno.exit(1);
+  }
+  const files: PhotoFile[] = [];
+  for (const name of names) {
+    const bytes = await Deno.readFile(`${dir}/${name}`);
+    if (
+      bytes.length < 3 || bytes[0] !== 0xff || bytes[1] !== 0xd8 ||
+      bytes[2] !== 0xff
+    ) {
+      console.error(`${name} is not a JPEG`);
+      Deno.exit(1);
+    }
+    if (bytes.length > MAX_PHOTO_BYTES) {
+      console.error(
+        `${name} is ${bytes.length} bytes; the limit is ${MAX_PHOTO_BYTES}`,
+      );
+      Deno.exit(1);
+    }
+    let message = "";
+    try {
+      message =
+        (await Deno.readTextFile(`${dir}/${name.replace(/\.jpg$/i, ".txt")}`))
+          .trim();
+    } catch { /* no text file: the photo goes alone */ }
+    files.push({ name, base64: encodeBase64(bytes), message });
+  }
+  return files;
+}
+
+async function photos() {
+  if (!Deno.env.get("PAIRING_FUNCTION_LOG")) {
+    console.error(
+      "photos needs PAIRING_FUNCTION_LOG: serve the function with its output in a file and name that file, so the run can report the tokens and cost of each message",
+    );
+    Deno.exit(1);
+  }
+  const dir = Deno.env.get("PAIRING_PHOTOS_DIR") ?? "scripts/pairing-photos";
+  const files = await readPhotos(dir);
+  /** `inMedians` is false for the four-photo conversation, whose later messages carry earlier photos. */
+  const results: { label: string; t: Timing; inMedians: boolean }[] = [];
+  let stopped: string | null = null;
+  await withLocalMember("photos", async ({ fnUrl, token, logPath }) => {
+    for (const f of files) {
+      const first = await ask(
+        fnUrl,
+        token,
+        f.message,
+        null,
+        "first",
+        logPath,
+        f.base64,
+      );
+      results.push({ label: `${f.name} (photo)`, t: first, inMedians: true });
+      if (first.outcome !== "ok") {
+        stopped = `stopped at ${f.name}: ${first.outcome}`;
+        return;
+      }
+      const follow = await ask(
+        fnUrl,
+        token,
+        PHOTO_FOLLOW_UP,
+        first.conversationId,
+        "follow-up",
+        logPath,
+      );
+      results.push({
+        label: `${f.name} (follow-up)`,
+        t: follow,
+        inMedians: true,
+      });
+      if (follow.outcome !== "ok") {
+        stopped = `stopped at the follow-up of ${f.name}: ${follow.outcome}`;
+        return;
+      }
+    }
+    // A full conversation: four photos as four messages, then the follow-up.
+    if (files.length < 4) return;
+    let conversationId: string | null = null;
+    for (const [i, f] of files.slice(0, 4).entries()) {
+      const t = await ask(
+        fnUrl,
+        token,
+        f.message,
+        conversationId,
+        i === 0 ? "first" : "follow-up",
+        logPath,
+        f.base64,
+      );
+      results.push({
+        label: `four photos ${i + 1}/4: ${f.name} (photo)`,
+        t,
+        inMedians: false,
+      });
+      if (t.outcome !== "ok") {
+        stopped = `stopped at photo ${
+          i + 1
+        } of the four-photo conversation: ${t.outcome}`;
+        return;
+      }
+      conversationId = t.conversationId;
+    }
+    const t = await ask(
+      fnUrl,
+      token,
+      PHOTO_FOLLOW_UP,
+      conversationId,
+      "follow-up",
+      logPath,
+    );
+    results.push({ label: "four photos (follow-up)", t, inMedians: false });
+    if (t.outcome !== "ok") {
+      stopped =
+        `stopped at the follow-up of the four-photo conversation: ${t.outcome}`;
+    }
+  });
+  const p = prices();
+  for (const { label, t } of results) {
+    console.log(
+      `${label}: 1st text ${t.firstText ?? "-"} ms, done ${
+        t.done ?? "-"
+      } ms, ${t.outcome}`,
+    );
+    console.log(`  ${usageLine(t.usage, p)}`);
+    console.log(`  answer: ${t.text || "-"}`);
+    console.log(`  wines: ${t.wines.length ? t.wines.join("; ") : "-"}`);
+  }
+  if (stopped) {
+    console.error(stopped);
+    Deno.exit(1);
+  }
+  const counted = results.filter((r) => r.inMedians).map((r) => r.t);
+  console.log(
+    `median ms to first text: ${median(counted.map((t) => t.firstText))}`,
+  );
+  console.log(`median ms to done: ${median(counted.map((t) => t.done))}`);
+  printUsageMedians(counted, p);
+  if (results.some((r) => !r.inMedians)) {
+    console.log(
+      "(the medians leave out the four-photo conversation: its later messages carry the earlier photos)",
+    );
+  }
 }
 
 const mode = Deno.args[0];
 if (mode === "timing") {
   await timing();
+  Deno.exit(0);
+}
+if (mode === "photos") {
+  await photos();
   Deno.exit(0);
 }
 const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
@@ -440,6 +768,6 @@ if (!apiKey) {
 if (mode === "spike") {
   await spike(apiKey);
 } else {
-  console.error("usage: pairing-live-check.ts spike | timing");
+  console.error("usage: pairing-live-check.ts spike | timing | photos");
   Deno.exit(1);
 }

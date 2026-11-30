@@ -13,6 +13,8 @@ export function detailsText(names: string[], more: number): { text: string; more
 }
 
 export const WEB_TEXT = 'Etsin tietoa ruokalajista';
+export const SENDING_PHOTO_TEXT = 'Lähetän kuvaa';
+export const PHOTO_TEXT = 'Katson kuvaa';
 
 export function doneText(total: number, looked: number): string {
   if (total === 1) return 'Kävin läpi kellarin ainoan viinin';

@@ -1,23 +1,27 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
-import type { Writable } from 'svelte/store';
+import { get, type Writable } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { demo, none, worst } from '../fixtures/pairing';
+import { demo, none, photoAsked, photoOnly, SENT_PHOTO, worst } from '../fixtures/pairing';
 import { cardName } from '../lib/pairingWords';
 import type { Turn, TurnError } from '../stores/pairing';
+import { dismiss, toast } from '../stores/toast';
 
 const h = vi.hoisted(() => ({
-  chat: null as unknown as Writable<{ turns: Turn[]; busy: boolean }>,
+  chat: null as unknown as Writable<{ turns: Turn[]; busy: boolean; photosLeft: number }>,
   offline: null as unknown as Writable<boolean>,
   send: vi.fn(),
   retry: vi.fn(),
   reset: vi.fn(),
   back: vi.fn(),
   openWine: vi.fn(),
+  chatPhoto: vi.fn(),
+  createUrl: vi.fn(),
+  revokeUrl: vi.fn(),
 }));
 vi.mock('../stores/pairing', async () => {
   const { writable } = await import('svelte/store');
-  h.chat = writable({ turns: [], busy: false });
+  h.chat = writable({ turns: [], busy: false, photosLeft: 4 });
   return { MAX_QUESTION: 500, pairing: { chat: { subscribe: h.chat.subscribe }, send: h.send, retry: h.retry, reset: h.reset } };
 });
 vi.mock('../stores/wines', async () => {
@@ -26,6 +30,9 @@ vi.mock('../stores/wines', async () => {
   return { offline: { subscribe: h.offline.subscribe } };
 });
 vi.mock('../stores/nav', () => ({ back: h.back, openWine: h.openWine }));
+vi.mock('../lib/image', () => ({ chatPhoto: h.chatPhoto }));
+// jsdom has no object URLs.
+Object.assign(URL, { createObjectURL: h.createUrl, revokeObjectURL: h.revokeUrl });
 
 import Pairing, { shouldFollow } from './Pairing.svelte';
 
@@ -35,7 +42,7 @@ import { startAsk, takeAskOrigin } from '../lib/askOpen';
 let nextId = 1;
 function turn(over: Partial<Turn> = {}): Turn {
   return {
-    id: nextId++, question: demo.question, status: null, text: '', cards: null, followUps: [], error: null, busy: false,
+    id: nextId++, question: demo.question, photo: null, status: null, text: '', cards: null, followUps: [], error: null, busy: false,
     ...over,
   };
 }
@@ -44,11 +51,16 @@ const finished = (set = demo, over: Partial<Turn> = {}) => turn({
   text: set.answer, cards: set.cards, followUps: set.followUps, ...over,
 });
 const failed = (error: TurnError, over: Partial<Turn> = {}) => turn({ error, ...over });
-function setTurns(turns: Turn[]) {
-  h.chat.set({ turns, busy: turns.some((t) => t.busy) });
+function setTurns(turns: Turn[], photosLeft = 4) {
+  h.chat.set({ turns, busy: turns.some((t) => t.busy), photosLeft });
 }
 const field = () => screen.getByRole('textbox', { name: 'Viesti' }) as HTMLTextAreaElement;
 const sendButton = () => screen.getByRole('button', { name: 'Lähetä' }) as HTMLButtonElement;
+const photoButton = () => screen.getByRole('button', { name: 'Lisää kuva' }) as HTMLButtonElement;
+const picker = (c: HTMLElement) => c.querySelector('input.pick') as HTMLInputElement;
+const preview = (c: HTMLElement) => c.querySelector('.attached img') as HTMLImageElement | null;
+/** A sent photo as the store keeps it. */
+const sent = (url = SENT_PHOTO) => ({ blob: new Blob(['jpeg'], { type: 'image/jpeg' }), url });
 /** Lets every queued microtask (and so every stand-in animation) finish. */
 const settle = () => new Promise((r) => setTimeout(r));
 /** Calls to Element.prototype.animate made while `run` goes on: the element and its keyframes and options. */
@@ -68,7 +80,9 @@ async function animations(run: () => Promise<void>) {
 
 describe('Pairing screen', () => {
   beforeEach(() => {
-    for (const f of [h.send, h.retry, h.reset, h.back, h.openWine]) f.mockReset();
+    for (const f of [h.send, h.retry, h.reset, h.back, h.openWine, h.chatPhoto, h.createUrl, h.revokeUrl]) f.mockReset();
+    let made = 0;
+    h.createUrl.mockImplementation(() => `blob:preview-${++made}`);
     h.send.mockResolvedValue(undefined);
     h.retry.mockResolvedValue(undefined);
     h.offline.set(false);
@@ -207,10 +221,42 @@ describe('Pairing screen', () => {
     });
 
     it('renders the worst data set without undefined, null or NaN', () => {
-      setTurns([finished(worst)]);
+      setTurns([finished(worst), finished(photoAsked, { photo: sent() }), finished(photoOnly, { photo: sent() })]);
       const { container } = render(Pairing);
       expect(container.textContent).not.toMatch(/undefined|null|NaN/);
       expect(screen.getByText(worst.question)).toBeTruthy();
+      expect(screen.getByText(photoAsked.question)).toBeTruthy();
+      expect(screen.getAllByRole('img', { name: 'Lähettämäsi kuva' })).toHaveLength(2);
+    });
+
+    it('a turn with a photo and text shows the photo, then the text', () => {
+      setTurns([finished(photoAsked, { photo: sent() })]);
+      const { container } = render(Pairing);
+      const me = container.querySelector('.me')!;
+      expect(me.classList.contains('shot')).toBe(true);
+      const img = me.firstElementChild as HTMLImageElement;
+      expect(img.matches('img.pic')).toBe(true);
+      expect(img.alt).toBe('Lähettämäsi kuva');
+      expect(img.getAttribute('src')).toBe(SENT_PHOTO);
+      expect(img.nextElementSibling!.textContent).toBe(photoAsked.question);
+    });
+
+    it('a turn with a photo alone shows only the photo, with no empty text', () => {
+      setTurns([finished(photoOnly, { photo: sent() })]);
+      const { container } = render(Pairing);
+      const me = container.querySelector('.me')!;
+      expect(me.children).toHaveLength(1);
+      expect(me.firstElementChild!.matches('img.pic')).toBe(true);
+      expect(me.textContent).toBe('');
+    });
+
+    it('a turn without a photo shows its question as before', () => {
+      setTurns([finished()]);
+      const { container } = render(Pairing);
+      const me = container.querySelector('.me')!;
+      expect(me.classList.contains('shot')).toBe(false);
+      expect(me.children).toHaveLength(0);
+      expect(me.textContent).toBe(demo.question);
     });
 
     it('renders server text as plain text, never as markup', () => {
@@ -236,6 +282,296 @@ describe('Pairing screen', () => {
       await fireEvent.click(screen.getByRole('button', { name: 'Uusi keskustelu' }));
       expect(field().value).toBe('');
       expect(sendButton().disabled).toBe(true);
+    });
+  });
+
+  describe('a photo', () => {
+    const live = (c: HTMLElement) => c.querySelector('.sr[aria-live="polite"]') as HTMLElement;
+    const FULL = 'Yhteen keskusteluun mahtuu neljä kuvaa. Aloita uusi keskustelu, niin voit lähettää lisää.';
+    /** The four-photo line above the row, or null. */
+    const full = (c: HTMLElement) => c.querySelector('.composer [role="status"]');
+    const prepared = new Blob(['prepared'], { type: 'image/jpeg' });
+    const file = (name = 'IMG_0001.HEIC') => new File(['raw'], name, { type: 'image/heic' });
+    /** Chooses `f` in the photo chooser and lets the photo be prepared. */
+    async function choose(c: HTMLElement, f = file()) {
+      await fireEvent.change(picker(c), { target: { files: [f] } });
+      await settle();
+    }
+    beforeEach(() => h.chatPhoto.mockResolvedValue(prepared));
+    afterEach(() => dismiss());
+
+    it('the field has a photo button that opens the photo chooser (no camera-only capture)', async () => {
+      const { container } = render(Pairing);
+      expect(container.querySelector('.composer')!.contains(photoButton())).toBe(true);
+      const input = picker(container);
+      expect(input.type).toBe('file');
+      expect(input.accept).toBe('image/*');
+      expect(input.hasAttribute('capture')).toBe(false);
+      const open = vi.spyOn(input, 'click');
+      await fireEvent.click(photoButton());
+      expect(open).toHaveBeenCalledTimes(1);
+    });
+
+    it('a chosen photo is prepared and shown above the field, ready to send without text', async () => {
+      const { container } = render(Pairing);
+      const f = file();
+      await choose(container, f);
+      expect(h.chatPhoto).toHaveBeenCalledWith(f);
+      expect(h.createUrl).toHaveBeenCalledWith(prepared);
+      expect(preview(container)!.getAttribute('src')).toBe('blob:preview-1');
+      expect(preview(container)!.alt).toBe('');
+      expect(screen.getByRole('button', { name: 'Poista kuva' })).toBeTruthy();
+      expect(field().placeholder).toBe('Kysymys kuvasta (ei pakollinen)');
+      expect(sendButton().disabled).toBe(false);
+      expect(live(container).textContent).toBe('Kuva lisätty');
+    });
+
+    it('sends the prepared photo with the text, then empties the field and the preview', async () => {
+      const { container } = render(Pairing);
+      await choose(container);
+      await fireEvent.input(field(), { target: { value: 'Mitä juustoa tälle?' } });
+      await fireEvent.click(sendButton());
+      expect(h.send).toHaveBeenCalledWith('Mitä juustoa tälle?', prepared);
+      expect(field().value).toBe('');
+      expect(preview(container)).toBeNull();
+      expect(h.revokeUrl).toHaveBeenCalledWith('blob:preview-1');
+      expect(field().placeholder).toBe('Mitä on ruokana?');
+    });
+
+    it('Enter sends the photo with the text too', async () => {
+      const { container } = render(Pairing);
+      await choose(container);
+      await fireEvent.input(field(), { target: { value: 'Mitä juustoa tälle?' } });
+      await fireEvent.keyDown(field(), { key: 'Enter' });
+      expect(h.send).toHaveBeenCalledWith('Mitä juustoa tälle?', prepared);
+      expect(preview(container)).toBeNull();
+    });
+
+    it('sends a photo alone with an empty question', async () => {
+      const { container } = render(Pairing);
+      await choose(container);
+      await fireEvent.click(sendButton());
+      expect(h.send).toHaveBeenCalledWith('', prepared);
+    });
+
+    it('"Poista kuva" removes the photo and returns to the text field', async () => {
+      const { container } = render(Pairing);
+      await choose(container);
+      await fireEvent.click(screen.getByRole('button', { name: 'Poista kuva' }));
+      await settle();
+      expect(preview(container)).toBeNull();
+      expect(h.revokeUrl).toHaveBeenCalledWith('blob:preview-1');
+      expect(document.activeElement).toBe(field());
+      expect(live(container).textContent).toBe('Kuva poistettu');
+      expect(sendButton().disabled).toBe(true);
+      expect(field().placeholder).toBe('Mitä on ruokana?');
+    });
+
+    it('"Poista kuva" also drops a photo that is still being prepared', async () => {
+      const { container } = render(Pairing);
+      await choose(container);
+      let finish!: (b: Blob) => void;
+      h.chatPhoto.mockReturnValueOnce(new Promise<Blob>((r) => (finish = r)));
+      await fireEvent.change(picker(container), { target: { files: [file('IMG_0002.HEIC')] } });
+      await fireEvent.click(screen.getByRole('button', { name: 'Poista kuva' }));
+      finish(new Blob(['second'], { type: 'image/jpeg' }));
+      await settle();
+      expect(preview(container)).toBeNull();
+      expect(h.createUrl).toHaveBeenCalledTimes(1);
+      expect(sendButton().disabled).toBe(true);
+    });
+
+    it('while a photo is being prepared its place shows a shimmer and nothing sends; once ready the text goes with it', async () => {
+      const { container } = render(Pairing);
+      await fireEvent.input(field(), { target: { value: 'Mitä juustoa tälle?' } });
+      let finish!: (b: Blob) => void;
+      h.chatPhoto.mockReturnValueOnce(new Promise<Blob>((r) => (finish = r)));
+      await fireEvent.change(picker(container), { target: { files: [file()] } });
+      await settle();
+      const tile = container.querySelector('.attached');
+      expect(tile).toBeTruthy();
+      expect(tile!.querySelector('.sh')).toBeTruthy();
+      expect(preview(container)).toBeNull();
+      expect(screen.getByRole('button', { name: 'Poista kuva' })).toBeTruthy();
+      expect(sendButton().disabled).toBe(true);
+      await fireEvent.click(sendButton());
+      await fireEvent.keyDown(field(), { key: 'Enter' });
+      expect(h.send).not.toHaveBeenCalled();
+      expect(field().value).toBe('Mitä juustoa tälle?');
+      finish(prepared);
+      await settle();
+      expect(container.querySelector('.attached .sh')).toBeNull();
+      expect(preview(container)!.getAttribute('src')).toBe('blob:preview-1');
+      expect(sendButton().disabled).toBe(false);
+      await fireEvent.click(sendButton());
+      expect(h.send).toHaveBeenCalledWith('Mitä juustoa tälle?', prepared);
+    });
+
+    it('"Poista kuva" while the first photo is being prepared cancels it: nothing is attached', async () => {
+      const { container } = render(Pairing);
+      let finish!: (b: Blob) => void;
+      h.chatPhoto.mockReturnValueOnce(new Promise<Blob>((r) => (finish = r)));
+      await fireEvent.change(picker(container), { target: { files: [file()] } });
+      await settle();
+      await fireEvent.click(screen.getByRole('button', { name: 'Poista kuva' }));
+      await settle();
+      expect(container.querySelector('.attached')).toBeNull();
+      finish(prepared);
+      await settle();
+      expect(container.querySelector('.attached')).toBeNull();
+      expect(h.createUrl).not.toHaveBeenCalled();
+      expect(live(container).textContent).toBe('Kuva poistettu');
+      await fireEvent.input(field(), { target: { value: 'Entä valkoinen?' } });
+      expect(sendButton().disabled).toBe(false);
+      await fireEvent.click(sendButton());
+      expect(h.send).toHaveBeenCalledWith('Entä valkoinen?');
+    });
+
+    it('a photo that cannot be read ends the wait: the text can be sent again', async () => {
+      const { container } = render(Pairing);
+      await fireEvent.input(field(), { target: { value: 'Entä valkoinen?' } });
+      let fail!: (e: Error) => void;
+      h.chatPhoto.mockReturnValueOnce(new Promise<Blob>((_, r) => (fail = r)));
+      await fireEvent.change(picker(container), { target: { files: [file()] } });
+      await settle();
+      expect(sendButton().disabled).toBe(true);
+      fail(new Error('not an image'));
+      await settle();
+      expect(container.querySelector('.attached')).toBeNull();
+      expect(screen.getByRole('alert').textContent).toBe('Kuvaa ei voitu lukea. Kokeile toista kuvaa.');
+      expect(sendButton().disabled).toBe(false);
+    });
+
+    it('a second photo replaces the first', async () => {
+      const second = new Blob(['second'], { type: 'image/jpeg' });
+      const { container } = render(Pairing);
+      await choose(container);
+      h.chatPhoto.mockResolvedValue(second);
+      await choose(container, file('IMG_0002.HEIC'));
+      expect(container.querySelectorAll('.attached')).toHaveLength(1);
+      expect(preview(container)!.getAttribute('src')).toBe('blob:preview-2');
+      expect(h.revokeUrl).toHaveBeenCalledWith('blob:preview-1');
+      await fireEvent.click(sendButton());
+      expect(h.send).toHaveBeenCalledWith('', second);
+    });
+
+    it('a file that is not a readable photo says so and attaches nothing; the next good one clears it', async () => {
+      h.chatPhoto.mockRejectedValueOnce(new Error('not an image'));
+      const { container } = render(Pairing);
+      await choose(container, new File(['%PDF'], 'lasku.pdf', { type: 'application/pdf' }));
+      expect(screen.getByRole('alert').textContent).toBe('Kuvaa ei voitu lukea. Kokeile toista kuvaa.');
+      expect(preview(container)).toBeNull();
+      expect(h.createUrl).not.toHaveBeenCalled();
+      expect(sendButton().disabled).toBe(true);
+      await choose(container);
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(preview(container)).toBeTruthy();
+    });
+
+    it('empties the chooser after each choice, so the same photo can be chosen again', async () => {
+      const { container } = render(Pairing);
+      const input = picker(container);
+      let value = 'C:\\fakepath\\IMG_0001.HEIC';
+      Object.defineProperty(input, 'value', { configurable: true, get: () => value, set: (v: string) => (value = v) });
+      await choose(container);
+      expect(input.value).toBe('');
+      value = 'C:\\fakepath\\IMG_0001.HEIC';
+      h.chatPhoto.mockRejectedValueOnce(new Error('not an image'));
+      await choose(container);
+      expect(input.value).toBe('');
+    });
+
+    it('with four photos in the conversation the button is dimmed and says why; text still sends', async () => {
+      setTurns([finished()], 0);
+      const { container } = render(Pairing);
+      const open = vi.spyOn(picker(container), 'click');
+      expect(photoButton().getAttribute('aria-disabled')).toBe('true');
+      expect(photoButton().disabled).toBe(false); // still focusable
+      await fireEvent.click(photoButton());
+      expect(open).not.toHaveBeenCalled();
+      expect(full(container)!.textContent).toBe(FULL);
+      expect(full(container)!.classList.contains('photo-error')).toBe(true);
+      expect(get(toast)).toBeNull();
+      await fireEvent.input(field(), { target: { value: 'Entä valkoinen?' } });
+      expect(full(container)).toBeNull(); // typing is the next step, so the line goes
+      await fireEvent.click(sendButton());
+      expect(h.send).toHaveBeenCalledWith('Entä valkoinen?');
+    });
+
+    it('the four-photo line sits above the row and goes with a send or "Uusi keskustelu"', async () => {
+      setTurns([finished()], 0);
+      const { container } = render(Pairing);
+      await fireEvent.input(field(), { target: { value: 'Kiitos!' } });
+      await fireEvent.click(photoButton());
+      const line = full(container)!;
+      expect(line.nextElementSibling!.classList.contains('row')).toBe(true);
+      await fireEvent.keyDown(field(), { key: 'Enter' });
+      expect(h.send).toHaveBeenCalledWith('Kiitos!');
+      expect(full(container)).toBeNull();
+      await fireEvent.click(photoButton());
+      expect(full(container)).toBeTruthy();
+      await fireEvent.click(screen.getByRole('button', { name: 'Uusi keskustelu' }));
+      expect(full(container)).toBeNull();
+    });
+
+    it('a photo attached before the conversation filled up is kept, not lost, when it can no longer be sent', async () => {
+      setTurns([finished()], 1);
+      const { container } = render(Pairing);
+      await choose(container);
+      setTurns([finished()], 0);
+      await tick();
+      await fireEvent.click(sendButton());
+      expect(h.send).not.toHaveBeenCalled();
+      expect(full(container)!.textContent).toBe(FULL);
+      expect(get(toast)).toBeNull();
+      expect(preview(container)).toBeTruthy();
+    });
+
+    it('offline the photo button is disabled', () => {
+      h.offline.set(true);
+      render(Pairing);
+      expect(photoButton().disabled).toBe(true);
+    });
+
+    it('while an answer is being written a photo can already be attached; only sending waits', async () => {
+      setTurns([turn({ busy: true })]);
+      const { container } = render(Pairing);
+      expect(photoButton().disabled).toBe(false);
+      expect(photoButton().hasAttribute('aria-disabled')).toBe(false);
+      await choose(container);
+      expect(preview(container)).toBeTruthy();
+      expect(sendButton().disabled).toBe(true);
+      await fireEvent.keyDown(field(), { key: 'Enter' });
+      expect(h.send).not.toHaveBeenCalled();
+      expect(preview(container)).toBeTruthy();
+    });
+
+    it('"Uusi keskustelu" also drops an attached photo', async () => {
+      setTurns([finished()]);
+      const { container } = render(Pairing);
+      await choose(container);
+      await fireEvent.click(screen.getByRole('button', { name: 'Uusi keskustelu' }));
+      expect(h.reset).toHaveBeenCalledTimes(1);
+      expect(preview(container)).toBeNull();
+      expect(h.revokeUrl).toHaveBeenCalledWith('blob:preview-1');
+    });
+
+    it('closing the chat lets go of the preview', async () => {
+      const { container, unmount } = render(Pairing);
+      await choose(container);
+      unmount();
+      expect(h.revokeUrl).toHaveBeenCalledWith('blob:preview-1');
+    });
+
+    it('the preview enters with the drift; with nothing attached nothing else enters', async () => {
+      const { container } = render(Pairing);
+      await settle();
+      const calls = await animations(async () => {
+        await choose(container);
+      });
+      // (Svelte may set the first frame with a separate, zero-length animation.)
+      expect(new Set(calls.map((c) => c.el.className.split(' ')[0]))).toEqual(new Set(['attached']));
+      expect(calls.flatMap((c) => c.frames).some((f) => String(f.transform).includes('translateY'))).toBe(true);
     });
   });
 
@@ -515,6 +851,18 @@ describe('Pairing screen', () => {
         expect(moving.map((c) => c.el.className)).toEqual([]);
         // and no delay before the first words: they are there with the text
         expect(calls.some((c) => c.el.matches('.text'))).toBe(false);
+      });
+
+      it('the attached photo only fades in', async () => {
+        h.chatPhoto.mockResolvedValue(new Blob(['prepared'], { type: 'image/jpeg' }));
+        const { container } = render(Pairing);
+        await settle();
+        const calls = await animations(async () => {
+          await fireEvent.change(picker(container), { target: { files: [new File(['raw'], 'a.jpg', { type: 'image/jpeg' })] } });
+          await settle();
+        });
+        expect(calls.some((c) => c.el.matches('.attached'))).toBe(true);
+        expect(calls.filter((c) => c.frames.some((f) => 'transform' in f))).toEqual([]);
       });
     });
   });
