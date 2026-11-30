@@ -102,6 +102,7 @@
   }
 
   function removePhoto(): void {
+    choice++; // a photo still being prepared is dropped too
     photo = null;
     photoError = false;
     field?.focus();
@@ -522,6 +523,8 @@
   /* With a photo the bubble is as wide as the photo (the question wraps under it, never narrower than 9rem). */
   .me.shot { width: min-content; padding: 0.25rem; }
   .pic { display: block; max-width: 13rem; max-height: 16rem; margin: 0 auto; object-fit: cover; border-radius: 0.875rem; }
+  /* A photo sent alone ends at the bubble's tail corner: concentric with it (0.375rem less the 0.25rem frame). */
+  .pic:last-child { border-bottom-right-radius: 0.125rem; }
   .q { min-width: 9rem; margin: 0; padding: 0.375rem 0.625rem; }
   /* Information only: not a control. */
   .status {

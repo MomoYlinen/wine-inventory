@@ -349,6 +349,20 @@ describe('Pairing screen', () => {
       expect(field().placeholder).toBe('Mitä on ruokana?');
     });
 
+    it('"Poista kuva" also drops a photo that is still being prepared', async () => {
+      const { container } = render(Pairing);
+      await choose(container);
+      let finish!: (b: Blob) => void;
+      h.chatPhoto.mockReturnValueOnce(new Promise<Blob>((r) => (finish = r)));
+      await fireEvent.change(picker(container), { target: { files: [file('IMG_0002.HEIC')] } });
+      await fireEvent.click(screen.getByRole('button', { name: 'Poista kuva' }));
+      finish(new Blob(['second'], { type: 'image/jpeg' }));
+      await settle();
+      expect(preview(container)).toBeNull();
+      expect(h.createUrl).toHaveBeenCalledTimes(1);
+      expect(sendButton().disabled).toBe(true);
+    });
+
     it('a second photo replaces the first', async () => {
       const second = new Blob(['second'], { type: 'image/jpeg' });
       const { container } = render(Pairing);
