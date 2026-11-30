@@ -1,9 +1,9 @@
 <script lang="ts">
   import { session } from './stores/session';
   import { back, nav } from './stores/nav';
-  import { swipeBack, swipeDown } from './lib/gestures';
+  import { shrinkBack, swipeDown } from './lib/gestures';
   import { fade, rise, skipNextLeave } from './lib/transitions';
-  import { zoomIn, zoomOut } from './lib/zoom';
+  import { dragFrame, zoomIn, zoomOut } from './lib/zoom';
   import Login from './screens/Login.svelte';
   import NoAccess from './screens/NoAccess.svelte';
   import Today from './screens/Today.svelte';
@@ -19,12 +19,26 @@
 
   let addView = $state<ReturnType<typeof AddWine>>();
 
+  // Drag the wine page to shrink it back toward its tile: from the left edge, or down on the photo when the
+  // page is at its top. A committed drag closes from where it left the page (zoomOut starts from inline style).
   const backSwipe = (el: HTMLElement) =>
-    swipeBack(el, {
-      onProgress: () => {},
-      onCommit: () => back(), // zoomOut takes the page on from where the drag left it
-      onCancel: () => {},
-      canStart: () => !el.querySelector('[aria-modal="true"]'), // not while the review sheet is up
+    shrinkBack(el, {
+      onMove: (dx, dy, d) => {
+        const f = dragFrame(dx, dy, d, { w: window.innerWidth, h: window.innerHeight });
+        el.style.transform = d > 0 ? f.transform : '';
+        el.style.clipPath = d > 0 ? f.clipPath : '';
+      },
+      onCommit: () => back(),
+      onCancel: () => {
+        el.style.transform = '';
+        el.style.clipPath = '';
+      },
+      canStart: (e, axis) => {
+        if (el.querySelector('[aria-modal="true"]')) return false; // not while a sheet is up
+        if (axis === 'x') return true;
+        const scroll = el.querySelector('.scroll');
+        return !!(e.target instanceof Element && e.target.closest('.hero')) && (scroll?.scrollTop ?? 0) <= 0;
+      },
     });
 
   const downSwipe = (el: HTMLElement) =>
@@ -82,7 +96,7 @@
     overscroll-behavior: contain;
     padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
   }
-  /* Vertical scrolling and pinch zoom stay with the browser; a sideways drag is the swipe back. */
+  /* Vertical scrolling and pinch zoom stay with the browser; a sideways drag from the edge shrinks the page back. */
   .push {
     z-index: 5;
     box-shadow: -0.625rem 0 1.875rem rgba(0, 0, 0, 0.14);

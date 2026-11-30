@@ -225,16 +225,6 @@ function attach(el: HTMLElement, opts: SwipeOptions, axis: Axis): () => void {
   };
 }
 
-/** Swipe back from the left edge of a pushed page. */
-export function swipeBack(el: HTMLElement, opts: SwipeOptions): () => void {
-  return attach(el, opts, {
-    y: false,
-    starts: (e, rect) => e.clientX - rect.left <= EDGE,
-    resist: (raw) => Math.max(0, raw),
-    bounce: () => 0,
-  });
-}
-
 /** Swipe a modal down to close it; past the top it rubber-bands. */
 export function swipeDown(el: HTMLElement, opts: SwipeOptions): () => void {
   return attach(el, opts, {
@@ -243,4 +233,165 @@ export function swipeDown(el: HTMLElement, opts: SwipeOptions): () => void {
     resist: (raw, size) => (raw < 0 ? -rubberband(-raw, size) : raw),
     bounce: (v) => (Math.abs(v) > FLICK ? 0.2 : 0),
   });
+}
+
+export interface ShrinkOptions {
+  /** The finger's offset since the drag decided, and the distance along the gesture (never below 0). */
+  onMove(dx: number, dy: number, d: number): void;
+  /** Released far or fast enough: the caller closes the page from where the drag left it. */
+  onCommit(): void;
+  /** Sprung back to rest (onMove has been called with d = 0). */
+  onCancel(): void;
+  /** Asked on pointer down for each way the drag could go; false leaves that way to the page. */
+  canStart?(e: PointerEvent, axis: 'x' | 'y'): boolean;
+}
+
+/** Released this far (finger plus its projected glide), the page closes: 25 % of the 260 px full shrink. */
+const SHRINK_COMMIT = 65;
+
+/**
+ * Drag the wine page to shrink it back toward its tile: rightward from the left edge (axis x), or downward
+ * where the caller allows it (axis y: on the photo, with the page at its top). The caller draws the frame.
+ */
+export function shrinkBack(el: HTMLElement, opts: ShrinkOptions): () => void {
+  if (prefersReducedMotion()) return () => {};
+
+  let state: 'idle' | 'pending' | 'dragging' | 'settling' = 'idle';
+  let id = -1;
+  let axis: 'x' | 'y' = 'x';
+  let allowX = false, allowY = false;
+  let startX = 0, startY = 0, originX = 0, originY = 0;
+  let dx = 0, dy = 0, d = 0;
+  let samples: { t: number; v: number }[] = [];
+  let running: { stop(): void } | null = null;
+  let draggedAt = -Infinity;
+
+  const along = (x: number, y: number) => (axis === 'x' ? x : y);
+
+  function move(x: number, y: number) {
+    dx = x;
+    dy = y;
+    d = Math.max(0, along(x, y));
+    opts.onMove(dx, dy, d);
+  }
+
+  function velocity(): number {
+    const last = samples[samples.length - 1];
+    const first = samples.find((s) => last.t - s.t <= WINDOW) ?? last;
+    const dt = last.t - first.t;
+    return dt > 0 ? ((last.v - first.v) / dt) * 1000 : 0;
+  }
+
+  function down(e: PointerEvent) {
+    if (state !== 'idle' || !e.isPrimary || e.button !== 0) return;
+    if (el.inert || el.getAnimations?.().length) return; // still opening or already closing
+    if (inSideScroller(e.target, el)) return;
+    allowX = e.clientX - el.getBoundingClientRect().left <= EDGE && (opts.canStart?.(e, 'x') ?? true);
+    allowY = opts.canStart?.(e, 'y') ?? false;
+    if (!allowX && !allowY) return;
+    state = 'pending';
+    id = e.pointerId;
+    startX = e.clientX;
+    startY = e.clientY;
+  }
+
+  function pointermove(e: PointerEvent) {
+    if (e.pointerId !== id) return;
+    if (state === 'pending') {
+      const mx = e.clientX - startX, my = e.clientY - startY;
+      if (Math.hypot(mx, my) < SLOP) return;
+      if (allowX && mx > 0 && Math.abs(mx) > Math.abs(my)) axis = 'x';
+      else if (allowY && my > 0 && Math.abs(my) > Math.abs(mx)) axis = 'y';
+      else {
+        state = 'idle';
+        return;
+      }
+      state = 'dragging';
+      originX = e.clientX;
+      originY = e.clientY;
+      samples = [{ t: e.timeStamp, v: 0 }];
+      try {
+        el.setPointerCapture?.(e.pointerId);
+      } catch {
+        // a synthetic or already-ended pointer cannot be captured; the drag still follows it
+      }
+      return;
+    }
+    if (state !== 'dragging') return;
+    if (el.inert) {
+      state = 'idle'; // the page left under the finger (system back)
+      return;
+    }
+    move(e.clientX - originX, e.clientY - originY);
+    samples.push({ t: e.timeStamp, v: along(dx, dy) });
+    while (samples.length > 2 && e.timeStamp - samples[0].t > WINDOW) samples.shift();
+  }
+
+  function up(e: PointerEvent) {
+    if (e.pointerId !== id) return;
+    id = -1;
+    if (state === 'pending') state = 'idle';
+    if (state !== 'dragging') return;
+    draggedAt = e.timeStamp;
+    const v = e.type === 'pointercancel' ? 0 : velocity();
+    if (e.type !== 'pointercancel' && d + project(v) > SHRINK_COMMIT) {
+      state = 'idle';
+      opts.onCommit();
+      return;
+    }
+    state = 'settling';
+    const from = d, fx = dx, fy = dy;
+    if (from < 0.5) {
+      move(0, 0);
+      state = 'idle';
+      opts.onCancel();
+      return;
+    }
+    running = animateValue({
+      keyframes: [from, 0],
+      type: spring,
+      bounce: 0,
+      visualDuration: SETTLE,
+      velocity: v, // px/s along the gesture at release
+      onUpdate: (x: number) => {
+        const k = Math.max(0, x) / from;
+        opts.onMove(fx * k, fy * k, Math.max(0, x));
+      },
+      onComplete: () => {
+        running = null;
+        state = 'idle';
+        opts.onCancel();
+      },
+    });
+  }
+
+  // Once a drag decides, the page must not scroll under it; a downward drag allowed on the photo must not
+  // start a scroll either (pointer events alone cannot stop that on iOS).
+  function touchmove(e: TouchEvent) {
+    if (state === 'dragging') e.preventDefault();
+    else if (state === 'pending' && allowY && e.touches[0] && e.touches[0].clientY - startY >= 0) e.preventDefault();
+  }
+
+  function click(e: MouseEvent) {
+    if (e.timeStamp - draggedAt < 300) {
+      draggedAt = -Infinity;
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }
+
+  const on: [string, EventListener, AddEventListenerOptions?][] = [
+    ['pointerdown', down as EventListener],
+    ['pointermove', pointermove as EventListener],
+    ['pointerup', up as EventListener],
+    ['pointercancel', up as EventListener],
+    ['touchmove', touchmove as EventListener, { passive: false }],
+    ['click', click as EventListener, { capture: true }],
+  ];
+  for (const [type, fn, o] of on) el.addEventListener(type, fn, o);
+
+  return () => {
+    for (const [type, fn, o] of on) el.removeEventListener(type, fn, o);
+    running?.stop();
+  };
 }
