@@ -8,6 +8,7 @@ import type { WineDetail } from '../lib/types';
 const h = vi.hoisted(() => ({
   api: {
     getWine: vi.fn(), drinkBottle: vi.fn(), reviewWine: vi.fn(), undoLast: vi.fn(), markVerified: vi.fn(),
+    uploadLabel: vi.fn(), clearPhoto: vi.fn(), restorePhoto: vi.fn(),
   },
   back: vi.fn(),
   patchStock: vi.fn(),
@@ -15,6 +16,11 @@ const h = vi.hoisted(() => ({
   from: { current: 'cellar' as 'cellar' | 'today' },
 }));
 vi.mock('../lib/supabase', () => ({ api: h.api }));
+vi.mock('../lib/image', () => ({
+  downscale: async (b: Blob) => b,
+  crop: async (b: Blob) => b,
+  frameBox: () => ({ x: 0.19, y: 0.2, w: 0.62, h: 0.6 }),
+}));
 vi.mock('../stores/wines', () => ({ wines: { patchStock: h.patchStock, refresh: h.refresh } }));
 vi.mock('../stores/nav', async () => {
   const { writable: w } = await import('svelte/store');
@@ -458,6 +464,93 @@ describe('Wine page', () => {
       await waitFor(() => expect(screen.getByRole('button', { name: '✓ Tiedot oikein' })).toBeTruthy());
       expect(toastText()).toBe('Yhteys katkesi. Yritä uudelleen.');
       expect(h.refresh).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('Vaihda kuva', () => {
+    const withPhoto = () => ({ ...byId(demo, 'laroque'), photoPath: 'laroque-1.jpg', photoUrl: 'https://example.test/l.jpg', photoKind: 'web' as const });
+
+    it('offers "Lisää kuva" without a photo and "Vaihda kuva" with one', async () => {
+      const a = await open('laroque');
+      expect(screen.getByRole('button', { name: 'Lisää kuva' })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Vaihda kuva' })).toBeNull();
+      a.unmount();
+      h.api.getWine.mockResolvedValue(withPhoto());
+      render(Wine, { id: 'laroque' });
+      expect(await screen.findByRole('button', { name: 'Vaihda kuva' })).toBeTruthy();
+    });
+
+    it('opens a sheet with the three choices; "Poista kuva" only when there is a photo', async () => {
+      const a = await open('laroque');
+      await fireEvent.click(screen.getByRole('button', { name: 'Lisää kuva' }));
+      const sheet = screen.getByRole('dialog', { name: 'Lisää kuva' });
+      expect(within(sheet).getByRole('button', { name: 'Ota uusi kuva' })).toBeTruthy();
+      expect(within(sheet).getByRole('button', { name: 'Valitse kuvista' })).toBeTruthy();
+      expect(within(sheet).queryByRole('button', { name: 'Poista kuva' })).toBeNull();
+      expect((a.container.querySelector('main') as HTMLElement).inert).toBe(true);
+      a.unmount();
+      h.api.getWine.mockResolvedValue(withPhoto());
+      render(Wine, { id: 'laroque' });
+      await fireEvent.click(await screen.findByRole('button', { name: 'Vaihda kuva' }));
+      expect(within(screen.getByRole('dialog', { name: 'Vaihda kuva' })).getByRole('button', { name: 'Poista kuva' })).toBeTruthy();
+    });
+
+    it('closes on Escape and gives focus back to the button', async () => {
+      await open('laroque');
+      const button = screen.getByRole('button', { name: 'Lisää kuva' });
+      await fireEvent.click(button);
+      await fireEvent.keyDown(screen.getByRole('dialog', { name: 'Lisää kuva' }), { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Lisää kuva' })).toBeNull());
+      await waitFor(() => expect(document.activeElement).toBe(button));
+    });
+
+    it('removes the photo: clears it, reloads the wine and the list, and toasts with Kumoa', async () => {
+      h.api.getWine.mockResolvedValue(withPhoto());
+      h.api.clearPhoto.mockResolvedValue({ path: 'laroque-1.jpg', kind: 'web' });
+      render(Wine, { id: 'laroque' });
+      await fireEvent.click(await screen.findByRole('button', { name: 'Vaihda kuva' }));
+      h.api.getWine.mockResolvedValue({ ...byId(demo, 'laroque') });
+      const before = h.api.getWine.mock.calls.length;
+      await fireEvent.click(screen.getByRole('button', { name: 'Poista kuva' }));
+      await waitFor(() => expect(h.api.clearPhoto).toHaveBeenCalledWith('laroque'));
+      await waitFor(() => expect(toastText()).toBe('Kuva poistettu'));
+      expect(get(toast)?.undo).toBeTypeOf('function');
+      await waitFor(() => expect(h.api.getWine.mock.calls.length).toBeGreaterThan(before));
+      expect(h.refresh).toHaveBeenCalled();
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Vaihda kuva' })).toBeNull());
+      expect(await screen.findByRole('button', { name: 'Lisää kuva' })).toBeTruthy();
+    });
+
+    it('stores a picked photo and says "Kuva vaihdettu"', async () => {
+      h.api.uploadLabel.mockResolvedValue(undefined);
+      const { container } = await open('laroque');
+      await fireEvent.click(screen.getByRole('button', { name: 'Lisää kuva' }));
+      const input = document.querySelector('[role="dialog"] input[type="file"]') as HTMLInputElement;
+      const file = new File(['f'], 'pullo.jpg', { type: 'image/jpeg' });
+      Object.defineProperty(input, 'files', { value: [file], configurable: true });
+      await fireEvent.change(input);
+      await waitFor(() => expect(h.api.uploadLabel).toHaveBeenCalledWith('laroque', file));
+      await waitFor(() => expect(toastText()).toBe('Kuva vaihdettu'));
+      void container;
+    });
+
+    it('opens the camera for "Ota uusi kuva" and closes it on Peruuta', async () => {
+      await open('laroque');
+      await fireEvent.click(screen.getByRole('button', { name: 'Lisää kuva' }));
+      await fireEvent.click(screen.getByRole('button', { name: 'Ota uusi kuva' }));
+      const cam = await screen.findByRole('dialog', { name: 'Ota uusi kuva' });
+      expect(within(cam).getByRole('button', { name: 'Ota kuva' })).toBeTruthy();
+      await fireEvent.click(within(cam).getByRole('button', { name: 'Peruuta' }));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Ota uusi kuva' })).toBeNull());
+    });
+
+    it('says so when the photo cannot be stored', async () => {
+      h.api.clearPhoto.mockRejectedValue(new AppError('network'));
+      h.api.getWine.mockResolvedValue(withPhoto());
+      render(Wine, { id: 'laroque' });
+      await fireEvent.click(await screen.findByRole('button', { name: 'Vaihda kuva' }));
+      await fireEvent.click(screen.getByRole('button', { name: 'Poista kuva' }));
+      await waitFor(() => expect(toastText()).toBe('Kuvaa ei voitu tallentaa. Yritä uudelleen.'));
     });
   });
 });
