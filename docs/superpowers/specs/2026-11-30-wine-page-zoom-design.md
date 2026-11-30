@@ -1,6 +1,6 @@
 # Wine page: zoom from the tile, bottle dive, page parts
 
-Status: draft for approval, 2026-11-30 (checked by a reviewer; "my call" marks choices made without the user). Builds on `2026-11-30-wine-pwa-design.md` (Motion table) and
+Status: approved and built, 2026-11-30 (checked by a reviewer; "my call" marks choices made without the user). Builds on `2026-11-30-wine-pwa-design.md` (Motion table) and
 `2026-11-30-wine-photos-design.md` (look B, the scroll motion of the bottle).
 
 ## Intent
