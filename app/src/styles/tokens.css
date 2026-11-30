@@ -19,6 +19,10 @@
   /* the light "studio" panel behind a bottle photo */
   --studio-a: #ffffff;
   --studio-b: #e6e6ec;
+  /* the warm light behind the Tänään shelf (home shelf design) */
+  --shelf-glow: rgba(196, 104, 92, 0.36);
+  --shelf-glow2: rgba(217, 178, 95, 0.26);
+  --shelf-floor: rgba(110, 50, 40, 0.12);
   --warn: #9a4b00;
   --err: #d70015;
   --star: #b7790f;
@@ -63,6 +67,9 @@
     --ok: #30d158;
     --studio-a: #ededf0;
     --studio-b: #cdcdd4;
+    --shelf-glow: rgba(142, 29, 58, 0.6);
+    --shelf-glow2: rgba(217, 178, 95, 0.16);
+    --shelf-floor: rgba(255, 214, 190, 0.13);
     --warn: #ff9f0a;
     --err: #ff453a;
     --star: #ffd60a;
