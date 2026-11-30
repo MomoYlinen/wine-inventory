@@ -1,7 +1,7 @@
 # Photos in the Viiniapuri chat: design
 
 Date: 2026-11-30
-Status: waiting for approval
+Status: approved by Momo 2026-11-30
 Builds on: [the pairing chat design](2026-11-30-wine-pairing-chat-design.md). Everything there still holds
 unless this document changes it. This document removes "photos as input" from that design's non-goals.
 
@@ -76,8 +76,8 @@ propose wines. "What food goes with this wine?" must get a good answer too, type
    button is active as soon as there is a photo or text.
 3. On send, the photo appears in the member's bubble above the text. A photo-only message is a bubble with
    just the photo.
-4. The wait looks as it does today, with two changes to the status line: "Lähetän kuvaa…" from the moment
-   of sending until the server answers, then "Katson kuvaa…" where a text message shows "Käyn läpi
+4. The wait looks as it does today, with two changes to the status line: "Lähetän kuvaa" from the moment
+   of sending until the server answers, then "Katson kuvaa" where a text message shows "Käyn läpi
    kellarin 42 viiniä". The later steps and the finished line are unchanged.
 5. The answer is the same shape as today: text, then zero to three cellar cards, then follow-up chips. An
    answer to a reversed question is usually text with no cards; that state already exists in the app.
@@ -169,8 +169,8 @@ A failed message stores nothing, so its photo is not counted.
 | Photo button (label for screen readers) | Lisää kuva |
 | Remove button on the preview | Poista kuva |
 | Field placeholder while a photo is attached | Kysymys kuvasta (ei pakollinen) |
-| Status line, sending | Lähetän kuvaa… |
-| Status line, first step | Katson kuvaa… |
+| Status line, sending | Lähetän kuvaa |
+| Status line, first step | Katson kuvaa |
 | Photo in the member's bubble (alt text) | Lähettämäsi kuva |
 | The file cannot be read as an image | Kuvaa ei voitu lukea. Kokeile toista kuvaa. |
 | Photo button tapped after four photos | Yhteen keskusteluun mahtuu neljä kuvaa. Aloita uusi keskustelu, niin voit lähettää lisää. |
