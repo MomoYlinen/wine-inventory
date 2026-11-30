@@ -272,6 +272,9 @@ describe('Pairing screen', () => {
 
   describe('a photo', () => {
     const live = (c: HTMLElement) => c.querySelector('.sr[aria-live="polite"]') as HTMLElement;
+    const FULL = 'Yhteen keskusteluun mahtuu neljä kuvaa. Aloita uusi keskustelu, niin voit lähettää lisää.';
+    /** The four-photo line above the row, or null. */
+    const full = (c: HTMLElement) => c.querySelector('.composer [role="status"]');
     const prepared = new Blob(['prepared'], { type: 'image/jpeg' });
     const file = (name = 'IMG_0001.HEIC') => new File(['raw'], name, { type: 'image/heic' });
     /** Chooses `f` in the photo chooser and lets the photo be prepared. */
@@ -363,6 +366,67 @@ describe('Pairing screen', () => {
       expect(sendButton().disabled).toBe(true);
     });
 
+    it('while a photo is being prepared its place shows a shimmer and nothing sends; once ready the text goes with it', async () => {
+      const { container } = render(Pairing);
+      await fireEvent.input(field(), { target: { value: 'Mitä juustoa tälle?' } });
+      let finish!: (b: Blob) => void;
+      h.chatPhoto.mockReturnValueOnce(new Promise<Blob>((r) => (finish = r)));
+      await fireEvent.change(picker(container), { target: { files: [file()] } });
+      await settle();
+      const tile = container.querySelector('.attached');
+      expect(tile).toBeTruthy();
+      expect(tile!.querySelector('.sh')).toBeTruthy();
+      expect(preview(container)).toBeNull();
+      expect(screen.getByRole('button', { name: 'Poista kuva' })).toBeTruthy();
+      expect(sendButton().disabled).toBe(true);
+      await fireEvent.click(sendButton());
+      await fireEvent.keyDown(field(), { key: 'Enter' });
+      expect(h.send).not.toHaveBeenCalled();
+      expect(field().value).toBe('Mitä juustoa tälle?');
+      finish(prepared);
+      await settle();
+      expect(container.querySelector('.attached .sh')).toBeNull();
+      expect(preview(container)!.getAttribute('src')).toBe('blob:preview-1');
+      expect(sendButton().disabled).toBe(false);
+      await fireEvent.click(sendButton());
+      expect(h.send).toHaveBeenCalledWith('Mitä juustoa tälle?', prepared);
+    });
+
+    it('"Poista kuva" while the first photo is being prepared cancels it: nothing is attached', async () => {
+      const { container } = render(Pairing);
+      let finish!: (b: Blob) => void;
+      h.chatPhoto.mockReturnValueOnce(new Promise<Blob>((r) => (finish = r)));
+      await fireEvent.change(picker(container), { target: { files: [file()] } });
+      await settle();
+      await fireEvent.click(screen.getByRole('button', { name: 'Poista kuva' }));
+      await settle();
+      expect(container.querySelector('.attached')).toBeNull();
+      finish(prepared);
+      await settle();
+      expect(container.querySelector('.attached')).toBeNull();
+      expect(h.createUrl).not.toHaveBeenCalled();
+      expect(live(container).textContent).toBe('Kuva poistettu');
+      await fireEvent.input(field(), { target: { value: 'Entä valkoinen?' } });
+      expect(sendButton().disabled).toBe(false);
+      await fireEvent.click(sendButton());
+      expect(h.send).toHaveBeenCalledWith('Entä valkoinen?');
+    });
+
+    it('a photo that cannot be read ends the wait: the text can be sent again', async () => {
+      const { container } = render(Pairing);
+      await fireEvent.input(field(), { target: { value: 'Entä valkoinen?' } });
+      let fail!: (e: Error) => void;
+      h.chatPhoto.mockReturnValueOnce(new Promise<Blob>((_, r) => (fail = r)));
+      await fireEvent.change(picker(container), { target: { files: [file()] } });
+      await settle();
+      expect(sendButton().disabled).toBe(true);
+      fail(new Error('not an image'));
+      await settle();
+      expect(container.querySelector('.attached')).toBeNull();
+      expect(screen.getByRole('alert').textContent).toBe('Kuvaa ei voitu lukea. Kokeile toista kuvaa.');
+      expect(sendButton().disabled).toBe(false);
+    });
+
     it('a second photo replaces the first', async () => {
       const second = new Blob(['second'], { type: 'image/jpeg' });
       const { container } = render(Pairing);
@@ -410,10 +474,29 @@ describe('Pairing screen', () => {
       expect(photoButton().disabled).toBe(false); // still focusable
       await fireEvent.click(photoButton());
       expect(open).not.toHaveBeenCalled();
-      expect(get(toast)?.text).toBe('Yhteen keskusteluun mahtuu neljä kuvaa. Aloita uusi keskustelu, niin voit lähettää lisää.');
+      expect(full(container)!.textContent).toBe(FULL);
+      expect(full(container)!.classList.contains('photo-error')).toBe(true);
+      expect(get(toast)).toBeNull();
       await fireEvent.input(field(), { target: { value: 'Entä valkoinen?' } });
+      expect(full(container)).toBeNull(); // typing is the next step, so the line goes
       await fireEvent.click(sendButton());
       expect(h.send).toHaveBeenCalledWith('Entä valkoinen?');
+    });
+
+    it('the four-photo line sits above the row and goes with a send or "Uusi keskustelu"', async () => {
+      setTurns([finished()], 0);
+      const { container } = render(Pairing);
+      await fireEvent.input(field(), { target: { value: 'Kiitos!' } });
+      await fireEvent.click(photoButton());
+      const line = full(container)!;
+      expect(line.nextElementSibling!.classList.contains('row')).toBe(true);
+      await fireEvent.keyDown(field(), { key: 'Enter' });
+      expect(h.send).toHaveBeenCalledWith('Kiitos!');
+      expect(full(container)).toBeNull();
+      await fireEvent.click(photoButton());
+      expect(full(container)).toBeTruthy();
+      await fireEvent.click(screen.getByRole('button', { name: 'Uusi keskustelu' }));
+      expect(full(container)).toBeNull();
     });
 
     it('a photo attached before the conversation filled up is kept, not lost, when it can no longer be sent', async () => {
@@ -424,7 +507,8 @@ describe('Pairing screen', () => {
       await tick();
       await fireEvent.click(sendButton());
       expect(h.send).not.toHaveBeenCalled();
-      expect(get(toast)?.text).toBe('Yhteen keskusteluun mahtuu neljä kuvaa. Aloita uusi keskustelu, niin voit lähettää lisää.');
+      expect(full(container)!.textContent).toBe(FULL);
+      expect(get(toast)).toBeNull();
       expect(preview(container)).toBeTruthy();
     });
 

@@ -18,7 +18,6 @@
   import { fade } from '../lib/transitions';
   import { back } from '../stores/nav';
   import { MAX_QUESTION, pairing, type Turn } from '../stores/pairing';
-  import { show } from '../stores/toast';
   import { offline } from '../stores/wines';
 
   // Everything from the server (answer, labels, reasons, names, follow-ups) is rendered as plain text only.
@@ -44,6 +43,10 @@
   let photo = $state<Blob | null>(null);
   let previewUrl = $state<string | null>(null);
   let photoError = $state(false);
+  /** A chosen photo is being prepared: its place is shown at once, and nothing is sent until it is ready. */
+  let preparing = $state(false);
+  /** The four-photo line above the row: shown when a fifth photo is tried, gone with the next step in the field. */
+  let fullShown = $state(false);
   let picker = $state<HTMLInputElement>();
   /** Counts choices, so a photo still being prepared when another is chosen (or the chat starts over) is dropped. */
   let choice = 0;
@@ -58,7 +61,7 @@
     return () => URL.revokeObjectURL(url);
   });
 
-  const canSend = $derived((draft.trim() !== '' || photo !== null) && !$chat.busy && !blocked);
+  const canSend = $derived((draft.trim() !== '' || photo !== null) && !preparing && !$chat.busy && !blocked);
   const placeholder = $derived(
     blocked ? errorText('chat_offline') : photo ? 'Kysymys kuvasta (ei pakollinen)' : turns.length === 0 ? 'Mitä on ruokana?' : 'Kysy lisää',
   );
@@ -78,7 +81,7 @@
 
   function choosePhoto(): void {
     if (photosFull) {
-      show(errorText('chat_photos_full'));
+      fullShown = true;
       return;
     }
     picker?.click();
@@ -90,19 +93,24 @@
     input.value = ''; // the same photo can be chosen again
     if (!file) return;
     const mine = ++choice;
+    preparing = true;
     try {
       const prepared = await chatPhoto(file);
       if (mine !== choice) return;
       photo = prepared;
       photoError = false;
+      preparing = false;
       void announce('Kuva lisätty');
     } catch {
-      if (mine === choice) photoError = true; // a photo attached earlier stays
+      if (mine !== choice) return;
+      photoError = true; // a photo attached earlier stays
+      preparing = false;
     }
   }
 
   function removePhoto(): void {
     choice++; // a photo still being prepared is dropped too
+    preparing = false;
     photo = null;
     photoError = false;
     field?.focus();
@@ -117,7 +125,7 @@
   function submit(): void {
     if (!canSend) return;
     if (photo && photosFull) {
-      show(errorText('chat_photos_full')); // the photo stays, so it is not lost
+      fullShown = true; // the photo stays, so it is not lost
       return;
     }
     const text = draft;
@@ -125,6 +133,7 @@
     draft = '';
     photo = null;
     photoError = false;
+    fullShown = false;
     ask(text, withPhoto);
   }
 
@@ -139,6 +148,8 @@
     draft = '';
     photo = null;
     photoError = false;
+    preparing = false;
+    fullShown = false;
     choice++;
     await tick();
     heading?.focus(); // the button that had focus is gone
@@ -377,15 +388,16 @@
   {/if}
 
   <div class="glass composer">
-    {#if previewUrl}
+    {#if preparing || photo}
       <div class="attached" in:drift={{ y: '0.375rem' }}>
-        <img src={previewUrl} alt="" />
+        {#if previewUrl && !preparing}<img src={previewUrl} alt="" />{:else}<span class="sh" aria-hidden="true"></span>{/if}
         <button class="drop" aria-label="Poista kuva" onclick={removePhoto}>
           <span class="x" aria-hidden="true"><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m2 2 6 6M8 2 2 8"></path></svg></span>
         </button>
       </div>
     {/if}
     {#if photoError}<p class="photo-error" role="alert">{errorText('chat_photo')}</p>{/if}
+    {#if fullShown}<p class="photo-error" role="status">{errorText('chat_photos_full')}</p>{/if}
     <div class="row">
       <input bind:this={picker} class="pick" type="file" accept="image/*" hidden onchange={photoChosen} />
       <button class="photo" aria-label="Lisää kuva" aria-disabled={photosFull ? 'true' : undefined} disabled={blocked} onclick={choosePhoto}>
@@ -402,6 +414,7 @@
         disabled={blocked}
         onfocus={() => (typing = touch())}
         onblur={() => (typing = false)}
+        oninput={() => (fullShown = false)}
         {onkeydown}></textarea>
       <button class="send" aria-label="Lähetä" disabled={!canSend} onclick={submit}>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg>
@@ -522,7 +535,8 @@
   }
   /* With a photo the bubble is as wide as the photo (the question wraps under it, never narrower than 9rem). */
   .me.shot { width: min-content; padding: 0.25rem; }
-  .pic { display: block; max-width: 13rem; max-height: 16rem; margin: 0 auto; object-fit: cover; border-radius: 0.875rem; }
+  /* The minimum gives cover something to crop: a very narrow or very wide photo is not drawn as a sliver. */
+  .pic { display: block; min-width: 6rem; min-height: 6rem; max-width: 13rem; max-height: 16rem; margin: 0 auto; object-fit: cover; border-radius: 0.875rem; }
   /* A photo sent alone ends at the bubble's tail corner: concentric with it (0.375rem less the 0.25rem frame). */
   .pic:last-child { border-bottom-right-radius: 0.125rem; }
   .q { min-width: 9rem; margin: 0; padding: 0.375rem 0.625rem; }
@@ -670,7 +684,9 @@
   .row { display: flex; align-items: flex-end; gap: 0.25rem; }
   /* Room above for the remove button, which overhangs the corner. */
   .attached { position: relative; align-self: flex-start; width: 3.5rem; height: 3.5rem; margin: 0.375rem 0 0.375rem 0.375rem; }
-  .attached img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 0.75rem; }
+  /* The photo, or the shimmer in its place while it is being prepared. */
+  .attached img, .attached .sh { display: block; width: 100%; height: 100%; border-radius: 0.75rem; }
+  .attached img { object-fit: cover; }
   /* A 1.5rem circle on the corner, inside a full-size touch target. */
   .drop {
     position: absolute;
@@ -728,8 +744,12 @@
     font-size: 1rem;
     line-height: 1.25rem;
     color: var(--fg);
+    /* Chromium draws the placeholder's ellipsis from the field's own text-overflow; typed text wraps, so it is
+       not affected. */
+    text-overflow: ellipsis;
   }
-  textarea::placeholder { color: var(--fg3); opacity: 1; }
+  /* One line: a placeholder longer than the field (narrow phones, larger text) ends in an ellipsis. */
+  textarea::placeholder { color: var(--fg3); opacity: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   textarea:disabled::placeholder { color: var(--fg2); }
   .send {
     flex-shrink: 0;

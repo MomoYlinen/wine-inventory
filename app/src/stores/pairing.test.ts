@@ -329,6 +329,27 @@ describe('pairing store', () => {
       expect(s.pairing).toHaveBeenCalledTimes(5);
       expect(s.calls[4].photo).toBeNull();
     });
+    it('a photo turn that fails before the first status drops "Lähetän kuvaa" (rejection and error event)', async () => {
+      const s = setup();
+      let p = s.send('q', jpeg());
+      s.calls[0].reject(new AppError('network'));
+      await p;
+      expect(s.last()).toMatchObject({ error: 'chat_cut', busy: false, status: null });
+      p = s.retry();
+      s.calls[1].on({ type: 'error', code: 'limit' });
+      s.calls[1].resolve();
+      await p;
+      expect(s.last()).toMatchObject({ error: 'chat_limit', busy: false, status: null });
+    });
+    it('a photo turn that fails after a status keeps that status', async () => {
+      const s = setup();
+      const p = s.send('q', jpeg());
+      s.calls[0].on({ type: 'status', phase: 'scan', total: 3 });
+      s.calls[0].on({ type: 'error', code: 'failed' });
+      s.calls[0].resolve();
+      await p;
+      expect(s.last()).toMatchObject({ error: 'chat_failed', status: { text: 'Katson kuvaa', more: '', done: false } });
+    });
     it('reset revokes every url once and gives the photos back', async () => {
       const s = setup();
       let p = s.send('a', jpeg());

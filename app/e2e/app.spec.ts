@@ -369,6 +369,12 @@ test.describe('signed in', () => {
     await openChat(page);
     await choosePhoto(page);
     await expect(page.locator('.attached img')).toBeVisible();
+    // the longer placeholder stays on one line on a narrow phone, ending in an ellipsis
+    const placeholder = await page.getByLabel('Viesti').evaluate((el) => {
+      const s = getComputedStyle(el, '::placeholder');
+      return [(el as HTMLTextAreaElement).placeholder, s.whiteSpace, s.overflow, getComputedStyle(el).textOverflow];
+    });
+    expect(placeholder).toEqual(['Kysymys kuvasta (ei pakollinen)', 'nowrap', 'hidden', 'ellipsis']);
     await page.getByLabel('Viesti').fill('Mitä juustoa tälle?');
     await page.getByRole('button', { name: 'Lähetä' }).click();
     const bubble = page.locator('.chat .me');
@@ -377,6 +383,9 @@ test.describe('signed in', () => {
     await expect(bubble.locator('p.q')).toHaveText('Mitä juustoa tälle?');
     const [img, q] = await Promise.all([bubble.locator('img.pic').boundingBox(), bubble.locator('p.q').boundingBox()]);
     expect(img!.y + img!.height).toBeLessThanOrEqual(q!.y + 1);
+    // a very narrow or very wide photo still has room to be cropped, not drawn as a sliver
+    await expect(bubble.locator('img.pic')).toHaveCSS('min-width', '96px');
+    await expect(bubble.locator('img.pic')).toHaveCSS('min-height', '96px');
     await expect(page.locator('.chat .text')).toHaveText('Tälle sopii kypsä juusto.');
     await expect(page.locator('.chat button.card')).toHaveCount(0);
     await expect(page.locator('.chat .ph-text, .chat .ph-card')).toHaveCount(0);
@@ -434,13 +443,16 @@ test.describe('signed in', () => {
     const photoButton = page.getByRole('button', { name: 'Lisää kuva' });
     await expect(photoButton).toHaveAttribute('aria-disabled', 'true');
     await photoButton.click({ force: true }); // aria-disabled, but it still takes the tap and says why
-    const toast = page.getByRole('status').filter({ hasText: 'Yhteen keskusteluun mahtuu neljä kuvaa.' });
-    await expect(toast).toHaveText('Yhteen keskusteluun mahtuu neljä kuvaa. Aloita uusi keskustelu, niin voit lähettää lisää.');
-    await expect(toast).toBeVisible();
-    const [t, composer] = await Promise.all([toast.boundingBox(), page.locator('.composer').boundingBox()]);
-    expect(t!.y + t!.height).toBeLessThanOrEqual(composer!.y + 1);
+    // the text is a line in the field, above its row of controls; not the toast
+    const line = page.locator('.composer').getByRole('status');
+    await expect(line).toHaveText('Yhteen keskusteluun mahtuu neljä kuvaa. Aloita uusi keskustelu, niin voit lähettää lisää.');
+    await expect(line).toBeVisible();
+    const [l, row] = await Promise.all([line.boundingBox(), page.locator('.composer .row').boundingBox()]);
+    expect(l!.y + l!.height).toBeLessThanOrEqual(row!.y + 1);
+    await expect(page.locator('.toast')).not.toHaveClass(/show/);
     await expect(page.locator('.attached')).toHaveCount(0);
     await page.getByLabel('Viesti').fill('Kiitos!');
+    await expect(line).toHaveCount(0); // typing is the next step
     await page.getByRole('button', { name: 'Lähetä' }).click();
     await expect(page.locator('.chat .text')).toHaveCount(5);
     expect(seen).toHaveLength(5);

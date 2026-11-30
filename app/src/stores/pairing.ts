@@ -48,6 +48,9 @@ export function createPairing(
   const photosUsed = (all: Turn[]) => all.filter((t) => t.photo !== null && t.error === null).length;
   const patch = (id: number, change: (t: Turn) => Partial<Turn>) =>
     turns.update((all) => all.map((t) => (t.id === id ? { ...t, ...change(t) } : t)));
+  /** Ends turn `id` with `error`. "Lähetän kuvaa" is present tense, so it does not stay above an error. */
+  const fail = (id: number, error: TurnError) =>
+    patch(id, (t) => ({ error, busy: false, ...(t.status?.text === SENDING_PHOTO_TEXT ? { status: null } : {}) }));
 
   function apply(id: number, e: PairingEvent): void {
     switch (e.type) {
@@ -70,7 +73,7 @@ export function createPairing(
         patch(id, () => ({ busy: false }));
         break;
       case 'error':
-        patch(id, () => ({ error: ERRORS[e.code], busy: false }));
+        fail(id, ERRORS[e.code]);
         break;
     }
   }
@@ -85,7 +88,7 @@ export function createPairing(
     } catch (e) {
       if (mine !== generation) return;
       const code = typeof e === 'object' && e !== null ? (e as { code?: unknown }).code : undefined;
-      patch(id, () => ({ error: code === 'network' ? 'chat_cut' : 'chat_failed', busy: false }));
+      fail(id, code === 'network' ? 'chat_cut' : 'chat_failed');
       return;
     }
     if (mine === generation) patch(id, () => ({ busy: false }));
