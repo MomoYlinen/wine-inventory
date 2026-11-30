@@ -13,7 +13,7 @@
   const name = $derived($session.member?.name ?? '');
   const hello = $derived(name ? `${greeting(new Date().getHours())}, ${name}` : greeting(new Date().getHours()));
   const card = $derived(mainCard($wines));
-  const recent = $derived(recentlyAdded($wines));
+  const recent = $derived(recentlyAdded($wines, 3));
   /** Wines whose photo did not load: they fall back to the colour thumbnail. */
   const photoFailed = $state<Record<string, boolean>>({});
 
