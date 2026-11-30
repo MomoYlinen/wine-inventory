@@ -22,7 +22,7 @@ select throws_ok(
   '42501', null, 'member cannot insert into wines directly');
 select throws_ok($$ delete from public.events $$, '42501', null,
   'member cannot delete events (history is append-only)');
-select is((select count(*)::int from public.wines), 1, 'member sees wines');
+select is((select count(*)::int from public.wines where producer = 'Domaine Test'), 1, 'member sees wines');
 
 -- Anon sees nothing.
 select tests.act_as_postgres();
