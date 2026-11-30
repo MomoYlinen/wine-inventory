@@ -60,6 +60,47 @@ mocked. One-time: `cd app && npx playwright install chromium`.
 cd app && npm run e2e
 ```
 
+## Viiniapuri
+
+A chat in the app (Tänään, the main card "Mitä avataan tänään?", route `#/apuri`) that suggests bottles from the
+cellar for a meal or an evening. The Edge Function route `POST /pairing` reads the cellar, lets Claude look at some
+wines more closely (and search the web once, if needed), and streams back the answer as server-sent events: the
+status line, the answer text, then up to three proposal cards. The cards are built from the database at that moment;
+only each card's label and reason come from the model.
+
+Limits: a message is 1-500 characters; 60 messages per member per day; 20 messages per conversation; at most three
+cards (label up to 24 characters, reason up to 240, up to three follow-up suggestions of up to 28); one web search
+per message; at most four model calls and 60 seconds per message. Conversations are stored on the server and deleted
+after 24 hours without a message.
+
+It needs the `ANTHROPIC_API_KEY` function secret (the same one the label reader uses). Without it the chat answers
+with an error and the rest of the app works as before. For a local run, put the key in the git-ignored
+`supabase/.env.local` and serve the function with it: `supabase functions serve wine-mcp --env-file supabase/.env.local`.
+
+### Live check (paid)
+
+`scripts/pairing-live-check.ts` calls the real model, so it costs money (under a euro for a full run). Run it by hand.
+It prints timings and counts only, never the key, a token or an answer.
+
+- `spike`: one direct call to the Claude API with an `ANTHROPIC_API_KEY` in the environment; shows whether the answer
+  written inside a tool call streams out as it is generated.
+  ```bash
+  deno run --allow-net --allow-env --env-file=supabase/.env.local \
+    --config supabase/functions/wine-mcp/deno.json scripts/pairing-live-check.ts spike
+  ```
+- `timing`: signs in to the local stack as a throwaway member and asks the locally served `/pairing` ten fixed
+  Finnish questions (five first questions, then a follow-up in each of those conversations). It prints, per question,
+  the milliseconds to the first status, the first answer text and `done`, the model calls and whether cards came,
+  then the medians against the targets (status under 1 s, first words within 5 s, done within 12 s, follow-ups within
+  5 s). It refuses to run against anything but `http://127.0.0.1` or `http://localhost`. Serve the function with its
+  output in a file and name the file so the model calls can be read from the function's own log lines:
+  ```bash
+  supabase functions serve wine-mcp --env-file supabase/.env.local > /tmp/wine-mcp.log 2>&1 &
+  PAIRING_FUNCTION_LOG=/tmp/wine-mcp.log deno run --allow-net --allow-env --allow-run=supabase --allow-read \
+    --config supabase/functions/wine-mcp/deno.json scripts/pairing-live-check.ts timing
+  ```
+  To compare with another model, change `MODEL` in `supabase/functions/wine-mcp/pairing_agent.ts` for the run only.
+
 ## Deploy
 
 Production: Supabase project `mavnjqkekhfvzpwdupmc` (Wine inventory, Frankfurt) and GitHub Pages at
@@ -77,8 +118,8 @@ https://momoylinen.github.io/wine-inventory/.
 
 Set by the owner in the Supabase dashboard → Edge Functions → Secrets, never in the repo:
 
-- `ANTHROPIC_API_KEY`: the label reader. Without it, label reading answers 503
-  "Etiketin lukeminen ei ole käytössä." and the app offers the manual form.
+- `ANTHROPIC_API_KEY`: the label reader and the Viiniapuri chat. Without it, label reading answers 503
+  "Etiketin lukeminen ei ole käytössä." and the app offers the manual form; the chat answers with an error.
 
 ### First-time setup
 
