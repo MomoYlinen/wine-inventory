@@ -8,6 +8,7 @@
 <script lang="ts">
   import { cubicBezier } from 'motion';
   import { onMount, tick } from 'svelte';
+  import { watchKeyboard } from '../lib/keyboard';
   import { SvelteSet } from 'svelte/reactivity';
   import type { TransitionConfig } from 'svelte/transition';
   import PairingCard from '../components/PairingCard.svelte';
@@ -82,6 +83,15 @@
   // on screen does not enter again. Entrances count from the first update after the screen has rendered.
   let opened = false;
   onMount(() => void tick().then(() => (opened = true)));
+
+  // With the keyboard up, the field sits close above it instead of keeping its resting gap and the space
+  // for the home indicator. The visible area says so only once the keyboard has risen, so on a touch screen
+  // a tap on the field counts at once: the layout is already tight while the keyboard slides in.
+  let covered = $state(false);
+  let typing = $state(false);
+  const touch = () => typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  const keyboard = $derived(covered || typing);
+  onMount(() => watchKeyboard((up) => (covered = up)));
   type Direction = { direction?: 'in' | 'out' | 'both' };
   const NONE: TransitionConfig = { duration: 0 };
   const alreadyThere = (dir?: Direction) => dir?.direction === 'in' && !opened;
@@ -196,7 +206,7 @@
 
 <svelte:window ononline={() => (online = true)} onoffline={() => (online = false)} />
 
-<div class="chat">
+<div class="chat" class:keyboard>
   <div class="bar">
     <button class="glass back" onclick={back}>
       <svg width="10" height="16" viewBox="0 0 10 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2 2 8l6 6"></path></svg>Tänään
@@ -302,6 +312,8 @@
       enterkeyhint="send"
       {placeholder}
       disabled={blocked}
+      onfocus={() => (typing = touch())}
+      onblur={() => (typing = false)}
       {onkeydown}></textarea>
     <button class="send" aria-label="Lähetä" disabled={!canSend} onclick={submit}>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg>
@@ -557,6 +569,8 @@
     padding: 0.375rem 0.375rem 0.375rem 1.125rem;
     border-radius: 1.75rem;
   }
+  /* Keyboard up: close above it. The home indicator is under the keyboard then, so its space is not kept. */
+  .chat.keyboard .composer { margin-bottom: 0.5rem; }
   /* One line (2.75rem with its padding) growing to four (6.5rem); the height is set from the content. */
   textarea {
     flex: 1;
