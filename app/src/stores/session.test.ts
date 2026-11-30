@@ -7,8 +7,10 @@ vi.mock('../lib/supabase', () => ({
   api: {},
 }));
 
-import { createSession, type SessionClient } from './session';
+import { createSession, resetApp, type SessionClient } from './session';
 import * as offlineCache from '../lib/offline';
+import { show, toast } from './toast';
+import { listState, wines } from './wines';
 
 type Sess = { access_token: string; user: { id: string } };
 const SESSION: Sess = { access_token: 't', user: { id: 'u' } };
@@ -226,5 +228,16 @@ describe('session', () => {
       expect(offlineCache.read('member')).toBeNull();
       expect(afterSignOut).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('resetApp empties the list, dismisses the toast and goes to #/', async () => {
+    wines.patchStock('x', 1);
+    show('Merkitty juoduksi', { undo: () => {} });
+    window.location.hash = '#/viini/laroque';
+    resetApp();
+    expect(get(wines)).toEqual([]);
+    expect(get(listState).status).toBe('idle');
+    expect(get(toast)).toBeNull();
+    expect(window.location.hash).toBe('#/');
   });
 });

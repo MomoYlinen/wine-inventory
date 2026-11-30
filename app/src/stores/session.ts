@@ -128,12 +128,15 @@ export function createSession(client: SessionClient, api: SessionApi, env: Sessi
   return { session: { subscribe: state.subscribe }, signIn, signOut };
 }
 
+/** After an explicit sign-out: no list, no toast, and the next login starts on Tänään. */
+export function resetApp(): void {
+  wines.reset();
+  dismiss();
+  if (location.hash !== '#/') location.hash = '#/';
+}
+
 export const { session, signIn, signOut } = createSession(supabase as unknown as SessionClient, realApi, {
   online: () => typeof navigator === 'undefined' || navigator.onLine !== false,
   win: window,
-  afterSignOut: () => {
-    wines.reset();
-    dismiss();
-    if (location.hash !== '#/') location.hash = '#/';
-  },
+  afterSignOut: resetApp,
 });
