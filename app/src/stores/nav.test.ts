@@ -11,12 +11,12 @@ describe('nav', () => {
 
   it('starts from the hash on load', () => {
     window.location.hash = '#/kellari';
-    expect(get(createNav(window).nav)).toEqual({ tab: 'cellar', wineId: null, from: 'cellar', add: false });
+    expect(get(createNav(window).nav)).toEqual({ tab: 'cellar', wineId: null, from: 'cellar', add: false, chat: false });
   });
 
   it('opens a wine over the cellar by default when loaded from a wine link', () => {
     window.location.hash = '#/viini/abc';
-    expect(get(createNav(window).nav)).toEqual({ tab: 'cellar', wineId: 'abc', from: 'cellar', add: false });
+    expect(get(createNav(window).nav)).toEqual({ tab: 'cellar', wineId: 'abc', from: 'cellar', add: false, chat: false });
   });
 
   it('opens the add modal over Tänään when loaded from #/lisaa', () => {
@@ -96,5 +96,69 @@ describe('nav', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(get(n.nav).add).toBe(false);
     expect(window.location.hash).toBe('#/');
+  });
+  describe('the chat (Viiniapuri)', () => {
+    const settle = () => new Promise((r) => setTimeout(r, 20));
+
+    it('openChat opens the chat over Tänään at #/apuri', () => {
+      const n = createNav(window);
+      n.goTab('today');
+      n.openChat();
+      expect(get(n.nav)).toEqual({ tab: 'today', wineId: null, from: 'today', add: false, chat: true });
+      expect(window.location.hash).toBe('#/apuri');
+    });
+
+    it('a wine opened from the chat keeps the chat open, and closing it returns to #/apuri', async () => {
+      const n = createNav(window);
+      n.goTab('today');
+      n.openChat();
+      n.openWine('a');
+      expect(get(n.nav)).toMatchObject({ wineId: 'a', chat: true });
+      expect(window.location.hash).toBe('#/viini/a');
+      n.back();
+      await settle();
+      expect(get(n.nav)).toEqual({ tab: 'today', wineId: null, from: 'today', add: false, chat: true });
+      expect(window.location.hash).toBe('#/apuri');
+    });
+
+    it('back from the chat leaves it on Tänään', async () => {
+      const n = createNav(window);
+      n.goTab('today');
+      n.openChat();
+      n.back();
+      await settle();
+      expect(get(n.nav)).toEqual({ tab: 'today', wineId: null, from: 'today', add: false, chat: false });
+      expect(window.location.hash).toBe('#/');
+    });
+
+    it('back from the chat, then from a wine opened from it, pops both entries', async () => {
+      const n = createNav(window);
+      n.goTab('today');
+      n.openChat();
+      n.openWine('a');
+      n.back();
+      await settle();
+      n.back();
+      await settle();
+      expect(get(n.nav)).toMatchObject({ tab: 'today', wineId: null, chat: false });
+      expect(window.location.hash).toBe('#/');
+    });
+
+    it('a cold start on #/apuri opens the chat over Tänään, and back goes to Tänään', () => {
+      window.location.hash = '#/apuri';
+      const n = createNav(window);
+      expect(get(n.nav)).toEqual({ tab: 'today', wineId: null, from: 'today', add: false, chat: true });
+      n.back();
+      expect(get(n.nav)).toMatchObject({ tab: 'today', chat: false });
+      expect(window.location.hash).toBe('#/');
+    });
+
+    it('a hashchange to #/ closes the chat', () => {
+      const n = createNav(window);
+      n.openChat();
+      window.location.hash = '#/';
+      fire();
+      expect(get(n.nav)).toMatchObject({ tab: 'today', chat: false });
+    });
   });
 });

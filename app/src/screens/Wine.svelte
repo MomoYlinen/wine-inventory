@@ -60,7 +60,7 @@
   const photoLabel = $derived(hasPhoto ? 'Vaihda kuva' : 'Lisää kuva');
   const longDesc = $derived((wine?.description?.length ?? 0) > 200);
   const stockText = $derived(stock <= 0 ? 'Loppunut' : bottles(stock));
-  const backLabel = $derived($nav.from === 'today' ? 'Tänään' : 'Kellari');
+  const backLabel = $derived($nav.chat ? 'Viiniapuri' : $nav.from === 'today' ? 'Tänään' : 'Kellari');
 
   // Every load/refresh takes a token; only the latest one may apply its response or write the cache.
   let seq = 0;
