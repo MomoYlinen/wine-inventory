@@ -1,7 +1,7 @@
 // Checks and cleans the proposals the model sends before a person sees them,
 // and reads the answer text out of a tool call's JSON while it is still arriving.
 
-import { type CellarRow, displayName } from "./pairing_cellar.ts";
+import type { CellarRow } from "./pairing_cellar.ts";
 
 export const LIMITS = {
   cards: 3,
