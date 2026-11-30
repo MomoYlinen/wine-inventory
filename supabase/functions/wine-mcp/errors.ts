@@ -9,6 +9,7 @@ const MESSAGES: Record<string, string> = {
   invalid_rating: "A review needs a rating from 1 to 5 or a note. Nothing was saved.",
   invalid_vintage: "That vintage year looks wrong. Check the label. Nothing was saved.",
   invalid_color: "Color must be one of: red, white, rosé, sparkling, sweet, orange.",
+  invalid_value: "One of the values has the wrong type or is out of range. Nothing was saved.",
   missing_field: "A new wine needs at least a producer and a color.",
   unknown_field: "One of the fields isn't part of a wine's details. Remove it and try again.",
   exact_duplicate: "This exact wine (same producer, name and vintage) already exists. Use its wine_id instead.",
@@ -26,7 +27,8 @@ const MESSAGES: Record<string, string> = {
   fetch_failed: "Couldn't load that page. Try another one, or offer the upload link.",
 };
 
-export function friendlyError(message: string): string {
+export function friendlyError(message: string, details?: string | null): string {
   const code = message.trim();
-  return MESSAGES[code] ?? `Something went wrong: ${message}`;
+  const text = MESSAGES[code] ?? `Something went wrong: ${message}`;
+  return details ? `${text} (field: ${details})` : text;
 }

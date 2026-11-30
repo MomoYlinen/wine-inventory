@@ -6,7 +6,17 @@ const MAX_BYTES = 10 * 1024 * 1024;
 const MAX_HTML_BYTES = 3 * 1024 * 1024;
 const MAX_REDIRECTS = 3;
 const TIMEOUT_MS = 10_000;
-const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/avif"];
+/** Identify an image by its first bytes; the server's content-type header is not trusted. */
+export function sniffImageType(b: Uint8Array): string | null {
+  const at = (i: number, ...xs: number[]) => xs.every((x, k) => b[i + k] === x);
+  if (at(0, 0xff, 0xd8, 0xff)) return "image/jpeg";
+  if (at(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "image/png";
+  if (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)) return "image/webp";
+  if (at(4, 0x66, 0x74, 0x79, 0x70) && (at(8, 0x61, 0x76, 0x69, 0x66) || at(8, 0x61, 0x76, 0x69, 0x73))) {
+    return "image/avif";
+  }
+  return null;
+}
 
 function isPrivateIPv4(host: string): boolean {
   const m = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
@@ -28,7 +38,7 @@ export function isAllowedUrl(url: string): boolean {
   }
   if (u.protocol !== "http:" && u.protocol !== "https:") return false;
   if (u.username || u.password) return false;
-  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
   if (!host) return false;
   if (host === "localhost" || /\.(localhost|local|internal|lan|home|arpa)$/.test(host)) return false;
   if (host.includes(":")) {
@@ -79,7 +89,7 @@ async function get(url: string, fetchFn: typeof fetch): Promise<Response> {
         signal: AbortSignal.timeout(TIMEOUT_MS),
         headers: {
           "user-agent": "Mozilla/5.0 (compatible; WineInventory/1.0)",
-          accept: "text/html,application/xhtml+xml,image/avif,image/webp,image/*;q=0.9,*/*;q=0.5",
+          accept: "text/html,application/xhtml+xml,image/jpeg,image/png,image/webp;q=0.9,*/*;q=0.5",
         },
       });
     } catch {
@@ -134,11 +144,14 @@ const mediaType = (res: Response) => (res.headers.get("content-type") ?? "").spl
 
 async function asImage(res: Response): Promise<{ bytes: Uint8Array; contentType: string }> {
   const type = mediaType(res);
-  if (!IMAGE_TYPES.includes(type)) {
+  if (!type.startsWith("image/") && type !== "application/octet-stream") {
     await res.body?.cancel();
     throw new Error("not_an_image");
   }
-  return { bytes: await readLimited(res, MAX_BYTES, "image_too_large"), contentType: type };
+  const bytes = await readLimited(res, MAX_BYTES, "image_too_large");
+  const real = sniffImageType(bytes);
+  if (!real) throw new Error("not_an_image");
+  return { bytes, contentType: real };
 }
 
 export async function fetchPhoto(

@@ -14,7 +14,8 @@ const env: Env = {
 };
 
 type Call = { fn: string; args: Record<string, unknown> };
-function fakeDb(respond: (fn: string, args: Record<string, unknown>) => { data: unknown; error: { message: string } | null }) {
+type Res = { data: unknown; error: { message: string; details?: string } | null };
+function fakeDb(respond: (fn: string, args: Record<string, unknown>) => Res) {
   const calls: Call[] = [];
   const uploads: string[] = [];
   const db = {
@@ -39,7 +40,7 @@ function fakeDb(respond: (fn: string, args: Record<string, unknown>) => { data: 
 }
 
 function ctxWith(
-  respond: (fn: string, args: Record<string, unknown>) => { data: unknown; error: { message: string } | null },
+  respond: (fn: string, args: Record<string, unknown>) => Res,
   fetchFn: typeof fetch = () => Promise.reject(new Error("no network in tests")),
 ) {
   const db = fakeDb(respond);
@@ -98,6 +99,7 @@ Deno.test("get_photo_upload_link builds the upload page URL", async () => {
 
 Deno.test("set_photo_from_url saves the page's photo and shows it", async () => {
   const png = new Uint8Array(2048);
+  png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const fetchFn = ((input: string | URL | Request) => {
     const url = String(input instanceof Request ? input.url : input);
     if (url === "https://shop.example/w") {
@@ -127,4 +129,38 @@ Deno.test("set_photo_from_url refuses local addresses and stores nothing", async
   assertEquals(r.content[0], { type: "text", text: friendlyError("url_not_allowed") });
   assertEquals(admin.calls.length, 0);
   assertEquals(admin.uploads.length, 0);
+});
+
+Deno.test("update_wine rejects a grapes value that isn't a list, before the database", async () => {
+  const { ctx, db } = ctxWith(ok({ changed: [] }));
+  const r = await runTool(ctx, tool("update_wine"), { wine_id: "w1", changes: { grapes: "Merlot 80%" } });
+  assertEquals(r.isError, true);
+  assertEquals(db.calls.length, 0);
+});
+
+Deno.test("update_wine names an unknown field", async () => {
+  const { ctx, db } = ctxWith(ok({ changed: [] }));
+  const r = await runTool(ctx, tool("update_wine"), { wine_id: "w1", changes: { location: "rack 2" } });
+  assertEquals(r.isError, true);
+  assertEquals(db.calls.length, 0);
+  assertEquals((r.content[0] as { text: string }).text.includes("location"), true);
+});
+
+Deno.test("database error details (the field name) reach the assistant", async () => {
+  const { ctx } = ctxWith(() => ({ data: null, error: { message: "unknown_field", details: "colour" } }));
+  const r = await runTool(ctx, tool("drink_bottle"), { wine_id: "w1" });
+  assertEquals((r.content[0] as { text: string }).text.includes("colour"), true);
+});
+
+Deno.test("an AVIF photo is saved but sent as a link, not inline", async () => {
+  const avif = new Uint8Array(64);
+  avif.set([0, 0, 0, 0x1c, 0x66, 0x74, 0x79, 0x70, 0x61, 0x76, 0x69, 0x66]);
+  const fetchFn = (() =>
+    Promise.resolve(new Response(avif, { headers: { "content-type": "image/avif" } }))) as typeof fetch;
+  const { ctx, admin } = ctxWith(ok("tok"), fetchFn);
+  const r = await runTool(ctx, tool("set_photo_from_url"), { wine_id: "w1", url: "https://cdn.example/b.avif" });
+  assertEquals(r.isError, undefined);
+  assertEquals(r.content.filter((c) => c.type === "image").length, 0);
+  assertEquals(r.content.some((c) => c.type === "text" && c.text.includes("https://signed/")), true);
+  assertEquals(admin.uploads, ["w1.avif"]);
 });

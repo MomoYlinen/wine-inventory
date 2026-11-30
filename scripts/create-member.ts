@@ -5,28 +5,28 @@
 //     --url https://<ref>.supabase.co --name Momo --email you@example.com
 import { parseArgs } from "jsr:@std/cli@1/parse-args";
 import { createClient } from "npm:@supabase/supabase-js@2.119.2";
+import { typedText } from "./hidden_input.ts";
 
 async function readHidden(label: string): Promise<string> {
   const enc = new TextEncoder();
   await Deno.stdout.write(enc.encode(label));
   Deno.stdin.setRaw(true);
   const buf = new Uint8Array(1);
-  let out = "";
+  const typed: number[] = [];
   try {
     while (true) {
       const n = await Deno.stdin.read(buf);
       if (n === null) break;
       const c = buf[0];
       if (c === 3) Deno.exit(130); // Ctrl-C
+      typed.push(c);
       if (c === 13 || c === 10) break;
-      if (c === 127 || c === 8) out = out.slice(0, -1);
-      else out += String.fromCharCode(c);
     }
   } finally {
     Deno.stdin.setRaw(false);
     await Deno.stdout.write(enc.encode("\n"));
   }
-  return out;
+  return typedText(new Uint8Array(typed));
 }
 
 const args = parseArgs(Deno.args, { string: ["url", "name", "email"] });

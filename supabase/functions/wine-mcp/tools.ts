@@ -5,7 +5,14 @@ import { friendlyError } from "./errors.ts";
 import { fetchPhoto } from "./photo_fetch.ts";
 import { storeLabelPhoto } from "./upload.ts";
 
-type RpcResult = { data: unknown; error: { message: string } | null };
+type RpcResult = { data: unknown; error: { message: string; details?: string | null } | null };
+
+/** An error code from the database or fetcher, with an optional detail such as a field name. */
+class ToolError extends Error {
+  constructor(message: string, readonly details?: string | null) {
+    super(message);
+  }
+}
 
 /** The parts of a Supabase client the tools use (kept small so tests can fake it). */
 export interface Db {
@@ -49,12 +56,14 @@ export type ToolResult = {
 };
 
 const MAX_INLINE_IMAGE = 1024 * 1024;
+/** Image types every target assistant can show inline. */
+const INLINE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 /** Call an RPC; throw Error(<code>) on failure. Undefined args are left out. */
 async function call(db: Db, fn: string, args: Record<string, unknown> = {}): Promise<unknown> {
   const clean = Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined));
   const { data, error } = await db.rpc(fn, clean);
-  if (error) throw new Error(error.message);
+  if (error) throw new ToolError(error.message, error.details);
   return data;
 }
 
@@ -197,8 +206,8 @@ export const tools: ToolDef[] = [
       "Correct a wine's details (specs, vintage, name…). Set specs_verified true once a person has checked them. Every change is logged.",
     input: {
       wine_id: wineId,
-      changes: z.record(z.unknown()).describe(
-        "Fields to change: producer, name, vintage, color, country, region, appellation, grapes, abv, style, drink_from, drink_until, pairings, description, specs_verified.",
+      changes: wineDetails.extend({ specs_verified: z.boolean() }).partial().strict().describe(
+        "Only the fields to change: producer, name, vintage, color, country, region, appellation, grapes, abv, style, drink_from, drink_until, pairings, description, specs_verified.",
       ),
     },
     run: async (ctx, i) => ({
@@ -234,7 +243,8 @@ export const tools: ToolDef[] = [
   },
   {
     name: "undo_last",
-    description: "Undo the caller's own most recent add, drink or correction.",
+    description:
+      "Undo the caller's own most recent stock change (a purchase, a drink or a correction). Reviews are not undone this way; change them with review_wine. Always tell the user which wine and event was undone.",
     input: {},
     run: async (ctx) => ({ json: await call(ctx.db, "undo_last") as Record<string, unknown> }),
   },
@@ -279,14 +289,18 @@ export async function runTool(ctx: ToolCtx, tool: ToolDef, input: unknown): Prom
     const out = await tool.run(ctx, parsed.data);
     const content: ToolResult["content"] = [{ type: "text", text: JSON.stringify(out.json) }];
     if (out.image) {
-      if (out.image.bytes.length <= MAX_INLINE_IMAGE) {
+      if (out.image.bytes.length <= MAX_INLINE_IMAGE && INLINE_TYPES.includes(out.image.mimeType)) {
         content.push({ type: "image", data: encodeBase64(out.image.bytes), mimeType: out.image.mimeType });
       } else {
-        content.push({ type: "text", text: `The photo is large; view it here: ${out.json.photo_url ?? "(no link)"}` });
+        content.push({
+          type: "text",
+          text: `Photo saved. It can't be shown here; view it at: ${out.json.photo_url ?? "(no link)"}`,
+        });
       }
     }
     return { content, structuredContent: out.json };
   } catch (e) {
-    return { content: [{ type: "text", text: friendlyError((e as Error).message) }], isError: true };
+    const err = e as ToolError;
+    return { content: [{ type: "text", text: friendlyError(err.message, err.details) }], isError: true };
   }
 }
