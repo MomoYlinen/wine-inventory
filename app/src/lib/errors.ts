@@ -23,6 +23,11 @@ const TEXTS: Record<string, string> = {
   read_limit: 'Päivän lukuraja on täynnä. Täytä tiedot itse tai kokeile huomenna.',
   fetch_limit: 'Kuvaa ei voitu hakea.',
   network: 'Yhteys katkesi. Yritä uudelleen.',
+  chat_cut: 'Yhteys katkesi kesken vastauksen.',
+  chat_limit: 'Tämän päivän kysymykset on käytetty. Uusia voi kysyä taas huomenna.',
+  chat_too_long: 'Keskustelu on jo pitkä. Aloita uusi, niin jatketaan.',
+  chat_failed: 'Vastausta ei saatu. Yritä uudelleen.',
+  chat_offline: 'Viiniapuri vaatii yhteyden.',
   session_expired: 'Kirjautuminen on vanhentunut. Kirjaudu uudelleen.',
 };
 
