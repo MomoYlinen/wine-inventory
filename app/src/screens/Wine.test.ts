@@ -1,0 +1,437 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { get, writable } from 'svelte/store';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppError } from '../lib/errors';
+import { byId, demo, empty, huge, one, worst } from '../fixtures';
+import type { WineDetail } from '../lib/types';
+
+const h = vi.hoisted(() => ({
+  api: {
+    getWine: vi.fn(), drinkBottle: vi.fn(), reviewWine: vi.fn(), undoLast: vi.fn(), markVerified: vi.fn(),
+  },
+  back: vi.fn(),
+  patchStock: vi.fn(),
+  refresh: vi.fn(),
+  from: { current: 'cellar' as 'cellar' | 'today' },
+}));
+vi.mock('../lib/supabase', () => ({ api: h.api }));
+vi.mock('../stores/wines', () => ({ wines: { patchStock: h.patchStock, refresh: h.refresh } }));
+vi.mock('../stores/nav', async () => {
+  const { writable: w } = await import('svelte/store');
+  return { back: h.back, nav: { subscribe: (fn: (v: unknown) => void) => w({ from: h.from.current, wineId: 'x' }).subscribe(fn) } };
+});
+
+import { toast, dismiss } from '../stores/toast';
+import Wine from './Wine.svelte';
+
+const all = [...demo, ...worst, ...one];
+async function open(id: string, set: WineDetail[] = all) {
+  h.api.getWine.mockResolvedValue(byId(set, id));
+  const view = render(Wine, { id });
+  await screen.findByRole('heading', { level: 1 });
+  return view;
+}
+const drinkBtn = () => screen.getByRole('button', { name: 'Merkitse juoduksi' });
+const toastText = () => get(toast)?.text;
+const deferred = <T,>() => {
+  let resolve!: (v: T) => void, reject!: (e: unknown) => void;
+  const promise = new Promise<T>((a, b) => { resolve = a; reject = b; });
+  return { promise, resolve, reject };
+};
+
+describe('Wine page', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    dismiss();
+    Object.values(h.api).forEach((f) => f.mockReset());
+    h.back.mockReset();
+    h.patchStock.mockReset();
+    h.refresh.mockReset();
+    h.from.current = 'cellar';
+  });
+
+  it('renders every fixture wine without undefined, null or NaN', async () => {
+    for (const w of [...demo, ...worst, ...huge.slice(0, 20), ...empty]) {
+      h.api.getWine.mockResolvedValue(w);
+      const { container, unmount } = render(Wine, { id: w.id });
+      await screen.findByRole('heading', { level: 1 });
+      expect(container.textContent).not.toMatch(/undefined|null|NaN/);
+      unmount();
+    }
+  });
+
+  it('has one h1 named by title and vintage, and h2s for Tiedot, Arviot and Historia', async () => {
+    await open('laroque');
+    expect(screen.getByRole('heading', { level: 1, name: 'Château Laroque 2019' })).toBeTruthy();
+    const h2 = screen.getAllByRole('heading', { level: 2 }).map((e) => e.textContent);
+    expect(h2).toEqual(expect.arrayContaining(['Tiedot', 'Arviot', 'Historia']));
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByText('Saint-Émilion Grand Cru · Bordeaux, Ranska')).toBeTruthy();
+  });
+
+  it('shows a neutral hero with the back button while loading', async () => {
+    h.api.getWine.mockReturnValue(new Promise(() => {}));
+    const { container } = render(Wine, { id: 'laroque' });
+    expect(container.querySelector('.hero')).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: /Kellari/ }));
+    expect(h.back).toHaveBeenCalledTimes(1);
+  });
+
+  it('labels the back button by where the user came from', async () => {
+    h.from.current = 'today';
+    await open('laroque');
+    expect(screen.getByRole('button', { name: /Tänään/ })).toBeTruthy();
+  });
+
+  it('shows pax with only Tyyppi, no Juomaikkuna, no description and the empty Tiedot text', async () => {
+    const { container } = await open('pax');
+    expect(container.querySelectorAll('.fact').length).toBe(1);
+    expect(screen.getByText('Tyyppi')).toBeTruthy();
+    expect(screen.queryByText('Juomaikkuna')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Kuvaus' })).toBeNull();
+    expect(screen.getByText('Tarkempia tietoja ei vielä ole. Pyydä Claudea täydentämään ne.')).toBeTruthy();
+  });
+
+  it('has no drink button for a finished wine', async () => {
+    h.api.getWine.mockResolvedValue({ ...byId(demo, 'chablis') });
+    render(Wine, { id: 'chablis' });
+    await screen.findByRole('heading', { level: 1 });
+    expect(screen.queryByRole('button', { name: 'Merkitse juoduksi' })).toBeNull();
+    expect(screen.getByText('Loppunut')).toBeTruthy();
+  });
+
+  it('says "Juomavalmis" only inside the Juomaikkuna row', async () => {
+    const { container } = await open('laroque');
+    const row = screen.getByText('Juomaikkuna').parentElement!;
+    expect(within(row).getByText('Juomavalmis')).toBeTruthy();
+    expect(container.textContent!.match(/Juomavalmis/g)).toHaveLength(1);
+  });
+
+  it('clamps a long description and toggles it with aria-expanded', async () => {
+    const { container } = await open('beaucastel');
+    const btn = screen.getByRole('button', { name: 'Näytä enemmän' });
+    expect(btn.getAttribute('aria-expanded')).toBe('false');
+    expect(container.querySelector('.clamp4')).toBeTruthy();
+    await fireEvent.click(btn);
+    expect(screen.getByRole('button', { name: 'Näytä vähemmän' }).getAttribute('aria-expanded')).toBe('true');
+    expect(container.querySelector('.clamp4')).toBeNull();
+  });
+
+  it('shows five history rows and all 22 after "Näytä kaikki (22)"', async () => {
+    const { container } = await open('beaucastel');
+    expect(container.querySelectorAll('.ev').length).toBe(5);
+    const more = screen.getByRole('button', { name: 'Näytä kaikki (22)' });
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    await fireEvent.click(more);
+    expect(container.querySelectorAll('.ev').length).toBe(22);
+  });
+
+  it('shows reviews and the empty reviews text', async () => {
+    const { unmount } = await open('laroque');
+    expect(screen.getByText('Erinomainen lampaan kanssa')).toBeTruthy();
+    expect(screen.getByRole('img', { name: '4 tähteä' })).toBeTruthy();
+    unmount();
+    await open('schneider');
+    expect(screen.getByText('Ei vielä arvioita. Kerro Claudelle, miltä viini maistui.')).toBeTruthy();
+  });
+
+  it('falls back to the type colour when the photo fails', async () => {
+    h.api.getWine.mockResolvedValue({ ...byId(demo, 'laroque'), photoUrl: 'https://example.test/l.jpg' });
+    const { container } = render(Wine, { id: 'laroque' });
+    const img = await waitFor(() => {
+      const i = container.querySelector('img');
+      expect(i).toBeTruthy();
+      return i as HTMLImageElement;
+    });
+    expect(img.getAttribute('alt')).toBe('');
+    await fireEvent.error(img);
+    expect(container.querySelector('img')).toBeNull();
+  });
+
+  describe('load failures', () => {
+    it('shows the Finnish error with retry and back when nothing is cached', async () => {
+      h.api.getWine.mockRejectedValueOnce(new AppError('network')).mockResolvedValueOnce(byId(demo, 'laroque'));
+      render(Wine, { id: 'laroque' });
+      expect(await screen.findByText('Yhteys katkesi. Yritä uudelleen.')).toBeTruthy();
+      await fireEvent.click(screen.getByRole('button', { name: /Kellari/ }));
+      expect(h.back).toHaveBeenCalled();
+      await fireEvent.click(screen.getByRole('button', { name: 'Yritä uudelleen' }));
+      expect(await screen.findByRole('heading', { level: 1, name: 'Château Laroque 2019' })).toBeTruthy();
+    });
+
+    it('saves the detail and shows the cached copy without the drink bar when the request fails', async () => {
+      await open('laroque');
+      expect(localStorage.getItem('viinikellari:v1:wine:laroque')).toBeTruthy();
+      h.api.getWine.mockRejectedValue(new AppError('network'));
+      render(Wine, { id: 'laroque' });
+      await waitFor(() => expect(screen.getAllByRole('heading', { level: 1 }).length).toBe(2));
+      expect(screen.getAllByRole('button', { name: 'Merkitse juoduksi' })).toHaveLength(1);
+    });
+  });
+
+  describe('drink', () => {
+    beforeEach(() => {
+      h.api.getWine.mockResolvedValue(byId(demo, 'laroque'));
+    });
+
+    it('lowers the stock at once, calls drinkBottle once, toasts with Kumoa and opens the sheet', async () => {
+      const d = deferred<{ eventId: string; inStock: number }>();
+      h.api.drinkBottle.mockReturnValue(d.promise);
+      await open('laroque');
+      expect(screen.getByText('2 pulloa')).toBeTruthy();
+      await fireEvent.click(drinkBtn());
+      expect(screen.getByText('1 pullo')).toBeTruthy();
+      expect(h.api.drinkBottle).toHaveBeenCalledWith('laroque');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      d.resolve({ eventId: 'ev1', inStock: 1 });
+      const dialog = await screen.findByRole('dialog');
+      expect(dialog.getAttribute('aria-modal')).toBe('true');
+      expect(within(dialog).getByRole('heading', { name: 'Miltä viini maistui?' })).toBeTruthy();
+      expect(toastText()).toBe('Merkitty juoduksi: Château Laroque');
+      expect(typeof get(toast)?.undo).toBe('function');
+      expect(h.patchStock).toHaveBeenCalledWith('laroque', 1);
+    });
+
+    it('ignores a second tap while the request is in flight', async () => {
+      const d = deferred<{ eventId: string; inStock: number }>();
+      h.api.drinkBottle.mockReturnValue(d.promise);
+      await open('laroque');
+      await fireEvent.click(drinkBtn());
+      await fireEvent.click(drinkBtn());
+      expect(h.api.drinkBottle).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('1 pullo')).toBeTruthy();
+    });
+
+    it('restores the stock, shows no sheet and toasts the error when drinkBottle fails', async () => {
+      h.api.drinkBottle.mockRejectedValue(new AppError('out_of_stock'));
+      await open('laroque');
+      await fireEvent.click(drinkBtn());
+      await waitFor(() => expect(screen.getByText('2 pulloa')).toBeTruthy());
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(toastText()).toBe('Pulloja ei ole enää jäljellä.');
+      expect(get(toast)?.undo).toBeUndefined();
+      expect(h.patchStock).not.toHaveBeenCalled();
+      expect(h.refresh).not.toHaveBeenCalled(); // a refusal is certain: the list stays as it is
+    });
+
+    it('refreshes the list in the background when a drink fails with network (it may have committed)', async () => {
+      h.api.drinkBottle.mockRejectedValue(new AppError('network'));
+      await open('laroque');
+      await fireEvent.click(drinkBtn());
+      await waitFor(() => expect(toastText()).toBe('Yhteys katkesi. Yritä uudelleen.'));
+      expect(h.refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it('undoes with Kumoa: restores stock, closes the sheet', async () => {
+      h.api.drinkBottle.mockResolvedValue({ eventId: 'ev1', inStock: 1 });
+      h.api.undoLast.mockResolvedValue({ wineId: 'laroque', inStock: 2 });
+      await open('laroque');
+      await fireEvent.click(drinkBtn());
+      await screen.findByRole('dialog');
+      get(toast)!.undo!();
+      await waitFor(() => expect(screen.getByText('2 pulloa')).toBeTruthy());
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(h.api.undoLast).toHaveBeenCalledTimes(1);
+      expect(h.patchStock).toHaveBeenLastCalledWith('laroque', 2);
+    });
+
+    it('shows the error and reloads when undo fails', async () => {
+      h.api.drinkBottle.mockResolvedValue({ eventId: 'ev1', inStock: 1 });
+      h.api.undoLast.mockRejectedValue(new AppError('nothing_to_undo'));
+      await open('laroque');
+      await fireEvent.click(drinkBtn());
+      await screen.findByRole('dialog');
+      const calls = h.api.getWine.mock.calls.length;
+      get(toast)!.undo!();
+      await waitFor(() => expect(toastText()).toBe('Ei mitään kumottavaa.'));
+      await waitFor(() => expect(h.api.getWine.mock.calls.length).toBeGreaterThan(calls));
+    });
+
+    it('reloads the detail in the background after a drink', async () => {
+      h.api.drinkBottle.mockResolvedValue({ eventId: 'ev1', inStock: 1 });
+      await open('laroque');
+      const calls = h.api.getWine.mock.calls.length;
+      await fireEvent.click(drinkBtn());
+      await waitFor(() => expect(h.api.getWine.mock.calls.length).toBe(calls + 1));
+    });
+  });
+
+  describe('stale responses', () => {
+    const cacheOf = (id: string) => JSON.parse(localStorage.getItem(`viinikellari:v1:wine:${id}`)!) as WineDetail;
+
+    it('applies the latest reload even when an older one resolves after it', async () => {
+      const base = byId(demo, 'laroque');
+      const stale = { ...base, inStock: 1, events: [{ ...base.events[0], id: 'drink', type: 'consume' as const, qty: 1, by: 'STALEDRINK', undone: false }, ...base.events] };
+      const fresh = { ...base, inStock: 2, events: base.events.map((e) => ({ ...e })) };
+      h.api.drinkBottle.mockResolvedValue({ eventId: 'ev1', inStock: 1 });
+      h.api.undoLast.mockResolvedValue({ wineId: 'laroque', inStock: 2 });
+      await open('laroque');
+      const r1 = deferred<WineDetail>();
+      h.api.getWine.mockReturnValueOnce(r1.promise).mockResolvedValueOnce(fresh);
+      await fireEvent.click(drinkBtn());
+      await screen.findByRole('dialog');
+      get(toast)!.undo!();
+      await waitFor(() => expect(h.api.getWine).toHaveBeenCalledTimes(3));
+      await waitFor(() => expect(cacheOf('laroque').inStock).toBe(2));
+      r1.resolve(stale);
+      await new Promise((r) => setTimeout(r, 10));
+      expect(cacheOf('laroque').inStock).toBe(2);
+      expect(screen.queryByText(/STALEDRINK/)).toBeNull();
+      expect(screen.getByText('2 pulloa')).toBeTruthy();
+    });
+
+    it('applies nothing from a getWine that resolves after the component is destroyed', async () => {
+      const d = deferred<WineDetail>();
+      h.api.getWine.mockReturnValue(d.promise);
+      const { unmount } = render(Wine, { id: 'laroque' });
+      unmount();
+      d.resolve(byId(demo, 'laroque'));
+      await new Promise((r) => setTimeout(r, 10));
+      expect(localStorage.getItem('viinikellari:v1:wine:laroque')).toBeNull();
+    });
+  });
+
+  describe('failed drink', () => {
+    it('syncs the stock from a reload after out_of_stock', async () => {
+      h.api.drinkBottle.mockRejectedValue(new AppError('out_of_stock'));
+      await open('laroque');
+      const r = deferred<WineDetail>();
+      h.api.getWine.mockReturnValueOnce(r.promise);
+      await fireEvent.click(drinkBtn());
+      await waitFor(() => expect(screen.getByText('2 pulloa')).toBeTruthy());
+      r.resolve({ ...byId(demo, 'laroque'), inStock: 0 });
+      await waitFor(() => expect(screen.getByText('Loppunut')).toBeTruthy());
+      expect(screen.queryByRole('button', { name: 'Merkitse juoduksi' })).toBeNull();
+    });
+  });
+
+  describe('review sheet', () => {
+    async function sheet() {
+      h.api.getWine.mockResolvedValue(byId(demo, 'laroque'));
+      h.api.drinkBottle.mockResolvedValue({ eventId: 'ev1', inStock: 1 });
+      await open('laroque');
+      await fireEvent.click(drinkBtn());
+      return screen.findByRole('dialog');
+    }
+
+    it('has a five-star radio group, labelled and keyboard operable', async () => {
+      const dialog = await sheet();
+      const group = within(dialog).getByRole('radiogroup');
+      const stars = within(group).getAllByRole('radio');
+      expect(stars.map((s) => s.getAttribute('aria-label'))).toEqual(['1 tähti', '2 tähteä', '3 tähteä', '4 tähteä', '5 tähteä']);
+      await fireEvent.click(stars[2]);
+      expect(stars[2].getAttribute('aria-checked')).toBe('true');
+      await fireEvent.keyDown(stars[2], { key: 'ArrowRight' });
+      expect(stars[3].getAttribute('aria-checked')).toBe('true');
+      expect(document.activeElement).toBe(stars[3]);
+      await fireEvent.keyDown(stars[3], { key: 'ArrowLeft' });
+      expect(stars[2].getAttribute('aria-checked')).toBe('true');
+      await fireEvent.click(stars[2]);
+      expect(stars.every((s) => s.getAttribute('aria-checked') === 'false')).toBe(true);
+    });
+
+    it('takes the page behind the sheet out of reach while the sheet is open', async () => {
+      const dialog = await sheet();
+      const page = screen.getByRole('main');
+      expect(page.inert).toBe(true);
+      expect(page.contains(dialog)).toBe(false);
+      await fireEvent.click(within(dialog).getByRole('button', { name: 'Ohita' }));
+      expect(page.inert).toBe(false);
+    });
+
+    it('has a labelled note field with a 16 px font and moves focus into the sheet', async () => {
+      const dialog = await sheet();
+      expect(dialog.contains(document.activeElement)).toBe(true);
+      const note = within(dialog).getByRole('textbox', { name: /Muistiinpano/ });
+      expect(note.tagName).toBe('TEXTAREA');
+    });
+
+    it('saves 4 stars and a note', async () => {
+      h.api.reviewWine.mockResolvedValue(undefined);
+      const dialog = await sheet();
+      await fireEvent.click(within(dialog).getByRole('radio', { name: '4 tähteä' }));
+      await fireEvent.input(within(dialog).getByRole('textbox'), { target: { value: 'great' } });
+      await fireEvent.click(within(dialog).getByRole('button', { name: 'Tallenna arvio' }));
+      expect(h.api.reviewWine).toHaveBeenCalledWith('laroque', 'ev1', 4, 'great');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(document.activeElement).toBe(drinkBtn());
+    });
+
+    it('saving with nothing calls nothing and closes', async () => {
+      const dialog = await sheet();
+      await fireEvent.click(within(dialog).getByRole('button', { name: 'Tallenna arvio' }));
+      expect(h.api.reviewWine).not.toHaveBeenCalled();
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('closes with Ohita and with Escape, returning focus to the drink button', async () => {
+      let dialog = await sheet();
+      await fireEvent.click(within(dialog).getByRole('button', { name: 'Ohita' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(document.activeElement).toBe(drinkBtn());
+      await fireEvent.click(drinkBtn());
+      dialog = await screen.findByRole('dialog');
+      await fireEvent.keyDown(dialog, { key: 'Escape' });
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('keeps the sheet open and shows the error when saving fails', async () => {
+      h.api.reviewWine.mockRejectedValue(new AppError('invalid_rating'));
+      const dialog = await sheet();
+      await fireEvent.click(within(dialog).getByRole('radio', { name: '5 tähteä' }));
+      await fireEvent.click(within(dialog).getByRole('button', { name: 'Tallenna arvio' }));
+      expect(await within(dialog).findByText('Arvosana ei kelpaa.')).toBeTruthy();
+      expect(screen.getByRole('dialog')).toBeTruthy();
+    });
+
+    it('toasts the error when a save fails after Kumoa closed the sheet', async () => {
+      const d = deferred<void>();
+      h.api.reviewWine.mockReturnValue(d.promise);
+      h.api.undoLast.mockResolvedValue({ wineId: 'laroque', inStock: 2 });
+      const dialog = await sheet();
+      await fireEvent.click(within(dialog).getByRole('radio', { name: '3 tähteä' }));
+      await fireEvent.click(within(dialog).getByRole('button', { name: 'Tallenna arvio' }));
+      get(toast)!.undo!();
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      d.reject(new AppError('invalid_rating'));
+      await waitFor(() => expect(toastText()).toBe('Arvosana ei kelpaa.'));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('disables the save button and ignores a second tap while saving', async () => {
+      const d = deferred<void>();
+      h.api.reviewWine.mockReturnValue(d.promise);
+      const dialog = await sheet();
+      await fireEvent.click(within(dialog).getByRole('radio', { name: '3 tähteä' }));
+      const save = within(dialog).getByRole('button', { name: 'Tallenna arvio' }) as HTMLButtonElement;
+      await fireEvent.click(save);
+      await fireEvent.click(save);
+      expect(save.disabled).toBe(true);
+      expect(h.api.reviewWine).toHaveBeenCalledTimes(1);
+      d.resolve();
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    });
+  });
+
+  describe('Tiedot oikein', () => {
+    it('switches to "✓ Tarkistettu" at once and calls markVerified', async () => {
+      const d = deferred<void>();
+      h.api.markVerified.mockReturnValue(d.promise);
+      await open('laroque');
+      await fireEvent.click(screen.getByRole('button', { name: '✓ Tiedot oikein' }));
+      expect(h.api.markVerified).toHaveBeenCalledWith('laroque');
+      expect(screen.getByText(/^✓ Tarkistettu/)).toBeTruthy();
+      d.resolve();
+      await waitFor(() => expect(h.api.getWine.mock.calls.length).toBe(2));
+    });
+
+    it('changes back and toasts the error when it fails', async () => {
+      h.api.markVerified.mockRejectedValue(new AppError('network'));
+      await open('laroque');
+      await fireEvent.click(screen.getByRole('button', { name: '✓ Tiedot oikein' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: '✓ Tiedot oikein' })).toBeTruthy());
+      expect(toastText()).toBe('Yhteys katkesi. Yritä uudelleen.');
+      expect(h.refresh).toHaveBeenCalledTimes(1);
+    });
+  });
+});

@@ -1,7 +1,7 @@
 import { assert, assertEquals } from "@std/assert";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { buildServer, CARD_URI } from "./server.ts";
+import { buildServer, CARD_URI, SERVER_INSTRUCTIONS } from "./server.ts";
 import type { ToolCtx } from "./tools.ts";
 import type { Env } from "./env.ts";
 
@@ -12,7 +12,7 @@ const env: Env = {
   serviceRoleKey: "service",
   functionUrl: "https://x.supabase.co/functions/v1/wine-mcp",
   uploadPageUrl: "https://u.example/upload/",
-  webOrigin: "https://u.example",
+  webOrigins: ["https://u.example"],
 };
 const noDb = { rpc: () => Promise.resolve({ data: null, error: null }), storage: { from: () => ({}) } };
 // deno-lint-ignore no-explicit-any
@@ -45,4 +45,9 @@ Deno.test("the wine card is an MCP Apps HTML view that may load photos from Supa
   assert(c.text.includes("ui/notifications/tool-result"), "card listens for tool results");
   assertEquals(c._meta?.ui?.csp?.resourceDomains, ["https://x.supabase.co"]);
   await client.close();
+});
+
+Deno.test("instructions ask for Finnish specs and forbid guessed prices", () => {
+  assert(SERVER_INSTRUCTIONS.includes("in Finnish"));
+  assert(SERVER_INSTRUCTIONS.includes("Never guess a price"));
 });

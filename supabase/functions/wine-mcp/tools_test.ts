@@ -10,7 +10,7 @@ const env: Env = {
   serviceRoleKey: "service",
   functionUrl: "https://x.supabase.co/functions/v1/wine-mcp",
   uploadPageUrl: "https://u.example/upload/",
-  webOrigin: "https://u.example",
+  webOrigins: ["https://u.example"],
 };
 
 type Call = { fn: string; args: Record<string, unknown> };
@@ -136,6 +136,22 @@ Deno.test("update_wine rejects a grapes value that isn't a list, before the data
   const r = await runTool(ctx, tool("update_wine"), { wine_id: "w1", changes: { grapes: "Merlot 80%" } });
   assertEquals(r.isError, true);
   assertEquals(db.calls.length, 0);
+});
+
+Deno.test("update_wine rejects an unknown price source, before the database", async () => {
+  const { ctx, db } = ctxWith(ok({ changed: [] }));
+  const r = await runTool(ctx, tool("update_wine"), { wine_id: "w1", changes: { ref_price_source: "vivino" } });
+  assertEquals(r.isError, true);
+  assertEquals(db.calls.length, 0);
+});
+
+Deno.test("update_wine accepts a known price source and reaches the database", async () => {
+  const { ctx, db } = ctxWith(ok({ changed: ["ref_price_source"] }));
+  const r = await runTool(ctx, tool("update_wine"), { wine_id: "w1", changes: { ref_price_source: "alko" } });
+  assertEquals(r.isError ?? false, false);
+  assertEquals(db.calls.length, 1);
+  assertEquals(db.calls[0].fn, "update_wine");
+  assertEquals((db.calls[0].args.p_changes as Record<string, unknown>).ref_price_source, "alko");
 });
 
 Deno.test("update_wine names an unknown field", async () => {

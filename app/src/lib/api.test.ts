@@ -1,0 +1,359 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createApi, READ_LABEL_TIMEOUT_MS, RPC_TIMEOUT_MS, UPLOAD_TIMEOUT_MS, withTimeout, type ApiClient } from './api';
+import { AppError } from './errors';
+
+const cfg = { supabaseUrl: 'http://x', publishableKey: 'k', functionUrl: 'http://fn/wine-mcp' };
+
+interface Fake { client: ApiClient; signOuts: unknown[]; calls: { fn: string; args: unknown }[]; signed: string[][]; singles: string[] }
+function fake(opts: {
+  rpc?: Record<string, { data?: unknown; error?: { message: string; code?: string } | Error }>;
+  session?: { access_token: string; user: { id: string } } | null;
+  member?: { id: string; name: string } | null;
+  signFails?: boolean;
+} = {}): Fake {
+  const signOuts: unknown[] = []; const calls: Fake['calls'] = []; const signed: string[][] = []; const singles: string[] = [];
+  const session = opts.session === undefined ? { access_token: 'tok', user: { id: 'u1' } } : opts.session;
+  const client = {
+    rpc: async (fn: string, args: unknown) => {
+      calls.push({ fn, args });
+      const r = opts.rpc?.[fn] ?? { data: null };
+      if (r.error instanceof Error) throw r.error;
+      return { data: r.data ?? null, error: r.error ?? null };
+    },
+    from: (table: string) => ({ select: () => ({ eq: (col: string, v: string) => ({
+      maybeSingle: async () => { calls.push({ fn: `from:${table}`, args: [col, v] }); return { data: opts.member ?? null, error: null }; },
+    }) }) }),
+    auth: { getSession: async () => ({ data: { session } }), signOut: async (o: unknown) => { signOuts.push(o); return {}; } },
+    storage: { from: (b: string) => ({
+      createSignedUrls: async (paths: string[]) => {
+        signed.push(paths);
+        return opts.signFails ? { data: null, error: { message: 'x' } }
+          : { data: paths.map((p) => ({ path: p, signedUrl: `https://signed/${p}` })), error: null };
+      },
+      createSignedUrl: async (p: string) => {
+        singles.push(`${b}/${p}`);
+        return opts.signFails ? { data: null, error: { message: 'x' } } : { data: { signedUrl: `https://signed/${p}` }, error: null };
+      },
+    }) },
+  } as unknown as ApiClient;
+  return { client, calls, signed, singles, signOuts };
+}
+
+const row = (o: Record<string, unknown> = {}) => ({
+  wine_id: 'w1', producer: 'P', name: 'N', vintage: 2019, color: 'sparkling', country: 'FR', region: 'R', appellation: null,
+  in_stock: 3, specs_verified: true, label_photo_path: null, last_purchase_at: '2026-01-02T00:00:00Z', ...o,
+});
+
+describe('listWines', () => {
+  it('calls list_wines, maps rows and signs all photos in one call', async () => {
+    const f = fake({ rpc: { list_wines: { data: [row({ label_photo_path: 'w1.jpg' }), row({ wine_id: 'w2', color: 'rosé' }), row({ wine_id: 'w3', label_photo_path: 'w3.png' })] } } });
+    const list = await createApi(f.client, cfg).listWines(true);
+    expect(f.calls[0]).toEqual({ fn: 'list_wines', args: { p_include_finished: true } });
+    expect(f.signed).toEqual([['w1.jpg', 'w3.png']]);
+    expect(list[0]).toMatchObject({ id: 'w1', type: 'spark', inStock: 3, specsVerified: true, photoPath: 'w1.jpg', photoUrl: 'https://signed/w1.jpg', lastPurchaseAt: '2026-01-02T00:00:00Z' });
+    expect(list[1]).toMatchObject({ type: 'rose', photoPath: null, photoUrl: null });
+  });
+  it('does not sign when there are no photos, and survives a signing failure', async () => {
+    const none = fake({ rpc: { list_wines: { data: [row()] } } });
+    await createApi(none.client, cfg).listWines(false);
+    expect(none.signed).toEqual([]);
+    const bad = fake({ signFails: true, rpc: { list_wines: { data: [row({ label_photo_path: 'a.jpg' })] } } });
+    expect((await createApi(bad.client, cfg).listWines(false))[0].photoUrl).toBeNull();
+  });
+});
+
+const detail = (o: Record<string, unknown> = {}) => ({
+  wine: { id: 'w1', producer: 'P', name: 'N', vintage: 2019, color: 'red', country: 'IT', region: 'R', appellation: 'A',
+    grapes: [{ grape: 'Nebbiolo', percent: 100 }, 'Barbera'], abv: '13.5', style: 's', drink_from: 2024, drink_until: 2030,
+    pairings: ['lamb'], description: 'd', specs_verified: false, label_photo_path: 'w1.jpg', merged_into: null,
+    ref_price: '19.90', ref_price_currency: 'EUR', ref_price_source: 'alko', ref_price_url: 'u', ref_price_checked_at: '2026-05-01', ...(o.wine as object) },
+  in_stock: 2, merged_into: null,
+  events: [
+    { id: 'e3', type: 'adjust', qty_delta: -2, price: null, by: 'A', occurred_at: '2026-03-01', undone: false },
+    { id: 'e2', type: 'consume', qty_delta: -1, price: null, by: 'B', occurred_at: '2026-02-01', undone: false },
+    { id: 'e1', type: 'purchase', qty_delta: 4, price: '12.50', by: 'A', occurred_at: '2026-01-01', undone: false },
+  ],
+  reviews: [{ id: 'r1', by: 'A', rating: 4, note: 'hyvä', event_id: 'e2', created_at: 'x' }],
+  edits: [],
+});
+
+describe('getWine', () => {
+  it('maps events newest-first with qty rules, reviews, refPrice and signs the photo', async () => {
+    const f = fake({ rpc: { get_wine: { data: detail() } } });
+    const w = await createApi(f.client, cfg).getWine('w1');
+    expect(f.calls[0]).toEqual({ fn: 'get_wine', args: { p_wine_id: 'w1' } });
+    expect(w.events.map((e) => e.id)).toEqual(['e3', 'e2', 'e1']);
+    expect(w.events.map((e) => e.qty)).toEqual([-2, 1, 4]);
+    expect(w.events[2]).toMatchObject({ type: 'purchase', price: 12.5, by: 'A', at: '2026-01-01', undone: false });
+    expect(w.reviews).toEqual([{ by: 'A', rating: 4, note: 'hyvä', eventId: 'e2' }]);
+    expect(w.refPrice).toEqual({ amount: 19.9, source: 'alko', checkedAt: '2026-05-01' });
+    expect(w).toMatchObject({ type: 'red', inStock: 2, abv: 13.5, drinkFrom: 2024, photoUrl: 'https://signed/w1.jpg', lastPurchaseAt: '2026-01-01' });
+    expect(w.grapes).toEqual([{ grape: 'Nebbiolo', percent: 100 }, { grape: 'Barbera' }]);
+    expect(f.singles).toEqual(['labels/w1.jpg']);
+  });
+  it('gives refPrice null, and no photo, when the database has none', async () => {
+    const f = fake({ rpc: { get_wine: { data: detail({ wine: { ref_price: null, label_photo_path: null } }) } } });
+    const w = await createApi(f.client, cfg).getWine('w1');
+    expect(w.refPrice).toBeNull();
+    expect(w.photoUrl).toBeNull();
+    expect(f.singles).toEqual([]);
+  });
+  it('keeps a reference price without a source or date as null fields', async () => {
+    const f = fake({ rpc: { get_wine: { data: detail({ wine: { ref_price_source: null, ref_price_checked_at: null } }) } } });
+    const w = await createApi(f.client, cfg).getWine('w1');
+    expect(w.refPrice).toEqual({ amount: 19.9, source: null, checkedAt: null });
+  });
+  it('gives photoUrl null when signing fails instead of throwing', async () => {
+    const f = fake({ signFails: true, rpc: { get_wine: { data: detail() } } });
+    expect((await createApi(f.client, cfg).getWine('w1')).photoUrl).toBeNull();
+  });
+});
+
+describe('writes', () => {
+  it('drinkBottle maps the result', async () => {
+    const f = fake({ rpc: { drink_bottle: { data: { event_id: 'e', in_stock: 1 } } } });
+    expect(await createApi(f.client, cfg).drinkBottle('w1')).toEqual({ eventId: 'e', inStock: 1 });
+    expect(f.calls[0]).toEqual({ fn: 'drink_bottle', args: { p_wine_id: 'w1' } });
+  });
+  it('turns a database error into AppError with the code', async () => {
+    const f = fake({ rpc: { drink_bottle: { error: { message: 'out_of_stock' } } } });
+    const err = await createApi(f.client, cfg).drinkBottle('w1').catch((e) => e);
+    expect(err).toBeInstanceOf(AppError);
+    expect(err.code).toBe('out_of_stock');
+    expect(err.message).toBe('Pulloja ei ole enää jäljellä.');
+  });
+  it('maps a failure without a code, or a thrown fetch error, to network', async () => {
+    for (const error of [{ message: 'TypeError: Failed to fetch' }, new TypeError('Failed to fetch')]) {
+      const f = fake({ rpc: { drink_bottle: { error } } });
+      const err = await createApi(f.client, cfg).drinkBottle('w1').catch((e) => e);
+      expect(err.code).toBe('network');
+      expect(err.message).toBe('Yhteys katkesi. Yritä uudelleen.');
+    }
+  });
+  it('reviewWine passes rating, note and event; empty note becomes null', async () => {
+    const f = fake();
+    const api = createApi(f.client, cfg);
+    await api.reviewWine('w1', 'e1', 4, 'hyvä');
+    await api.reviewWine('w1', 'e1', null, '  ');
+    expect(f.calls[0].args).toEqual({ p_wine_id: 'w1', p_event_id: 'e1', p_rating: 4, p_note: 'hyvä' });
+    expect(f.calls[1].args).toEqual({ p_wine_id: 'w1', p_event_id: 'e1', p_rating: null, p_note: null });
+  });
+  it('undoLast returns the wine and stock', async () => {
+    const f = fake({ rpc: { undo_last: { data: { undone: { event_id: 'e', type: 'consume', qty_delta: -1, wine_id: 'w9', producer: 'P', name: 'N', vintage: 1 }, in_stock: 5 } } } });
+    expect(await createApi(f.client, cfg).undoLast()).toEqual({ wineId: 'w9', inStock: 5 });
+  });
+  it('markVerified sends specs_verified true', async () => {
+    const f = fake();
+    await createApi(f.client, cfg).markVerified('w1');
+    expect(f.calls[0]).toEqual({ fn: 'update_wine', args: { p_wine_id: 'w1', p_changes: { specs_verified: true } } });
+  });
+  it('addBottles sends only the given args and maps both result shapes', async () => {
+    const f = fake({ rpc: { add_bottles: { data: { status: 'created', wine_id: 'n1', in_stock: 2 } } } });
+    const api = createApi(f.client, cfg);
+    const wine = { producer: 'P', color: 'red' as const };
+    expect(await api.addBottles({ quantity: 2, wine, confirmNew: true })).toEqual({ status: 'created', wineId: 'n1', inStock: 2 });
+    expect(f.calls[0].args).toEqual({ p_quantity: 2, p_wine: wine, p_confirm_new: true });
+    const g = fake({ rpc: { add_bottles: { data: { status: 'possible_duplicates', candidates: [{ wine_id: 'c', producer: 'P', name: 'N', vintage: null, color: 'red', in_stock: 1 }] } } } });
+    const r = await createApi(g.client, cfg).addBottles({ quantity: 1, wineId: 'c' });
+    expect(g.calls[0].args).toEqual({ p_quantity: 1, p_wine_id: 'c' });
+    expect(r).toMatchObject({ status: 'possible_duplicates', candidates: [{ wine_id: 'c' }] });
+  });
+});
+
+describe('auth rejection and unclassified errors', () => {
+  const blob = new Blob(['x'], { type: 'image/png' });
+  it('signs out locally and throws session_expired on a JWT rejection', async () => {
+    for (const error of [{ code: 'PGRST301', message: 'JWT expired' }, { code: 'PGRST303', message: 'x' }, { message: 'Invalid JWT' }]) {
+      const f = fake({ rpc: { drink_bottle: { error } } });
+      const err = await createApi(f.client, cfg).drinkBottle('w1').catch((e) => e);
+      expect(err.code).toBe('session_expired');
+      expect(f.signOuts).toEqual([{ scope: 'local' }]);
+    }
+  });
+  it('readLabel and uploadLabel 401 responses do the same', async () => {
+    const f = fake({ rpc: { create_photo_upload_token: { data: 't' } } });
+    const fetchFn = vi.fn(async () => new Response(JSON.stringify({ error: 'x' }), { status: 401 }));
+    const api = createApi(f.client, cfg, fetchFn as unknown as typeof fetch);
+    expect((await api.readLabel(blob).catch((e) => e)).code).toBe('session_expired');
+    expect((await api.uploadLabel('w1', blob).catch((e) => e)).code).toBe('session_expired');
+    expect(f.signOuts).toEqual([{ scope: 'local' }, { scope: 'local' }]);
+  });
+  it('a failing signOut does not change the error', async () => {
+    const f = fake({ rpc: { drink_bottle: { error: { code: 'PGRST301', message: 'JWT expired' } } } });
+    (f.client.auth as unknown as { signOut: () => Promise<never> }).signOut = async () => { throw new Error('x'); };
+    expect((await createApi(f.client, cfg).drinkBottle('w1').catch((e) => e)).code).toBe('session_expired');
+  });
+  it('maps browser fetch failures to network and other unknown errors to generic, without signing out', async () => {
+    const net = fake({ rpc: { drink_bottle: { error: { message: 'TypeError: Failed to fetch' } } } });
+    expect((await createApi(net.client, cfg).drinkBottle('w1').catch((e) => e)).code).toBe('network');
+    const other = fake({ rpc: { drink_bottle: { error: { message: 'permission denied for table x' } } } });
+    const err = await createApi(other.client, cfg).drinkBottle('w1').catch((e) => e);
+    expect(err.code).toBe('generic');
+    expect(err.message).toBe('Jokin meni vikaan. Yritä uudelleen.');
+    const coded = fake({ rpc: { drink_bottle: { error: { message: 'out_of_stock' } } } });
+    await createApi(coded.client, cfg).drinkBottle('w1').catch(() => {});
+    expect(net.signOuts.length + other.signOuts.length + coded.signOuts.length).toBe(0);
+  });
+});
+
+describe('members', () => {
+  it('looks the member up by session user id, or null without a row or session', async () => {
+    const f = fake({ member: { id: 'm1', name: 'Anna' } });
+    expect(await createApi(f.client, cfg).currentMember()).toEqual({ id: 'm1', name: 'Anna' });
+    expect(f.calls[0]).toEqual({ fn: 'from:members', args: ['user_id', 'u1'] });
+    expect(await createApi(fake().client, cfg).currentMember()).toBeNull();
+    expect(await createApi(fake({ session: null }).client, cfg).currentMember()).toBeNull();
+  });
+});
+
+describe('Edge Function routes', () => {
+  const blob = new Blob(['x'], { type: 'image/png' });
+  const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+
+  it('readLabel sends bearer token and content type, returns the body', async () => {
+    const fetchFn = vi.fn(async () => reply(200, { status: 'unreadable' }));
+    const r = await createApi(fake().client, cfg, fetchFn as unknown as typeof fetch).readLabel(blob);
+    expect(r).toEqual({ status: 'unreadable' });
+    const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('http://fn/wine-mcp/read-label');
+    expect(init.method).toBe('POST');
+    expect(init.headers).toMatchObject({ Authorization: 'Bearer tok', 'content-type': 'image/png' });
+    expect(init.body).toBe(blob);
+  });
+  it('readLabel rejects with the server\'s Finnish message on non-2xx', async () => {
+    const msg = 'Päivän lukuraja on täynnä. Täytä tiedot itse tai kokeile huomenna.';
+    const fetchFn = vi.fn(async () => reply(429, { error: msg }));
+    const err = await createApi(fake().client, cfg, fetchFn as unknown as typeof fetch).readLabel(blob).catch((e) => e);
+    expect(err).toBeInstanceOf(AppError);
+    expect(err.message).toBe(msg);
+  });
+  it('readLabel without a session never calls fetch; a fetch failure is network', async () => {
+    const fetchFn = vi.fn();
+    const e1 = await createApi(fake({ session: null }).client, cfg, fetchFn as unknown as typeof fetch).readLabel(blob).catch((e) => e);
+    expect(e1.code).toBe('session_expired');
+    expect(fetchFn).not.toHaveBeenCalled();
+    const down = vi.fn(async () => { throw new TypeError('Failed to fetch'); });
+    const e2 = await createApi(fake().client, cfg, down as unknown as typeof fetch).readLabel(blob).catch((e) => e);
+    expect(e2.code).toBe('network');
+  });
+  it('readLabel falls back to the generic text when the error body is not JSON', async () => {
+    const fetchFn = vi.fn(async () => new Response('boom', { status: 500 }));
+    const err = await createApi(fake().client, cfg, fetchFn as unknown as typeof fetch).readLabel(blob).catch((e) => e);
+    expect(err.message).toBe('Jokin meni vikaan. Yritä uudelleen.');
+  });
+  it('uploadLabel gets a token then posts the blob to /upload?t=', async () => {
+    const f = fake({ rpc: { create_photo_upload_token: { data: 'a b/c' } } });
+    const fetchFn = vi.fn(async () => reply(200, { ok: true }));
+    await createApi(f.client, cfg, fetchFn as unknown as typeof fetch).uploadLabel('w1', blob);
+    expect(f.calls[0]).toEqual({ fn: 'create_photo_upload_token', args: { p_wine_id: 'w1' } });
+    const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('http://fn/wine-mcp/upload?t=a%20b%2Fc');
+    expect(init.headers).toEqual({ 'content-type': 'image/png' });
+    expect(init.body).toBe(blob);
+  });
+  it('shows the server text only for the statuses the routes use', async () => {
+    for (const status of [400, 401, 413, 429, 502, 503]) {
+      if (status === 401) continue; // 401 is session_expired, tested above
+      const fetchFn = vi.fn(async () => reply(status, { error: 'Palvelimen viesti.' }));
+      const err = await createApi(fake().client, cfg, fetchFn as unknown as typeof fetch).readLabel(blob).catch((e) => e);
+      expect(err.message, String(status)).toBe('Palvelimen viesti.');
+    }
+    for (const status of [403, 404, 405, 418, 500, 504]) {
+      const fetchFn = vi.fn(async () => reply(status, { error: 'Function not found' }));
+      const api = createApi(fake({ rpc: { create_photo_upload_token: { data: 't' } } }).client, cfg, fetchFn as unknown as typeof fetch);
+      const e1 = await api.readLabel(blob).catch((e) => e);
+      const e2 = await api.uploadLabel('w1', blob).catch((e) => e);
+      expect(e1.message, String(status)).toBe('Jokin meni vikaan. Yritä uudelleen.');
+      expect(e2.message, String(status)).toBe('Jokin meni vikaan. Yritä uudelleen.');
+    }
+  });
+  it('uploadLabel rejects with the server message on failure', async () => {
+    const f = fake({ rpc: { create_photo_upload_token: { data: 't' } } });
+    const fetchFn = vi.fn(async () => reply(400, { error: 'Kuva on liian suuri.' }));
+    const err = await createApi(f.client, cfg, fetchFn as unknown as typeof fetch).uploadLabel('w1', blob).catch((e) => e);
+    expect(err.message).toBe('Kuva on liian suuri.');
+  });
+});
+
+describe('timeouts', () => {
+  // jsdom's AbortSignal.timeout runs on real timers; route it through the (fake) setTimeout.
+  function fakeTimeoutSignals() {
+    vi.useFakeTimers();
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms: number) => {
+      const c = new AbortController();
+      setTimeout(() => c.abort(new DOMException('signal timed out', 'TimeoutError')), ms);
+      return c.signal;
+    });
+  }
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  /** A fetch that never answers; like the browser's, it rejects when its signal aborts. */
+  const hang = () => vi.fn((_u: unknown, init?: RequestInit) => new Promise<Response>((_, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(init.signal!.reason));
+  }));
+  const blob = new Blob(['x'], { type: 'image/png' });
+  const settled = (p: Promise<unknown>) => {
+    const box = { done: false, value: undefined as unknown };
+    p.then((v) => { box.done = true; box.value = v; }, (e) => { box.done = true; box.value = e; });
+    return box;
+  };
+
+  it('uses 20 s for RPCs, 60 s for reading a label and 30 s for uploading', () => {
+    expect(RPC_TIMEOUT_MS).toBe(20_000);
+    expect(READ_LABEL_TIMEOUT_MS).toBe(60_000);
+    expect(UPLOAD_TIMEOUT_MS).toBe(30_000);
+  });
+
+  it('withTimeout aborts a hung request after the given time', async () => {
+    fakeTimeoutSignals();
+    const f = hang();
+    const box = settled(withTimeout(f as unknown as typeof fetch, RPC_TIMEOUT_MS)('http://x/rest/v1/rpc/drink_bottle', { method: 'POST' }));
+    await vi.advanceTimersByTimeAsync(RPC_TIMEOUT_MS - 1);
+    expect(box.done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(box.done).toBe(true);
+    expect((box.value as Error).name).toBe('TimeoutError');
+  });
+
+  it('withTimeout keeps a caller\'s own abort signal working', async () => {
+    fakeTimeoutSignals();
+    const f = hang();
+    const own = new AbortController();
+    const box = settled(withTimeout(f as unknown as typeof fetch, RPC_TIMEOUT_MS)('http://x', { signal: own.signal }));
+    own.abort(new DOMException('mine', 'AbortError'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(box.done).toBe(true);
+    expect((box.value as Error).name).toBe('AbortError');
+  });
+
+  it('readLabel gives up after 60 s with network', async () => {
+    fakeTimeoutSignals();
+    const box = settled(createApi(fake().client, cfg, hang() as unknown as typeof fetch).readLabel(blob));
+    await vi.advanceTimersByTimeAsync(READ_LABEL_TIMEOUT_MS - 1);
+    expect(box.done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(box.done).toBe(true);
+    expect(box.value).toBeInstanceOf(AppError);
+    expect((box.value as AppError).code).toBe('network');
+  });
+
+  it('uploadLabel gives up after 30 s with network', async () => {
+    fakeTimeoutSignals();
+    const f = fake({ rpc: { create_photo_upload_token: { data: 't' } } });
+    const box = settled(createApi(f.client, cfg, hang() as unknown as typeof fetch).uploadLabel('w1', blob));
+    await vi.advanceTimersByTimeAsync(UPLOAD_TIMEOUT_MS - 1);
+    expect(box.done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(box.done).toBe(true);
+    expect((box.value as AppError).code).toBe('network');
+  });
+
+  it('an RPC aborted by the timeout is network, not the generic error', async () => {
+    // What supabase-js returns when its fetch rejects with an abort or timeout.
+    for (const message of ['AbortError: signal is aborted without reason', 'TimeoutError: signal timed out', 'AbortError: The operation was aborted.']) {
+      const f = fake({ rpc: { drink_bottle: { error: { message, code: '' } } } });
+      const err = await createApi(f.client, cfg).drinkBottle('w1').catch((e) => e);
+      expect(err.code, message).toBe('network');
+    }
+  });
+});

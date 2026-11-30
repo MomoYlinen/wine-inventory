@@ -4,3 +4,7 @@ supabase/.temp
 supabase/.branches
 .superpowers/
 .DS_Store
+app/node_modules
+app/dist
+app/test-results
+app/playwright-report

@@ -1,0 +1,217 @@
+import { createClient } from '@supabase/supabase-js';
+import { expect, test, type Page } from '@playwright/test';
+
+const env = (k: string) => process.env[k] as string;
+const FORBIDDEN = ['Loading', 'Error', 'Sign in', 'Add', 'Undo'];
+const BUILT = 'http://localhost:4173/wine-inventory/';
+
+async function login(page: Page, base = '') {
+  await page.goto(base || './');
+  await page.getByPlaceholder('Sähköposti').fill(env('E2E_EMAIL'));
+  await page.getByPlaceholder('Salasana').fill(env('E2E_PASSWORD'));
+  await page.getByRole('button', { name: 'Kirjaudu', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Tänään' })).toBeVisible();
+}
+
+const tab = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).last();
+
+/** A Supabase client signed in as the throwaway member, for checking the database directly. */
+async function db() {
+  const c = createClient(env('E2E_SUPABASE_URL'), env('E2E_ANON_KEY'), { auth: { persistSession: false } });
+  const r = await c.auth.signInWithPassword({ email: env('E2E_EMAIL'), password: env('E2E_PASSWORD') });
+  if (r.error) throw r.error;
+  return c;
+}
+
+const tile = (page: Page, producer: string) => page.getByRole('button', { name: new RegExp(`^${producer} `) });
+
+function mockRead(page: Page, body: unknown) {
+  return page.route('**/functions/v1/wine-mcp/read-label', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) }),
+  );
+}
+
+test('(a) wrong password shows the error', async ({ page }) => {
+  await page.goto('./');
+  await page.getByPlaceholder('Sähköposti').fill(env('E2E_EMAIL'));
+  await page.getByPlaceholder('Salasana').fill('väärä-salasana-123');
+  await page.getByRole('button', { name: 'Kirjaudu', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText('Väärä sähköposti tai salasana.');
+});
+
+test('(j) the Kirjaudu button is at least 44 px tall', async ({ page }) => {
+  await page.goto('./');
+  const box = await page.getByRole('button', { name: 'Kirjaudu', exact: true }).boundingBox();
+  expect(box!.height).toBeGreaterThanOrEqual(44);
+});
+
+test.describe('signed in', () => {
+  test.beforeEach(async ({ page }) => login(page));
+
+  test('(b) Tänään shows the main card; Kellari groups the seeded wines by type', async ({ page }) => {
+    await expect(page.locator('button.cta')).toBeVisible();
+    await tab(page, 'Kellari').click();
+    await expect(page.getByRole('heading', { name: 'Kellari', level: 1 })).toBeVisible();
+    await expect(tile(page, env('E2E_RED'))).toBeVisible();
+    await expect(tile(page, env('E2E_SPARK'))).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Punaiset' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Kuohuvat' })).toBeVisible();
+  });
+
+  test('(c) searching "cremant" without the accent finds the Crémant', async ({ page }) => {
+    await tab(page, 'Kellari').click();
+    await page.getByRole('searchbox', { name: 'Hae viiniä' }).fill('cremant');
+    await expect(tile(page, env('E2E_SPARK'))).toBeVisible();
+    await expect(tile(page, env('E2E_RED'))).toHaveCount(0);
+  });
+
+  test('(d) drinking a bottle and undoing leaves the stock unchanged', async ({ page }) => {
+    await tab(page, 'Kellari').click();
+    await tile(page, env('E2E_RED')).click();
+    await expect(page.getByRole('heading', { name: /Rouge/ })).toBeVisible();
+    const stock = page.locator('main.wine .stock');
+    await expect(stock).toHaveText('2 pulloa');
+    await page.getByRole('button', { name: 'Merkitse juoduksi' }).click();
+    await expect(stock).toHaveText('1 pullo');
+    await page.getByRole('button', { name: 'Kumoa' }).click();
+    await expect(stock).toHaveText('2 pulloa');
+    const c = await db();
+    await expect.poll(async () => {
+      const { data } = await c.rpc('list_wines');
+      return (data as { producer: string; in_stock: number }[]).find((w) => w.producer === env('E2E_RED'))?.in_stock;
+    }).toBe(2);
+  });
+
+  test('(e) adding a wine with the mocked reader, then undoing it', async ({ page }, info) => {
+    const producer = `E2E${env('E2E_RUN_ID')} Uusi ${info.project.name}`;
+    await mockRead(page, {
+      status: 'read',
+      wine: { producer, name: 'Testiviini', vintage: 2021, color: 'red', country: 'Italia', region: 'Piemonte' },
+      price: null,
+      candidates: [],
+    });
+    await page.getByRole('button', { name: /Lisää viini/ }).click();
+    await page.locator('input[type=file]').last().setInputFiles(env('E2E_JPEG'));
+    await expect(page.getByRole('heading', { name: 'Uusi viini' })).toBeVisible();
+    await expect(page.getByLabel('Tuottaja')).toHaveValue(producer);
+    await page.getByRole('button', { name: 'Enemmän' }).click();
+    await page.getByRole('button', { name: 'Lisää 2 pulloa kellariin' }).click();
+    await tab(page, 'Kellari').click();
+    await expect(tile(page, producer)).toBeVisible();
+    await page.getByRole('button', { name: 'Kumoa' }).click();
+    await expect(tile(page, producer)).toHaveCount(0);
+    const c = await db();
+    await expect.poll(async () => {
+      const { data } = await c.rpc('find_wines', { p_query: producer });
+      // find_wines is fuzzy, so other seeded wines can match; only this producer must be gone.
+      return (data as { producer: string }[]).filter((w) => w.producer === producer).length;
+    }).toBe(0);
+  });
+
+  test('(f) an unreadable label offers the manual form', async ({ page }) => {
+    await mockRead(page, { status: 'unreadable' });
+    await page.getByRole('button', { name: /Lisää viini/ }).click();
+    await page.locator('input[type=file]').last().setInputFiles(env('E2E_JPEG'));
+    await expect(page.getByRole('heading', { name: 'Etikettiä ei tunnistettu' })).toBeVisible();
+    await page.getByRole('button', { name: 'Täytä tiedot itse' }).click();
+    await expect(page.getByRole('heading', { name: 'Uusi viini' })).toBeVisible();
+    await expect(page.getByLabel('Tuottaja')).toBeVisible();
+  });
+
+  test('(k) no horizontal scroll on Tänään, Kellari and a wine page', async ({ page }) => {
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    expect(await fits()).toBe(true);
+    await tab(page, 'Kellari').click();
+    await expect(tile(page, env('E2E_RED'))).toBeVisible();
+    expect(await fits()).toBe(true);
+    await tile(page, env('E2E_RED')).click();
+    await expect(page.getByRole('heading', { name: /Rouge/ })).toBeVisible();
+    expect(await fits()).toBe(true);
+  });
+
+  test('(i) no English UI words on the main screens', async ({ page }) => {
+    const scan = async () => {
+      const text = await page.evaluate(() => document.body.innerText);
+      for (const w of FORBIDDEN) expect(text, `"${w}" on screen`).not.toMatch(new RegExp(`\\b${w}\\b`));
+    };
+    await scan();
+    await tab(page, 'Kellari').click();
+    await expect(tile(page, env('E2E_RED'))).toBeVisible();
+    await scan();
+    await tile(page, env('E2E_RED')).click();
+    await expect(page.getByRole('heading', { name: /Rouge/ })).toBeVisible();
+    await scan();
+  });
+});
+
+test('(g) offline: the list still shows with the banner and adding is blocked', async ({ page, context }) => {
+  await login(page, BUILT);
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await tab(page, 'Kellari').click();
+  await expect(tile(page, env('E2E_RED'))).toBeVisible();
+  // The service worker must control the page before the network goes away.
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByText('Ei yhteyttä – näytetään viimeksi haetut tiedot')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Kellari', level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: 'Tänään', exact: true }).last().click();
+  await page.getByRole('button', { name: /Lisää viini/ }).click();
+  await expect(page.getByText('Lisääminen vaatii yhteyden.')).toBeVisible();
+});
+
+/** True when two boxes share any area. */
+const overlaps = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+test('(l) offline with an expired token: the cellar still opens, and the banner goes when the connection returns', async ({ page, context }) => {
+  await login(page, BUILT);
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await tab(page, 'Kellari').click();
+  await expect(tile(page, env('E2E_RED'))).toBeVisible();
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+
+  // Age the stored session past its expiry, as after an hour away: opening now needs a token refresh.
+  const expired = await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) => /^sb-.+-auth-token$/.test(k));
+    if (!key) return false;
+    const session = JSON.parse(localStorage.getItem(key)!);
+    session.expires_at = Math.floor(Date.now() / 1000) - 3600;
+    localStorage.setItem(key, JSON.stringify(session));
+    return true;
+  });
+  expect(expired).toBe(true);
+
+  await context.setOffline(true);
+  await page.reload();
+  const banner = page.getByText('Ei yhteyttä – näytetään viimeksi haetut tiedot');
+  await expect(page.getByRole('heading', { name: 'Kellari', level: 1 })).toBeVisible();
+  await expect(tile(page, env('E2E_RED'))).toBeVisible();
+  await expect(banner).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Kirjaudu', exact: true })).toHaveCount(0);
+
+  // The banner covers no control: not the profile button, the search field or the tab bar.
+  const box = (await banner.boundingBox())!;
+  for (const control of [
+    page.getByRole('button', { name: 'Profiili ja uloskirjautuminen' }),
+    page.getByRole('searchbox', { name: 'Hae viiniä' }),
+    tab(page, 'Tänään'),
+    tab(page, 'Kellari'),
+  ]) {
+    expect(overlaps(box, (await control.boundingBox())!)).toBe(false);
+  }
+  expect(await banner.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none');
+
+  await context.setOffline(false);
+  await expect(banner).toBeHidden({ timeout: 30_000 });
+  await expect(tile(page, env('E2E_RED'))).toBeVisible();
+});
+
+test('(h) the consent and upload pages are their own pages, not the app shell', async ({ page }) => {
+  for (const [path, title] of [['oauth/consent/', 'Connect wine inventory'], ['upload/', 'Add label photo']]) {
+    const res = await page.goto(BUILT + path);
+    expect(res!.status()).toBe(200);
+    await expect(page.locator('#app')).toHaveCount(0);
+    await expect(page).toHaveTitle(title);
+  }
+});
