@@ -357,3 +357,95 @@ describe('timeouts', () => {
     }
   });
 });
+
+describe('photos', () => {
+  const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+
+  it('maps label_photo_kind to photoKind in the list and the detail', async () => {
+    const f = fake({ rpc: {
+      list_wines: { data: [row({ label_photo_path: 'w1-1.jpg', label_photo_kind: 'web' }), row({ wine_id: 'w2', label_photo_path: 'w2.jpg', label_photo_kind: null }), row({ wine_id: 'w3' })] },
+      get_wine: { data: { wine: { id: 'w1', producer: 'P', name: 'N', vintage: 2019, color: 'red', label_photo_path: 'w1-1.jpg', label_photo_kind: 'own', specs_verified: false, abv: null, grapes: [], pairings: [], ref_price: null }, in_stock: 1, events: [], reviews: [] } },
+    } });
+    const api = createApi(f.client, cfg);
+    const list = await api.listWines(true);
+    expect(list.map((w) => w.photoKind)).toEqual(['web', null, null]);
+    expect((await api.getWine('w1')).photoKind).toBe('own');
+  });
+
+  it('photoFromUrl posts the wine and the page with the bearer token', async () => {
+    const fetchFn = vi.fn(async () => reply(200, { ok: true }));
+    await createApi(fake().client, cfg, fetchFn as unknown as typeof fetch).photoFromUrl('w1', 'https://producer.example/wine');
+    const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('http://fn/wine-mcp/photo-from-url');
+    expect(init.method).toBe('POST');
+    expect(init.headers).toMatchObject({ Authorization: 'Bearer tok', 'content-type': 'application/json' });
+    expect(JSON.parse(init.body as string)).toEqual({ wine_id: 'w1', url: 'https://producer.example/wine' });
+  });
+
+  it('photoFromUrl rejects when the server could not fetch the photo', async () => {
+    const fetchFn = vi.fn(async () => reply(502, { error: 'Kuvaa ei voitu hakea.' }));
+    await expect(createApi(fake().client, cfg, fetchFn as unknown as typeof fetch).photoFromUrl('w1', 'https://x.example/'))
+      .rejects.toMatchObject({ message: 'Kuvaa ei voitu hakea.' });
+  });
+
+  it('clearPhoto returns what was removed; restorePhoto sends it back', async () => {
+    const f = fake({ rpc: { clear_label_photo: { data: { path: 'w1-1.jpg', kind: 'web' } } } });
+    const api = createApi(f.client, cfg);
+    expect(await api.clearPhoto('w1')).toEqual({ path: 'w1-1.jpg', kind: 'web' });
+    await api.restorePhoto('w1', 'w1-1.jpg', 'web');
+    expect(f.calls).toEqual([
+      { fn: 'clear_label_photo', args: { p_wine_id: 'w1' } },
+      { fn: 'restore_label_photo', args: { p_wine_id: 'w1', p_path: 'w1-1.jpg', p_kind: 'web' } },
+    ]);
+  });
+
+  it('readLabel gives null for a photo page or label box an older server does not send', async () => {
+    const fetchFn = vi.fn(async () => reply(200, { status: 'read', wine: { producer: 'P', color: 'red' }, price: null, candidates: [] }));
+    const r = await createApi(fake().client, cfg, fetchFn as unknown as typeof fetch).readLabel(new Blob(['x']));
+    expect(r).toMatchObject({ status: 'read', photo_page_url: null, label_box: null });
+  });
+});
+
+describe('withTimeout without AbortSignal.timeout / AbortSignal.any (older iOS)', () => {
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+  const hang = () => vi.fn((_u: unknown, init?: RequestInit) => new Promise<Response>((_, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(init.signal!.reason ?? new DOMException('aborted', 'AbortError')));
+  }));
+  function removeStatics() {
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(undefined as never);
+    Object.defineProperty(AbortSignal, 'timeout', { value: undefined, configurable: true, writable: true });
+    Object.defineProperty(AbortSignal, 'any', { value: undefined, configurable: true, writable: true });
+  }
+
+  it('still aborts after the given time', async () => {
+    const realTimeout = AbortSignal.timeout; const realAny = AbortSignal.any;
+    try {
+      removeStatics();
+      vi.useFakeTimers();
+      const f = hang();
+      const p = withTimeout(f as unknown as typeof fetch, 1000)('http://x');
+      const seen = p.then(() => 'ok', (e: Error) => e.name);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(await seen).toBe('TimeoutError');
+    } finally {
+      Object.defineProperty(AbortSignal, 'timeout', { value: realTimeout, configurable: true, writable: true });
+      Object.defineProperty(AbortSignal, 'any', { value: realAny, configurable: true, writable: true });
+    }
+  });
+
+  it('still follows the caller\'s own signal', async () => {
+    const realTimeout = AbortSignal.timeout; const realAny = AbortSignal.any;
+    try {
+      removeStatics();
+      const own = new AbortController();
+      const f = hang();
+      const p = withTimeout(f as unknown as typeof fetch, 60_000)('http://x', { signal: own.signal });
+      const seen = p.then(() => 'ok', () => 'aborted');
+      own.abort();
+      expect(await seen).toBe('aborted');
+    } finally {
+      Object.defineProperty(AbortSignal, 'timeout', { value: realTimeout, configurable: true, writable: true });
+      Object.defineProperty(AbortSignal, 'any', { value: realAny, configurable: true, writable: true });
+    }
+  });
+});

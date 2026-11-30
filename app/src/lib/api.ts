@@ -1,7 +1,7 @@
 import { AppError } from './errors';
 import { typeFromDb } from './wineTypes';
 import type {
-  Candidate, Member, ReadLabelResponse, RefPriceFields, WineDetail, WineDraft, WineEvent, WineListItem, WineReview,
+  Candidate, Member, PhotoKind, ReadLabelResponse, RefPriceFields, WineDetail, WineDraft, WineEvent, WineListItem, WineReview,
 } from './types';
 import type { AppConfig } from './config';
 
@@ -34,10 +34,21 @@ const ROUTE_STATUSES = [400, 401, 413, 429, 502, 503];
 /** A fetch that aborts after `ms` (a caller's own signal still works). */
 export function withTimeout(fetchFn: typeof fetch, ms: number): typeof fetch {
   return (input, init = {}) => {
-    const timeout = AbortSignal.timeout(ms);
     const own = init.signal;
-    const signal = own ? AbortSignal.any([own, timeout]) : timeout;
-    return fetchFn(input, { ...init, signal });
+    if (typeof AbortSignal.timeout === 'function' && (!own || typeof AbortSignal.any === 'function')) {
+      const timeout = AbortSignal.timeout(ms);
+      return fetchFn(input, { ...init, signal: own ? AbortSignal.any([own, timeout]) : timeout });
+    }
+    // Older browsers (iOS before 17.4) lack AbortSignal.timeout / AbortSignal.any: do the same by hand.
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(new DOMException('signal timed out', 'TimeoutError')), ms);
+    const follow = () => ctrl.abort(own!.reason);
+    if (own?.aborted) follow();
+    else own?.addEventListener('abort', follow, { once: true });
+    return fetchFn(input, { ...init, signal: ctrl.signal }).finally(() => {
+      clearTimeout(timer);
+      own?.removeEventListener('abort', follow);
+    });
   };
 }
 
@@ -147,6 +158,7 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
         country: r.country, region: r.region, appellation: r.appellation,
         inStock: r.in_stock, specsVerified: r.specs_verified,
         photoPath: r.label_photo_path, photoUrl: r.label_photo_path ? urls.get(r.label_photo_path) ?? null : null,
+        photoKind: r.label_photo_path ? r.label_photo_kind ?? null : null,
         lastPurchaseAt: r.last_purchase_at,
       }));
     },
@@ -167,6 +179,7 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
         country: w.country, region: w.region, appellation: w.appellation,
         inStock: d.in_stock, specsVerified: w.specs_verified,
         photoPath: w.label_photo_path, photoUrl: await signOne(w.label_photo_path),
+        photoKind: w.label_photo_path ? w.label_photo_kind ?? null : null,
         lastPurchaseAt: lastPurchase ? lastPurchase.at : null,
         abv: w.abv === null ? null : Number(w.abv),
         grapes: (w.grapes ?? []).map((g: unknown) => (typeof g === 'string' ? { grape: g } : g)),
@@ -224,7 +237,31 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
         method: 'POST', headers: { Authorization: `Bearer ${token}`, 'content-type': blob.type || 'image/jpeg' }, body: blob,
       }, READ_LABEL_TIMEOUT_MS);
       if (!res.ok) throw await serverError(res);
-      return (await res.json()) as ReadLabelResponse;
+      const body = (await res.json()) as ReadLabelResponse;
+      // An older server version does not send these two; treat them as "none found".
+      return body.status === 'read'
+        ? { ...body, photo_page_url: body.photo_page_url ?? null, label_box: body.label_box ?? null }
+        : body;
+    },
+
+    /** Asks the server to fetch a bottle photo for the wine from a web page. One try; rejects when it fails. */
+    async photoFromUrl(wineId: string, url: string): Promise<void> {
+      const token = await bearer();
+      const res = await send(`${cfg.functionUrl}/photo-from-url`, {
+        method: 'POST', headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ wine_id: wineId, url }),
+      }, RPC_TIMEOUT_MS);
+      if (!res.ok) throw await serverError(res);
+    },
+
+    /** Removes the wine's photo (the file stays). Returns what was removed, for "Kumoa". */
+    async clearPhoto(wineId: string): Promise<{ path: string | null; kind: PhotoKind | null }> {
+      const d = await rpc<{ path: string | null; kind: PhotoKind | null }>('clear_label_photo', { p_wine_id: wineId });
+      return { path: d?.path ?? null, kind: d?.kind ?? null };
+    },
+
+    async restorePhoto(wineId: string, path: string, kind: PhotoKind | null): Promise<void> {
+      await rpc('restore_label_photo', { p_wine_id: wineId, p_path: path, p_kind: kind });
     },
   };
 }

@@ -10,7 +10,7 @@ import type { WineListItem } from '../lib/types';
 
 const w = (id: string, inStock: number): WineListItem => ({
   id, producer: 'P', name: id, vintage: null, type: 'red', country: null, region: null, appellation: null,
-  inStock, specsVerified: false, photoPath: null, photoUrl: null, lastPurchaseAt: null,
+  inStock, specsVerified: false, photoPath: null, photoUrl: null, photoKind: null, lastPurchaseAt: null,
 });
 
 /** A store with its own document/window stand-ins and clock. */

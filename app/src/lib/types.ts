@@ -1,8 +1,13 @@
+/** 'web' = a product shot fetched from a web page; 'own' = the member's own picture. */
+export type PhotoKind = 'web' | 'own';
+/** A rectangle as fractions (0–1) of an image's width and height. */
+export interface Box { x: number; y: number; w: number; h: number }
 export type WineType = 'red' | 'white' | 'spark' | 'rose' | 'orange' | 'sweet';
 export interface WineListItem {
   id: string; producer: string; name: string; vintage: number | null; type: WineType;
   country: string | null; region: string | null; appellation: string | null;
   inStock: number; specsVerified: boolean; photoPath: string | null; photoUrl: string | null;
+  photoKind: PhotoKind | null;                 // null with a photo = draw it as 'own'
   lastPurchaseAt: string | null;               // ISO
 }
 export interface WineEvent { id: string; type: 'purchase' | 'consume' | 'adjust'; qty: number; price: number | null; by: string; at: string; undone: boolean }
@@ -20,5 +25,7 @@ export interface WineDraft {                    // what the reader returns and a
 }
 export interface RefPriceFields { ref_price: number; ref_price_currency: 'EUR'; ref_price_source: 'alko' | 'tallink_silja'; ref_price_url: string; ref_price_checked_at: string }
 export interface Candidate { wine_id: string; producer: string; name: string; vintage: number | null; color: string; in_stock: number }
-export type ReadLabelResponse = { status: 'read'; wine: WineDraft; price: RefPriceFields | null; candidates: Candidate[] } | { status: 'unreadable' };
+export type ReadLabelResponse =
+  | { status: 'read'; wine: WineDraft; price: RefPriceFields | null; candidates: Candidate[]; photo_page_url: string | null; label_box: Box | null }
+  | { status: 'unreadable' };
 export interface Member { id: string; name: string }
