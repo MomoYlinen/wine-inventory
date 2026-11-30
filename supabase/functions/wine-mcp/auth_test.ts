@@ -10,6 +10,7 @@ const env: Env = {
   functionUrl: "https://x.supabase.co/functions/v1/wine-mcp",
   uploadPageUrl: "https://u.example/upload/",
   webOrigin: "https://u.example",
+  webOrigins: ["https://u.example"],
 };
 
 Deno.test("metadata points at the Supabase auth server", () => {

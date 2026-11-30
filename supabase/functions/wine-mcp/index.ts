@@ -1,15 +1,29 @@
 import { createClient } from "@supabase/supabase-js";
 import { loadEnv } from "./env.ts";
-import { authenticate, protectedResourceMetadata, supabaseVerifier, unauthorized } from "./auth.ts";
+import {
+  authenticate,
+  protectedResourceMetadata,
+  supabaseVerifier,
+  unauthorized,
+} from "./auth.ts";
 import { handleMcp } from "./server.ts";
+import { handleReadLabel } from "./read_label_route.ts";
+import { readLabel } from "./label_reader.ts";
 import { handleUpload } from "./upload.ts";
 import type { Db } from "./tools.ts";
 
 const env = loadEnv();
 const verify = supabaseVerifier(env);
 
-const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
-  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...headers } });
+const json = (
+  body: unknown,
+  status = 200,
+  headers: Record<string, string> = {},
+) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json", ...headers },
+  });
 
 /** Path after the function name: "/wine-mcp/health" → "/health", "/wine-mcp" → "/". */
 export function subPath(url: string): string {
@@ -23,16 +37,35 @@ Deno.serve(async (req) => {
   const path = subPath(req.url);
 
   if (req.method === "GET" && path === "/health") {
-    const anon = createClient(env.supabaseUrl, env.anonKey, { auth: { persistSession: false } });
+    const anon = createClient(env.supabaseUrl, env.anonKey, {
+      auth: { persistSession: false },
+    });
     const { error } = await anon.rpc("health_ping");
     return error ? json({ ok: false }, 503) : json({ ok: true });
   }
 
-  if (req.method === "GET" && path === "/.well-known/oauth-protected-resource") {
-    return json(protectedResourceMetadata(env), 200, { "Access-Control-Allow-Origin": "*" });
+  if (
+    req.method === "GET" && path === "/.well-known/oauth-protected-resource"
+  ) {
+    return json(protectedResourceMetadata(env), 200, {
+      "Access-Control-Allow-Origin": "*",
+    });
   }
 
   if (path === "/upload") return handleUpload(req, env);
+
+  if (path === "/read-label") {
+    return handleReadLabel(req, env, {
+      verify,
+      dbFor: (token) =>
+        createClient(env.supabaseUrl, env.anonKey, {
+          auth: { persistSession: false, autoRefreshToken: false },
+          global: { headers: { Authorization: `Bearer ${token}` } },
+        }) as unknown as Db,
+      read: readLabel,
+      today: () => new Date().toISOString().slice(0, 10),
+    });
+  }
 
   if (path !== "/") return json({ error: "not_found" }, 404);
 
@@ -46,5 +79,10 @@ Deno.serve(async (req) => {
   const admin = createClient(env.supabaseUrl, env.serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  return handleMcp(req, { db: db as unknown as Db, admin: admin as unknown as Db, env, fetchFn: fetch });
+  return handleMcp(req, {
+    db: db as unknown as Db,
+    admin: admin as unknown as Db,
+    env,
+    fetchFn: fetch,
+  });
 });
