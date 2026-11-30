@@ -7,7 +7,7 @@ import type { Candidate, WineDraft } from '../lib/types';
 const h = vi.hoisted(() => ({
   api: { readLabel: vi.fn(), addBottles: vi.fn(), uploadLabel: vi.fn(), undoLast: vi.fn(), getWine: vi.fn() },
   closeAdd: vi.fn(),
-  load: vi.fn(),
+  refresh: vi.fn(),
   offline: { set: (_: boolean) => {} },
 }));
 vi.mock('../lib/supabase', () => ({ api: h.api }));
@@ -17,7 +17,7 @@ vi.mock('../stores/wines', async () => {
   const { writable: w } = await import('svelte/store');
   const offline = w(false);
   h.offline.set = (v) => offline.set(v);
-  return { wines: { load: h.load }, offline: { subscribe: offline.subscribe } };
+  return { wines: { refresh: h.refresh }, offline: { subscribe: offline.subscribe } };
 });
 
 import { dismiss } from '../stores/toast';
@@ -45,7 +45,7 @@ describe('AddWine', () => {
     dismiss();
     Object.values(h.api).forEach((f) => f.mockReset());
     h.closeAdd.mockReset();
-    h.load.mockReset().mockResolvedValue(undefined);
+    h.refresh.mockReset().mockResolvedValue(undefined);
     h.offline.set(false);
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() }));
     Object.defineProperty(navigator, 'mediaDevices', { value: undefined, configurable: true });
@@ -166,8 +166,17 @@ describe('AddWine', () => {
     await toConfirm();
     await fireEvent.click(screen.getByRole('button', { name: 'Lisää 1 pullo kellariin' }));
     await waitFor(() => expect(h.closeAdd).toHaveBeenCalledTimes(1));
-    expect(h.load).toHaveBeenCalledWith(true);
+    expect(h.refresh).toHaveBeenCalledTimes(1);
     expect(h.api.addBottles.mock.calls[0][0].wine).toMatchObject({ producer: 'Château Laroque', color: 'red', vintage: 2019 });
+  });
+
+  it('refreshes the list when saving fails with network, since the save may have committed', async () => {
+    h.api.addBottles.mockRejectedValue(new AppError('network'));
+    await toConfirm();
+    await fireEvent.click(screen.getByRole('button', { name: 'Lisää 1 pullo kellariin' }));
+    expect(await screen.findByText('Yhteys katkesi. Yritä uudelleen.')).toBeTruthy();
+    expect(h.refresh).toHaveBeenCalledTimes(1);
+    expect(h.closeAdd).not.toHaveBeenCalled();
   });
 
   it('keeps the same label and disables the button while saving', async () => {

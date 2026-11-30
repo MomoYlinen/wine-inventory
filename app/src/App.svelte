@@ -12,6 +12,7 @@
   import TabBar from './components/TabBar.svelte';
   import Toast from './components/Toast.svelte';
   import OfflineBanner from './components/OfflineBanner.svelte';
+  import Loading from './components/Loading.svelte';
 
   const covered = $derived(!!$nav.wineId || $nav.add);
 
@@ -56,7 +57,9 @@
     });
 </script>
 
-{#if $session.status === 'signedOut'}
+{#if $session.status === 'loading'}
+  <Loading />
+{:else if $session.status === 'signedOut'}
   <Login />
 {:else if $session.status === 'noAccess'}
   <NoAccess />

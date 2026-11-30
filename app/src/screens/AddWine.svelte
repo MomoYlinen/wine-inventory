@@ -10,8 +10,8 @@
   import { show } from '../stores/toast';
   import { offline, wines } from '../stores/wines';
 
-  const reload = () => void wines.load(true).catch(() => {});
-  const flow = createAddFlow({ api, toast: { show } }, { onSaved: () => { closeAdd(); reload(); }, onUndone: reload });
+  const reload = () => void wines.refresh();
+  const flow = createAddFlow({ api, toast: { show } }, { onSaved: () => { closeAdd(); reload(); }, onUndone: reload, onUncertain: reload });
 
   let online = $state(typeof navigator === 'undefined' || navigator.onLine !== false);
   const blocked = $derived($offline || !online);

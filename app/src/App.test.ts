@@ -10,7 +10,11 @@ vi.mock('./stores/session', async () => {
 });
 vi.mock('./stores/wines', async () => {
   const { writable } = await import('svelte/store');
-  return { wines: { ...writable([]), load: vi.fn(async () => []) }, offline: writable(false) };
+  return {
+    wines: { ...writable([]), ensureLoaded: vi.fn(async () => {}), refresh: vi.fn(async () => {}), patchStock: vi.fn() },
+    offline: writable(false),
+    listState: writable({ status: 'ready', error: '' }),
+  };
 });
 
 const api = vi.hoisted(() => ({ getWine: vi.fn() }));
@@ -26,10 +30,10 @@ describe('App', () => {
     window.location.hash = '';
   });
 
-  it('renders nothing while loading', () => {
+  it('shows the loading status, never a blank screen, while loading', () => {
     setSession('loading');
-    const { container } = render(App);
-    expect(container.textContent?.trim()).toBe('');
+    render(App);
+    expect(screen.getByRole('status').textContent).toBe('Ladataan…');
   });
 
   it('shows the login when signed out', () => {

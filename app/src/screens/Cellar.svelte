@@ -6,36 +6,21 @@
   import TypeMeter from '../components/TypeMeter.svelte';
   import WineTile from '../components/WineTile.svelte';
   import { cellarView } from '../lib/cellar';
-  import { errorText } from '../lib/errors';
   import type { WineType } from '../lib/types';
   import { TYPES, TYPE_ORDER } from '../lib/wineTypes';
   import { consumeFocusSearch, openWine } from '../stores/nav';
-  import { wines } from '../stores/wines';
+  import { listState, wines } from '../stores/wines';
 
   let query = $state('');
   let filter = $state<WineType | 'all'>('all');
   let showFinished = $state(false);
-  let status = $state<'loading' | 'ready' | 'error'>('loading');
-  let errorMessage = $state('');
   let input: HTMLInputElement | undefined = $state();
 
   const view = $derived(cellarView($wines, { filter, query, showFinished }));
   const hasWines = $derived($wines.length > 0);
 
-  async function load() {
-    status = 'loading';
-    try {
-      await wines.load(true);
-      status = 'ready';
-    } catch (e) {
-      errorMessage = errorText((e as { code?: string }).code ?? 'network');
-      status = 'error';
-    }
-  }
-
   onMount(() => {
-    if ($wines.length > 0) status = 'ready';
-    else void load();
+    void wines.ensureLoaded();
     if (consumeFocusSearch()) input?.focus();
   });
 
@@ -76,12 +61,12 @@
     </div>
   </div>
 
-  {#if status === 'loading'}
+  {#if $listState.status === 'loading' || $listState.status === 'idle'}
     <Loading />
-  {:else if status === 'error'}
+  {:else if $listState.status === 'error'}
     <div class="card note">
-      <p class="note-title">{errorMessage}</p>
-      <button class="glass pill" onclick={() => void load()}>Yritä uudelleen</button>
+      <p class="note-title">{$listState.error}</p>
+      <button class="glass pill" onclick={() => void wines.ensureLoaded()}>Yritä uudelleen</button>
     </div>
   {:else}
     {#if hasWines}

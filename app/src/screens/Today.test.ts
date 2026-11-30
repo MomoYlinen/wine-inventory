@@ -7,7 +7,8 @@ import { demo, empty, huge, one, worst } from '../fixtures';
 
 const h = vi.hoisted(() => ({
   list: null as unknown as Writable<WineListItem[]>,
-  load: vi.fn(),
+  state: null as unknown as Writable<{ status: string; error: string }>,
+  ensureLoaded: vi.fn(),
   openWine: vi.fn(),
   openAdd: vi.fn(),
   goTab: vi.fn(),
@@ -15,7 +16,8 @@ const h = vi.hoisted(() => ({
 vi.mock('../stores/wines', async () => {
   const { writable } = await import('svelte/store');
   h.list = writable<WineListItem[]>([]);
-  return { wines: { subscribe: h.list.subscribe, load: h.load }, offline: writable(false) };
+  h.state = writable({ status: 'ready', error: '' });
+  return { wines: { subscribe: h.list.subscribe, ensureLoaded: h.ensureLoaded }, offline: writable(false), listState: h.state };
 });
 vi.mock('../stores/session', async () => {
   const { writable } = await import('svelte/store');
@@ -34,8 +36,9 @@ async function show(set: WineListItem[]) {
 
 describe('Today', () => {
   beforeEach(() => {
-    h.load.mockReset();
-    h.load.mockResolvedValue([]);
+    h.ensureLoaded.mockReset();
+    h.ensureLoaded.mockResolvedValue(undefined);
+    h.state.set({ status: 'ready', error: '' });
     h.openWine.mockReset();
     h.openAdd.mockReset();
     h.goTab.mockReset();
@@ -82,12 +85,9 @@ describe('Today', () => {
     expect(h.openAdd).toHaveBeenCalled();
   });
 
-  it('loads once with finished wines, only when the store is empty', async () => {
+  it('asks the shared loader for the list on mount', async () => {
     await show(demo);
-    expect(h.load).not.toHaveBeenCalled();
-    h.list.set([]);
-    await show([]);
-    expect(h.load).toHaveBeenCalledWith(true);
+    expect(h.ensureLoaded).toHaveBeenCalledTimes(1);
   });
 
   it('never says "juomavalmis" in any data set', async () => {
@@ -99,11 +99,11 @@ describe('Today', () => {
   });
 
   it('shows the Finnish error with a retry when the first load fails', async () => {
-    h.load.mockRejectedValueOnce(new AppError('network')).mockResolvedValueOnce(demo);
+    h.state.set({ status: 'error', error: new AppError('network').message });
     render(Today);
     expect(await screen.findByText('Yhteys katkesi. Yritä uudelleen.')).toBeTruthy();
     expect(screen.queryByText('Kellari on tyhjä')).toBeNull();
-    h.list.set(demo);
+    h.ensureLoaded.mockImplementation(async () => { h.list.set(demo); h.state.set({ status: 'ready', error: '' }); });
     await fireEvent.click(screen.getByRole('button', { name: 'Yritä uudelleen' }));
     expect(await screen.findByText('Mitä avataan tänään?')).toBeTruthy();
   });

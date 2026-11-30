@@ -11,10 +11,11 @@ const h = vi.hoisted(() => ({
   },
   back: vi.fn(),
   patchStock: vi.fn(),
+  refresh: vi.fn(),
   from: { current: 'cellar' as 'cellar' | 'today' },
 }));
 vi.mock('../lib/supabase', () => ({ api: h.api }));
-vi.mock('../stores/wines', () => ({ wines: { patchStock: h.patchStock } }));
+vi.mock('../stores/wines', () => ({ wines: { patchStock: h.patchStock, refresh: h.refresh } }));
 vi.mock('../stores/nav', async () => {
   const { writable: w } = await import('svelte/store');
   return { back: h.back, nav: { subscribe: (fn: (v: unknown) => void) => w({ from: h.from.current, wineId: 'x' }).subscribe(fn) } };
@@ -45,6 +46,7 @@ describe('Wine page', () => {
     Object.values(h.api).forEach((f) => f.mockReset());
     h.back.mockReset();
     h.patchStock.mockReset();
+    h.refresh.mockReset();
     h.from.current = 'cellar';
   });
 
@@ -209,6 +211,15 @@ describe('Wine page', () => {
       expect(toastText()).toBe('Pulloja ei ole enää jäljellä.');
       expect(get(toast)?.undo).toBeUndefined();
       expect(h.patchStock).not.toHaveBeenCalled();
+      expect(h.refresh).not.toHaveBeenCalled(); // a refusal is certain: the list stays as it is
+    });
+
+    it('refreshes the list in the background when a drink fails with network (it may have committed)', async () => {
+      h.api.drinkBottle.mockRejectedValue(new AppError('network'));
+      await open('laroque');
+      await fireEvent.click(drinkBtn());
+      await waitFor(() => expect(toastText()).toBe('Yhteys katkesi. Yritä uudelleen.'));
+      expect(h.refresh).toHaveBeenCalledTimes(1);
     });
 
     it('undoes with Kumoa: restores stock, closes the sheet', async () => {
@@ -420,6 +431,7 @@ describe('Wine page', () => {
       await fireEvent.click(screen.getByRole('button', { name: '✓ Tiedot oikein' }));
       await waitFor(() => expect(screen.getByRole('button', { name: '✓ Tiedot oikein' })).toBeTruthy());
       expect(toastText()).toBe('Yhteys katkesi. Yritä uudelleen.');
+      expect(h.refresh).toHaveBeenCalledTimes(1);
     });
   });
 });

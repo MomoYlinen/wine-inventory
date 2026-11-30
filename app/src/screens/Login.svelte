@@ -15,6 +15,7 @@
       const result = await signIn(email, password);
       if (result === 'empty') error = 'Syötä sähköposti ja salasana.';
       else if (result === 'invalid') error = 'Väärä sähköposti tai salasana.';
+      else if (result === 'offline') error = 'Yhteys katkesi. Yritä uudelleen.';
     } finally {
       busy = false;
     }

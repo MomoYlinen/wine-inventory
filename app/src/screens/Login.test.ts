@@ -58,6 +58,13 @@ describe('Login', () => {
     expect(signIn).toHaveBeenCalledWith('a@b.fi', 'x');
   });
 
+  it('says the connection failed when signing in could not reach the server', async () => {
+    signIn.mockResolvedValue('offline');
+    render(Login);
+    await fireEvent.click(screen.getByRole('button', { name: 'Kirjaudu' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Yhteys katkesi. Yritä uudelleen.');
+  });
+
   it('submits on Enter and clears the error when typing again', async () => {
     signIn.mockResolvedValue('invalid');
     render(Login);

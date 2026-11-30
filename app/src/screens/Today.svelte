@@ -2,38 +2,20 @@
   import { onMount } from 'svelte';
   import Loading from '../components/Loading.svelte';
   import ProfileMenu from '../components/ProfileMenu.svelte';
-  import { errorText } from '../lib/errors';
   import { greeting, plural } from '../lib/format';
   import { title, vintageLabel } from '../lib/names';
   import { mainCard, recentlyAdded } from '../lib/today';
   import { TYPES } from '../lib/wineTypes';
   import { goTab, openAdd, openWine } from '../stores/nav';
   import { session } from '../stores/session';
-  import { wines } from '../stores/wines';
-
-  let status = $state<'loading' | 'ready' | 'error'>('loading');
-  let errorMessage = $state('');
+  import { listState, wines } from '../stores/wines';
 
   const name = $derived($session.member?.name ?? '');
   const hello = $derived(name ? `${greeting(new Date().getHours())}, ${name}` : greeting(new Date().getHours()));
   const card = $derived(mainCard($wines));
   const recent = $derived(recentlyAdded($wines));
 
-  async function load() {
-    status = 'loading';
-    try {
-      await wines.load(true);
-      status = 'ready';
-    } catch (e) {
-      errorMessage = errorText((e as { code?: string }).code ?? 'network');
-      status = 'error';
-    }
-  }
-
-  onMount(() => {
-    if ($wines.length > 0) status = 'ready';
-    else void load();
-  });
+  onMount(() => void wines.ensureLoaded());
 </script>
 
 <div class="screen">
@@ -47,12 +29,12 @@
     </div>
   </div>
 
-  {#if status === 'loading'}
+  {#if $listState.status === 'loading' || $listState.status === 'idle'}
     <Loading />
-  {:else if status === 'error'}
+  {:else if $listState.status === 'error'}
     <div class="card note">
-      <p class="note-title">{errorMessage}</p>
-      <button class="glass pill" onclick={() => void load()}>Yritä uudelleen</button>
+      <p class="note-title">{$listState.error}</p>
+      <button class="glass pill" onclick={() => void wines.ensureLoaded()}>Yritä uudelleen</button>
     </div>
   {:else}
     <button class="cta" onclick={() => (card.target === 'add' ? openAdd() : goTab('cellar'))}>

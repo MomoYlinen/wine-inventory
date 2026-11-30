@@ -7,7 +7,8 @@ import { demo, empty, huge, one, worst } from '../fixtures';
 
 const h = vi.hoisted(() => ({
   list: null as unknown as Writable<WineListItem[]>,
-  load: vi.fn(),
+  state: null as unknown as Writable<{ status: string; error: string }>,
+  ensureLoaded: vi.fn(),
   openWine: vi.fn(),
   openAdd: vi.fn(),
   goTab: vi.fn(),
@@ -16,7 +17,8 @@ const h = vi.hoisted(() => ({
 vi.mock('../stores/wines', async () => {
   const { writable } = await import('svelte/store');
   h.list = writable<WineListItem[]>([]);
-  return { wines: { subscribe: h.list.subscribe, load: h.load }, offline: writable(false) };
+  h.state = writable({ status: 'ready', error: '' });
+  return { wines: { subscribe: h.list.subscribe, ensureLoaded: h.ensureLoaded }, offline: writable(false), listState: h.state };
 });
 vi.mock('../stores/session', async () => {
   const { writable } = await import('svelte/store');
@@ -38,8 +40,9 @@ const headings = () => screen.getAllByRole('heading', { level: 2 }).map((e) => e
 
 describe('Cellar', () => {
   beforeEach(() => {
-    h.load.mockReset();
-    h.load.mockResolvedValue([]);
+    h.ensureLoaded.mockReset();
+    h.ensureLoaded.mockResolvedValue(undefined);
+    h.state.set({ status: 'ready', error: '' });
     h.openWine.mockReset();
     h.consumeFocusSearch.mockReset();
     h.consumeFocusSearch.mockReturnValue(false);
@@ -54,12 +57,24 @@ describe('Cellar', () => {
     expect(screen.getByRole('img', { name: /^Pullot tyypeittäin: / })).toBeTruthy();
   });
 
-  it('loads the list with finished wines once when the store is empty, and not when it is full', async () => {
+  it('asks the shared loader for the list on every mount (it decides whether to fetch)', async () => {
+    const { unmount } = await show(demo);
+    expect(h.ensureLoaded).toHaveBeenCalledTimes(1);
+    unmount();
     await show(demo);
-    expect(h.load).not.toHaveBeenCalled();
-    h.list.set([]);
-    await show([]);
-    expect(h.load).toHaveBeenCalledWith(true);
+    expect(h.ensureLoaded).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps showing the list while a background refresh runs', async () => {
+    await show(demo);
+    expect(headings()).toContain('Punaiset');
+    expect(document.querySelector('.loading')).toBeNull();
+  });
+
+  it('shows the loading status only for the first load', async () => {
+    h.state.set({ status: 'loading', error: '' });
+    render(Cellar);
+    expect(screen.getByRole('status').textContent).toBe('Ladataan…');
   });
 
   it('never says "juomavalmis" in any data set', async () => {
@@ -163,7 +178,7 @@ describe('Cellar', () => {
     await fireEvent.click(sw);
     expect(sw.getAttribute('aria-checked')).toBe('true');
     expect(headings()).toContain('Valkoiset');
-    expect(h.load).not.toHaveBeenCalled();
+    expect(h.ensureLoaded).toHaveBeenCalledTimes(1);
   });
 
   it('puts a photo in the art block, and falls back when it fails', async () => {
@@ -179,13 +194,14 @@ describe('Cellar', () => {
   });
 
   it('shows the Finnish error with a retry when the first load fails', async () => {
-    h.load.mockRejectedValueOnce(new AppError('network')).mockResolvedValueOnce(demo);
+    h.state.set({ status: 'error', error: new AppError('network').message });
     render(Cellar);
     expect(await screen.findByText('Yhteys katkesi. Yritä uudelleen.')).toBeTruthy();
-    h.list.set(demo);
+    h.ensureLoaded.mockClear();
+    h.ensureLoaded.mockImplementation(async () => { h.list.set(demo); h.state.set({ status: 'ready', error: '' }); });
     await fireEvent.click(screen.getByRole('button', { name: 'Yritä uudelleen' }));
     await waitFor(() => expect(screen.queryByText('Yhteys katkesi. Yritä uudelleen.')).toBeNull());
-    expect(h.load).toHaveBeenCalledTimes(2);
+    expect(h.ensureLoaded).toHaveBeenCalledTimes(1);
   });
 
   it('focuses the search field when Tänään asked for it', async () => {

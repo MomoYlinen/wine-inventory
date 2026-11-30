@@ -19,6 +19,8 @@
   let { id }: { id: string } = $props();
 
   const code = (e: unknown) => (e as { code?: string }).code ?? 'generic';
+  /** A write that failed with `network` may still have committed: reload the list in the background. */
+  const recheckList = (e: unknown) => { if (code(e) === 'network') void wines.refresh(); };
 
   let wine = $state<WineDetail | null>(null);
   let status = $state<'loading' | 'ready' | 'error'>('loading');
@@ -118,6 +120,7 @@
       drinking = false;
       show(errorText(code(e)));
       void refresh(true);
+      recheckList(e);
       return;
     }
     drinking = false;
@@ -141,6 +144,7 @@
     } catch (e) {
       show(errorText(code(e)));
       void refresh(true);
+      recheckList(e);
     }
   }
 
@@ -156,6 +160,7 @@
       saving = false;
       if (stillOpen()) sheetError = errorText(code(e));
       else show(errorText(code(e)));
+      recheckList(e);
       return;
     }
     saving = false;
@@ -173,6 +178,7 @@
     } catch (e) {
       verified = false;
       show(errorText(code(e)));
+      recheckList(e);
     }
     verifying = false;
   }
