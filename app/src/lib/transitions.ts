@@ -10,7 +10,7 @@ const ease = cubicBezier(0.25, 0.1, 0.25, 1);
 
 type Dir = { direction?: 'in' | 'out' | 'both' };
 
-/** Reduced motion: every slide becomes a 200 ms opacity fade. */
+/** Reduced motion: every slide becomes a 200 ms opacity fade. (The wine page's zoom is in lib/zoom.ts.) */
 const calm = (): TransitionConfig => ({ duration: 200, easing: ease, css: (t) => `opacity: ${t}` });
 
 let skip = false;
@@ -30,7 +30,7 @@ function leaveSkipped(dir?: Dir): boolean {
   return true;
 }
 
-/** Wine page: slides in from the right and leaves to the right, 380 ms on the drawer curve. */
+/** Viiniapuri (chat) screen: slides in from the right and leaves to the right, 380 ms on the drawer curve. */
 export function push(_node: Element, _p: unknown = {}, dir?: Dir): TransitionConfig {
   if (leaveSkipped(dir)) return { duration: 0 };
   if (prefersReducedMotion()) return calm();

@@ -199,8 +199,10 @@ Login ──▶ Tänään ◀──tab──▶ Kellari
 ### Motion
 | What | How | Values |
 |---|---|---|
-| Push to wine page / back | Slides in from the right; the screen below drifts 25 % left; back reverses the same path | 380 ms, `cubic-bezier(0.32,0.72,0,1)` |
-| **Swipe back (real app)** | From the left edge, page follows the finger 1:1 (grab offset kept); release decides by velocity sign; continues with a critically damped spring at the release velocity | spring damping 1.0, response ≈ 0.35 s |
+| Open wine page / back | Grows out of the tapped tile (Kellari) or thumbnail (Tänään) and shrinks back into it; the screen below stays still; no tile on screen → grow/shrink from 94 % with a fade. See `2026-11-30-wine-page-zoom-design.md` | open 720 ms, close 400 ms, fallback 250 ms, `cubic-bezier(0.32,0.72,0,1)` |
+| Bottle dive (`web` photo) | Dives toward the label (scale 1.9) and pulls back to the whole bottle | 1350 ms, peak at 42 % |
+| Wine page parts | Rise 10 px and fade in, one after another, once the pull-back is under way | 320 ms ease-out, 40 ms apart, from 567 ms (160 ms without a dive) |
+| **Drag back (real app)** | From the left edge, or down on the photo at the top of the page: the page shrinks toward its tile (scale to .8 over 260 px, follows 35 % of the finger); past 65 px (with the flick projected) it closes into the tile, else springs back | spring bounce 0, 0.35 s |
 | Add modal open / close | Rises from the bottom, leaves the same way | 500 ms, same curve |
 | **Swipe down to close modal (real app)** | 1:1 drag, rubber-band past the top, momentum projection (`d = 0.998`) to decide close | spring damping 1.0 / 0.8 after a flick |
 | Add steps | Cross-fade | 200 ms `cubic-bezier(0.23,1,0.32,1)` |
@@ -210,7 +212,7 @@ Login ──▶ Tänään ◀──tab──▶ Kellari
 | Press | Buttons scale to .97 on press (not list rows: rows highlight) | 160 ms |
 | Switch | Knob slides | 200 ms |
 | Tabs, chips | **No motion on content**; chip colour fades | 150 ms |
-Reduced motion: slides become 200 ms fades, the sweep stops, no press scaling.
+Reduced motion: slides and the wine page zoom become 200 ms fades (no dive, no rising parts, no drag back), the sweep stops, no press scaling.
 Tool: CSS transitions / `@starting-style` for state changes; Motion (`motion` npm) springs for the two gestures.
 
 ### Copy rules

@@ -318,7 +318,7 @@ test.describe('signed in', () => {
     await expect(page.locator('.chat .me')).toHaveCount(1);
   });
 
-  test('(p) Viiniapuri: a cut answer offers a retry that fills the same turn', async ({ page }) => {
+  test('(t) Viiniapuri: a cut answer offers a retry that fills the same turn', async ({ page }) => {
     const { events } = await seededAnswer();
     const seen = await mockPairing(page, [['text', { delta: 'Grilliruoalle sopii ' }]], events);
     await openChat(page);
@@ -359,6 +359,24 @@ test.describe('signed in', () => {
     await expect(page.getByRole('button', { name: 'Entä jälkiruoaksi?' })).toBeVisible();
     expect(await fits()).toBe(true);
     await scan();
+  });
+
+  test('(p) a wine opens from its tile, the tile shows again after back, and reduced motion only fades', async ({ page }) => {
+    await tab(page, 'Kellari').click();
+    const t = tile(page, env('E2E_RED')).first();
+    await t.scrollIntoViewIfNeeded();
+    const art = t.locator('.art');
+    await t.click();
+    await expect(page.getByRole('heading', { level: 1, name: /Rouge/ })).toBeVisible();
+    await expect(art).toHaveCSS('visibility', 'hidden'); // lifted out of the grid while its page is open
+    await page.locator('.back').click();
+    await expect(page.locator('.layer')).toHaveCount(0);
+    await expect(art).toHaveCSS('visibility', 'visible');
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await t.click();
+    await expect(page.getByRole('heading', { level: 1, name: /Rouge/ })).toBeVisible();
+    expect(await page.locator('.layer').evaluate((el) => el.getAnimations().map((a) => (a.effect as KeyframeEffect).getKeyframes().some((k) => 'transform' in k)))).not.toContain(true);
   });
 
   test('(f) an unreadable label offers the manual form', async ({ page }) => {

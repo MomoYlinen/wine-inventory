@@ -67,7 +67,7 @@
           {@const photo = w.photoUrl && !photoFailed[w.id] ? w.photoUrl : null}
           <li>
             <button class="row" onclick={() => openWine(w.id)}>
-              <span class="thumb" class:studio={!!photo} aria-hidden="true" style:background={photo ? undefined : TYPES[w.type].color} style:color={TYPES[w.type].onColor}>
+              <span class="thumb" data-zoom-id={w.id} class:studio={!!photo} aria-hidden="true" style:background={photo ? undefined : TYPES[w.type].color} style:color={TYPES[w.type].onColor}>
                 {#if photo}
                   <img class={w.photoKind === 'web' ? 'web' : 'own'} src={photo} alt="" loading="lazy" onerror={() => (photoFailed[w.id] = true)} />
                 {:else}

@@ -16,7 +16,7 @@ vi.mock('motion', () => ({
   },
 }));
 
-import { project, rubberband, shouldCommit, swipeBack, swipeDown } from './gestures';
+import { project, rubberband, shouldCommit, shrinkBack, swipeBack, swipeDown } from './gestures';
 
 describe('project', () => {
   it('projects where a release at this velocity would come to rest', () => {
@@ -75,6 +75,9 @@ function pointer(el: Element, type: string, x: number, y: number, dt = 16) {
 function handlers() {
   return { onProgress: vi.fn(), onCommit: vi.fn(), onCancel: vi.fn() };
 }
+function shrinkHandlers(canStart = (_e: PointerEvent, _axis: 'x' | 'y') => true) {
+  return { onMove: vi.fn(), onCommit: vi.fn(), onCancel: vi.fn(), canStart: vi.fn(canStart) };
+}
 
 describe('gesture attach', () => {
   const realMatchMedia = window.matchMedia;
@@ -92,7 +95,7 @@ describe('gesture attach', () => {
     mockReducedMotion(true);
     const el = layer();
     const add = vi.spyOn(el, 'addEventListener');
-    const offBack = swipeBack(el, handlers());
+    const offBack = shrinkBack(el, shrinkHandlers());
     const offDown = swipeDown(el, handlers());
     expect(add.mock.calls.filter(([type]) => String(type).startsWith('pointer'))).toEqual([]);
     offBack();
@@ -104,14 +107,91 @@ describe('gesture attach', () => {
     const el = layer();
     const add = vi.spyOn(el, 'addEventListener');
     const remove = vi.spyOn(el, 'removeEventListener');
-    const off = swipeBack(el, handlers());
+    const off = shrinkBack(el, shrinkHandlers());
     const added = add.mock.calls.map(([type]) => type);
     expect(added).toContain('pointerdown');
     off();
     expect(remove.mock.calls.map(([type]) => type).sort()).toEqual([...added].sort());
   });
 
-  describe('swipeBack', () => {
+  describe('shrinkBack', () => {
+    beforeEach(() => mockReducedMotion(false));
+
+    it('an edge drag of 80 px commits', () => {
+      const el = layer();
+      const h = shrinkHandlers();
+      shrinkBack(el, h);
+      pointer(el, 'pointerdown', 10, 300);
+      pointer(el, 'pointermove', 25, 302); // decides: rightward from the edge, tracking starts here
+      pointer(el, 'pointermove', 105, 306);
+      expect(h.onMove).toHaveBeenLastCalledWith(80, 4, 80);
+      pointer(el, 'pointermove', 105, 306, 200);
+      pointer(el, 'pointerup', 105, 306, 200); // slow release past 65 px
+      expect(h.onCommit).toHaveBeenCalledTimes(1);
+      expect(h.onCancel).not.toHaveBeenCalled();
+      expect(spring.calls).toEqual([]);
+    });
+
+    it('a 40 px drag released slowly springs back to 0 and calls onCancel', () => {
+      const el = layer();
+      const h = shrinkHandlers();
+      shrinkBack(el, h);
+      pointer(el, 'pointerdown', 10, 300);
+      pointer(el, 'pointermove', 25, 300);
+      pointer(el, 'pointermove', 65, 300, 200);
+      pointer(el, 'pointerup', 65, 300, 200);
+      expect(spring.calls[0]).toMatchObject({ from: 40, to: 0, opts: { type: 'spring', bounce: 0, visualDuration: 0.35 } });
+      expect(h.onMove).toHaveBeenLastCalledWith(0, 0, 0);
+      expect(h.onCancel).toHaveBeenCalledTimes(1);
+      expect(h.onCommit).not.toHaveBeenCalled();
+    });
+
+    it('a quick 30 px flick commits', () => {
+      const el = layer();
+      const h = shrinkHandlers();
+      shrinkBack(el, h);
+      pointer(el, 'pointerdown', 10, 300);
+      pointer(el, 'pointermove', 25, 300);
+      pointer(el, 'pointermove', 55, 300, 16);
+      pointer(el, 'pointerup', 55, 300, 16);
+      expect(h.onCommit).toHaveBeenCalledTimes(1);
+    });
+
+    it('a downward drag only starts when canStart allows axis y', () => {
+      const el = layer();
+      const no = shrinkHandlers((_e, axis) => axis !== 'y');
+      const off = shrinkBack(el, no);
+      pointer(el, 'pointerdown', 200, 100);
+      pointer(el, 'pointermove', 202, 120);
+      pointer(el, 'pointermove', 204, 220);
+      pointer(el, 'pointerup', 204, 220);
+      expect(no.onMove).not.toHaveBeenCalled();
+      off();
+
+      const yes = shrinkHandlers();
+      shrinkBack(el, yes);
+      pointer(el, 'pointerdown', 200, 100);
+      pointer(el, 'pointermove', 202, 120);
+      pointer(el, 'pointermove', 204, 220);
+      expect(yes.onMove).toHaveBeenLastCalledWith(2, 100, 100);
+      expect(yes.canStart).toHaveBeenCalledWith(expect.anything(), 'y');
+    });
+
+    it('does not start away from the edge sideways, or upward', () => {
+      const el = layer();
+      const h = shrinkHandlers();
+      shrinkBack(el, h);
+      pointer(el, 'pointerdown', 60, 300);
+      pointer(el, 'pointermove', 200, 300);
+      pointer(el, 'pointerup', 200, 300);
+      pointer(el, 'pointerdown', 200, 300);
+      pointer(el, 'pointermove', 200, 200);
+      pointer(el, 'pointerup', 200, 200);
+      expect(h.onMove).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('swipeBack (the Viiniapuri screen)', () => {
     beforeEach(() => mockReducedMotion(false));
 
     it('follows the finger from the left edge and commits past half way', () => {
@@ -247,21 +327,6 @@ describe('gesture attach', () => {
       return seen;
     }
     const offsets = (seen: string[]) => seen.filter(Boolean).map((s) => Number(/\((-?[\d.]+)px\)/.exec(s)?.[1]));
-
-    it('swipe back never passes rest while a cancelled swipe settles, even when the spring overshoots', () => {
-      spring.overshoot = 0.3;
-      const el = layer();
-      const seen = record(el);
-      const h = handlers();
-      swipeBack(el, h);
-      pointer(el, 'pointerdown', 5, 300);
-      pointer(el, 'pointermove', 20, 300);
-      pointer(el, 'pointermove', 120, 300, 200);
-      pointer(el, 'pointerup', 120, 300, 200); // short of half way: back to rest
-      expect(spring.calls[0]).toMatchObject({ from: 100, to: 0 });
-      expect(Math.min(...offsets(seen))).toBeGreaterThanOrEqual(0);
-      expect(h.onCancel).toHaveBeenCalledTimes(1);
-    });
 
     it('swipe down never goes above rest while a cancelled swipe settles', () => {
       spring.overshoot = 0.3;

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { writable } from 'svelte/store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -66,6 +67,20 @@ describe('App', () => {
     await fireEvent(window, new HashChangeEvent('hashchange'));
     await waitFor(() => expect(api.getWine).toHaveBeenCalledWith('schneider'));
     expect(screen.queryByRole('heading', { level: 1, name: 'Château Laroque 2019' })).toBeNull();
+  });
+
+  it('the tab bar is still in the DOM while the page opens and gone after', async () => {
+    setSession('ready');
+    api.getWine.mockResolvedValue(byId(demo, 'laroque'));
+    window.location.hash = '#/';
+    await fireEvent(window, new HashChangeEvent('hashchange'));
+    render(App);
+    await screen.findByRole('heading', { name: 'Tänään' });
+    window.location.hash = '#/viini/laroque';
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await tick();
+    expect(screen.queryByRole('navigation', { name: 'Päävalikko' })).toBeTruthy(); // fading out, not popped
+    await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Päävalikko' })).toBeNull());
   });
 
   it('takes the screen underneath out of reach while the wine page or the add modal is open', async () => {

@@ -1,6 +1,6 @@
 /* Motion that is not owned by one component (values from the spec's motion table).
    Rules: only transform and opacity move; transitions name their properties; enter and exit share a path.
-   Layer slides, the modal, the review sheet and the profile menu are Svelte transitions in lib/transitions.ts;
+   The wine page's zoom is lib/zoom.ts; the modal, the review sheet and the profile menu are Svelte transitions in lib/transitions.ts;
    the toast, step fade, reading sweep and switch knob live with their components. */
 
 /* Press: buttons scale to .97 (160 ms). List rows highlight instead, tiles press only their artwork and the
@@ -22,22 +22,9 @@
   transform: scale(0.97);
 }
 
-/* Push: the tab screen drifts 25 % left under the wine page and comes back as it leaves (380 ms). */
-.base {
-  transition: transform 380ms var(--ease-drawer);
-}
-.base.under {
-  transform: translateX(-25%);
-}
-
 @media (prefers-reduced-motion: reduce) {
   :where(button):not(.row, .tile, .dim, :disabled):active,
   :where(.tile):active .art {
     transform: none;
-  }
-  .base,
-  .base.under {
-    transform: none;
-    transition: none;
   }
 }

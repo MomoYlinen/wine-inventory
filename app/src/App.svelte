@@ -1,8 +1,9 @@
 <script lang="ts">
   import { session } from './stores/session';
   import { back, nav } from './stores/nav';
-  import { swipeBack, swipeDown } from './lib/gestures';
-  import { push, rise, skipNextLeave } from './lib/transitions';
+  import { shrinkBack, swipeBack, swipeDown } from './lib/gestures';
+  import { fade, push, rise, skipNextLeave } from './lib/transitions';
+  import { dragFrame, zoomIn, zoomOut } from './lib/zoom';
   import Login from './screens/Login.svelte';
   import NoAccess from './screens/NoAccess.svelte';
   import Today from './screens/Today.svelte';
@@ -18,8 +19,6 @@
   const covered = $derived(!!$nav.wineId || $nav.add || $nav.chat);
 
   let base = $state<HTMLDivElement>();
-  let chatLayer = $state<HTMLDivElement>();
-  let addView = $state<ReturnType<typeof AddWine>>();
 
   // While a pushed page is dragged, the screen under it follows from −25 % to 0.
   function follow(under: HTMLElement | undefined, p: number) {
@@ -34,8 +33,8 @@
     under.style.transform = '';
   }
 
-  /** The swipe back on a pushed page; `below` is what lies under it (Tänään or Kellari, or the chat). */
-  const backSwipe = (below: () => HTMLElement | undefined) => (el: HTMLElement) =>
+  /** The swipe back on the pushed chat screen; `below` is what lies under it (Tänään or Kellari). */
+  const pushSwipe = (below: () => HTMLElement | undefined) => (el: HTMLElement) =>
     swipeBack(el, {
       onProgress: (p) => follow(below(), p),
       onCommit: () => {
@@ -46,6 +45,30 @@
       },
       onCancel: () => release(below()),
       canStart: () => !el.querySelector('[aria-modal="true"]'), // not while the review sheet is up
+    });
+
+  let addView = $state<ReturnType<typeof AddWine>>();
+
+  // Drag the wine page to shrink it back toward its tile: from the left edge, or down on the photo when the
+  // page is at its top. A committed drag closes from where it left the page (zoomOut starts from inline style).
+  const backSwipe = (el: HTMLElement) =>
+    shrinkBack(el, {
+      onMove: (dx, dy, d) => {
+        const f = dragFrame(dx, dy, d, { w: window.innerWidth, h: window.innerHeight });
+        el.style.transform = d > 0 ? f.transform : '';
+        el.style.clipPath = d > 0 ? f.clipPath : '';
+      },
+      onCommit: () => back(),
+      onCancel: () => {
+        el.style.transform = '';
+        el.style.clipPath = '';
+      },
+      canStart: (e, axis) => {
+        if (el.querySelector('[aria-modal="true"]')) return false; // not while a sheet is up
+        if (axis === 'x') return true;
+        const scroll = el.querySelector('.scroll');
+        return !!(e.target instanceof Element && e.target.closest('.hero')) && (scroll?.scrollTop ?? 0) <= 0;
+      },
     });
 
   const downSwipe = (el: HTMLElement) =>
@@ -69,17 +92,19 @@
   <NoAccess />
 {:else if $session.status === 'ready'}
   <div class="app">
-    <div class="base" class:under={!!$nav.wineId || $nav.chat} inert={covered} bind:this={base}>
+    <div class="base" class:under={$nav.chat} inert={covered} bind:this={base}>
       {#if $nav.tab === 'cellar'}<Cellar />{:else}<Today />{/if}
     </div>
-    {#if !covered}<TabBar />{/if}
+    <!-- The tab bar fades with the zoom instead of popping out and back in. -->
+    {#if !covered}<div class="tabs" in:fade={{ duration: 400 }} out:fade={{ duration: 200 }}><TabBar /></div>{/if}
     {#if $nav.chat}
-      <div class="layer push chat" class:under={!!$nav.wineId} inert={!!$nav.wineId} in:push out:push bind:this={chatLayer} {@attach backSwipe(() => base)}>
+      <div class="layer push chat" inert={!!$nav.wineId} in:push out:push {@attach pushSwipe(() => base)}>
         <Pairing />
       </div>
     {/if}
     {#if $nav.wineId}
-      <div class="layer push" in:push out:push {@attach backSwipe(() => ($nav.chat ? chatLayer : base))}>
+      <!-- Opened from the chat, no tile of the screen below was tapped: the zoom takes its no-source fade. -->
+      <div class="layer push" in:zoomIn={{ id: $nav.chat ? '' : ($nav.wineId ?? '') }} out:zoomOut {@attach backSwipe}>
         <div class="scroll">{#key $nav.wineId}<Wine id={$nav.wineId} />{/key}</div>
       </div>
     {/if}
@@ -107,7 +132,7 @@
     overscroll-behavior: contain;
     padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
   }
-  /* Vertical scrolling and pinch zoom stay with the browser; a sideways drag is the swipe back. */
+  /* Vertical scrolling and pinch zoom stay with the browser; a sideways drag from the edge shrinks the page back. */
   .push {
     z-index: 5;
     box-shadow: -0.625rem 0 1.875rem rgba(0, 0, 0, 0.14);
@@ -116,12 +141,13 @@
   .push .scroll {
     touch-action: pan-y pinch-zoom;
   }
-  /* The chat sits under a wine opened from it, and drifts left under it like the tab screen (motion.css .base). */
-  .chat { transition: transform 380ms var(--ease-drawer); }
-  .chat.under { transform: translateX(-25%); }
+  /* The tab screen drifts 25 % left under the pushed chat and comes back as it leaves (380 ms). The wine page's
+     zoom leaves the screen below it still, so a chat under a wine page stays put too (zoom design). */
+  .base { transition: transform 380ms var(--ease-drawer); }
+  .base.under { transform: translateX(-25%); }
   @media (prefers-reduced-motion: reduce) {
-    .chat,
-    .chat.under { transform: none; transition: none; }
+    .base,
+    .base.under { transform: none; transition: none; }
   }
   .modal { z-index: 7; }
 </style>
