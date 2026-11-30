@@ -52,6 +52,13 @@ describe('RecentShelf', () => {
     expect(h.openWine).toHaveBeenCalledWith('f');
   });
 
+  it('draws the bottle instead when its studio photo does not load', async () => {
+    const { container } = render(RecentShelf, { wines: [wine('g', { photoKind: 'web', photoUrl: 'https://x/g.webp' })] });
+    await fireEvent.error(container.querySelector('img')!);
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelector('svg.ph-spark')).not.toBeNull();
+  });
+
   it('shows nothing without recent wines', () => {
     const { container } = render(RecentShelf, { wines: [] });
     expect(container.querySelector('h2')).toBeNull();

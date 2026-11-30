@@ -17,7 +17,9 @@
   /** The crop ends at the photo's foot, so its mirrored reflection stays off the plank. */
   const CROP_H = Math.round(PHOTO_H * FOOT);
   const DRAWN_H = 124.5;
-  const studio = (w: WineListItem) => w.photoKind === 'web' && !!w.photoUrl;
+  /** Studio photos that did not load: their wine is drawn instead. */
+  const failed = $state<Record<string, boolean>>({});
+  const studio = (w: WineListItem) => w.photoKind === 'web' && !!w.photoUrl && !failed[w.id];
   const arts: Record<string, HTMLElement> = {};
 
   function open(w: WineListItem) {
@@ -37,10 +39,10 @@
           <button class="item" aria-label={title(w)} onclick={() => open(w)}>
             <span class="art" data-zoom-id={w.id} bind:this={arts[w.id]} style:height="{CROP_H}px">
               {#if studio(w)}
-                <img src={w.photoUrl} alt="" loading="lazy" style:height="{PHOTO_H}px" />
+                <img src={w.photoUrl} alt="" loading="lazy" style:height="{PHOTO_H}px" onerror={() => (failed[w.id] = true)} />
               {:else}
                 <span class="drawn" style:height="{DRAWN_H}px" style:margin-top="{CROP_H - (DRAWN_H * 198) / 200}px">
-                  <PlaceholderBottle type={w.type} photo={w.photoUrl} vintage={vintageLabel(w)} />
+                  <PlaceholderBottle type={w.type} photo={w.photoKind === 'web' ? null : w.photoUrl} vintage={vintageLabel(w)} />
                 </span>
               {/if}
             </span>

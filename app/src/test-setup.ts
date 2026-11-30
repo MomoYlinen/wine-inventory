@@ -22,3 +22,12 @@ if (typeof Element !== 'undefined' && typeof Element.prototype.animate !== 'func
     return anim as unknown as Animation;
   };
 }
+
+// jsdom has no ResizeObserver; Svelte's bind:clientHeight uses it. A stand-in that never reports.
+if (typeof globalThis.ResizeObserver === 'undefined') {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+}
