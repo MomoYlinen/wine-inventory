@@ -2,7 +2,7 @@
 // Run it yourself for each person; the password is typed at a hidden prompt and never stored.
 //
 //   SUPABASE_SERVICE_ROLE_KEY=... deno run -A scripts/create-member.ts \
-//     --url https://<ref>.supabase.co --name Momo --email you@example.com
+//     --url https://<ref>.supabase.co --name Alex --email alex@example.com
 import { parseArgs } from "jsr:@std/cli@1/parse-args";
 import { createClient } from "npm:@supabase/supabase-js@2.119.2";
 import { typedText } from "./hidden_input.ts";
