@@ -38,7 +38,16 @@ export function createNav(win: Window = window) {
     state.set(next);
   }
 
-  function goTab(tab: Tab): void {
+  // One-shot: "Onko meillä?" asks the cellar to focus its search field; the cellar clears it by reading it.
+  let focusSearch = false;
+  function consumeFocusSearch(): boolean {
+    const asked = focusSearch;
+    focusSearch = false;
+    return asked;
+  }
+
+  function goTab(tab: Tab, opts: { focusSearch?: boolean } = {}): void {
+    focusSearch = tab === 'cellar' && opts.focusSearch === true;
     go(tabHash(tab), { tab, wineId: null, from: tab, add: false }, false);
   }
   function openWine(id: string): void {
@@ -63,7 +72,7 @@ export function createNav(win: Window = window) {
     leave({ tab: current.tab, wineId: null, from: current.tab, add: false });
   }
 
-  return { nav: { subscribe: state.subscribe }, goTab, openWine, back, openAdd, closeAdd };
+  return { nav: { subscribe: state.subscribe }, goTab, consumeFocusSearch, openWine, back, openAdd, closeAdd };
 }
 
-export const { nav, goTab, openWine, back, openAdd, closeAdd } = createNav();
+export const { nav, goTab, consumeFocusSearch, openWine, back, openAdd, closeAdd } = createNav();

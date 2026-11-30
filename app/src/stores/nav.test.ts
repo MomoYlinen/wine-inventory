@@ -33,6 +33,24 @@ describe('nav', () => {
     expect(window.location.hash).toBe('#/');
   });
 
+  it('goTab can ask the cellar search to take focus, once', () => {
+    const n = createNav(window);
+    expect(n.consumeFocusSearch()).toBe(false);
+    n.goTab('cellar', { focusSearch: true });
+    expect(get(n.nav).tab).toBe('cellar');
+    expect(n.consumeFocusSearch()).toBe(true);
+    expect(n.consumeFocusSearch()).toBe(false);
+  });
+
+  it('a plain goTab, or a later tab change, leaves no focus request behind', () => {
+    const n = createNav(window);
+    n.goTab('cellar', { focusSearch: true });
+    n.goTab('today');
+    expect(n.consumeFocusSearch()).toBe(false);
+    n.goTab('cellar');
+    expect(n.consumeFocusSearch()).toBe(false);
+  });
+
   it('openWine from the cellar remembers where it came from', () => {
     const n = createNav(window);
     n.goTab('cellar');

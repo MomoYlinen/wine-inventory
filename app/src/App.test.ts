@@ -10,7 +10,7 @@ vi.mock('./stores/session', async () => {
 });
 vi.mock('./stores/wines', async () => {
   const { writable } = await import('svelte/store');
-  return { wines: {}, offline: writable(false) };
+  return { wines: { ...writable([]), load: vi.fn(async () => []) }, offline: writable(false) };
 });
 
 import App from './App.svelte';
@@ -41,10 +41,10 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: 'Kirjaudu ulos' })).toBeTruthy();
   });
 
-  it('shows Tänään with the tab bar when ready', () => {
+  it('shows Tänään with the tab bar when ready', async () => {
     setSession('ready');
     render(App);
-    expect(screen.getByRole('heading', { name: 'Tänään' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Tänään' })).toBeTruthy();
     expect(screen.getByRole('navigation', { name: 'Päävalikko' })).toBeTruthy();
   });
 });
