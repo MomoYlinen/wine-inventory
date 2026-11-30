@@ -22,21 +22,34 @@ Deno.test({
   sanitizeOps: false,
   fn: async () => {
     assert(anonKey && serviceKey, "set E2E_ANON_KEY and E2E_SERVICE_ROLE_KEY");
-    const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
+    const admin = createClient(url, serviceKey, {
+      auth: { persistSession: false },
+    });
     const rand = crypto.randomUUID().slice(0, 8);
     const email = `e2e-${rand}@test.local`;
     const password = crypto.randomUUID() + "Aa1!";
-    const { data: created, error: cErr } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
+    const { data: created, error: cErr } = await admin.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+    });
     if (cErr) throw cErr;
     const userId = created.user.id;
-    const { data: member, error: mErr } = await admin.from("members").insert({ user_id: userId, name: "E2E" })
+    const { data: member, error: mErr } = await admin.from("members").insert({
+      user_id: userId,
+      name: "E2E",
+    })
       .select().single();
     if (mErr) throw mErr;
     let wineId: string | undefined;
 
     try {
-      const anon = createClient(url, anonKey, { auth: { persistSession: false } });
-      const { data: session, error: sErr } = await anon.auth.signInWithPassword({ email, password });
+      const anon = createClient(url, anonKey, {
+        auth: { persistSession: false },
+      });
+      const { data: session, error: sErr } = await anon.auth.signInWithPassword(
+        { email, password },
+      );
       if (sErr) throw sErr;
       const token = session.session!.access_token;
 
@@ -52,7 +65,10 @@ Deno.test({
         }),
       );
       // deno-lint-ignore no-explicit-any
-      const callTool = async (name: string, args: Record<string, unknown> = {}): Promise<any> => {
+      const callTool = async (
+        name: string,
+        args: Record<string, unknown> = {},
+      ): Promise<any> => {
         const r = await client.callTool({ name, arguments: args });
         assert(!r.isError, `${name} failed: ${JSON.stringify(r.content)}`);
         return r.structuredContent;
@@ -61,7 +77,10 @@ Deno.test({
       assertEquals((await client.listTools()).tools.length, 12);
 
       const producer = `E2E Producer ${rand}`;
-      const add = await callTool("add_bottles", { quantity: 2, wine: { producer, color: "red", vintage: 2020 } });
+      const add = await callTool("add_bottles", {
+        quantity: 2,
+        wine: { producer, color: "red", vintage: 2020 },
+      });
       assertEquals(add.status, "created");
       wineId = add.wine_id;
 
@@ -69,7 +88,11 @@ Deno.test({
       assertEquals(found.matches[0].wine_id, wineId);
       assertEquals(found.matches[0].in_stock, 2);
 
-      assertEquals((await callTool("drink_bottle", { wine_id: wineId, rating: 4 })).in_stock, 1);
+      assertEquals(
+        (await callTool("drink_bottle", { wine_id: wineId, rating: 4 }))
+          .in_stock,
+        1,
+      );
       assertEquals((await callTool("undo_last")).in_stock, 2);
 
       const link = await callTool("get_photo_upload_link", { wine_id: wineId });
@@ -83,13 +106,23 @@ Deno.test({
       await up.body?.cancel();
 
       const wine = await callTool("get_wine", { wine_id: wineId });
-      assertEquals(wine.wine.label_photo_path, `${wineId}.png`);
-      assert(String(wine.label_photo_url).startsWith("http"), "signed photo URL returned");
+      const photoPath = wine.wine.label_photo_path as string;
+      assert(new RegExp(`^${wineId}-\\d+\\.png$`).test(photoPath), photoPath);
+      assertEquals(wine.wine.label_photo_kind, "own");
+      assert(
+        String(wine.label_photo_url).startsWith("http"),
+        "signed photo URL returned",
+      );
 
       await client.close();
     } finally {
       if (wineId) {
-        await admin.storage.from("labels").remove([`${wineId}.png`]);
+        const { data: files } = await admin.storage.from("labels").list("", {
+          search: wineId,
+        });
+        await admin.storage.from("labels").remove(
+          (files ?? []).map((f) => f.name),
+        );
         await admin.from("reviews").delete().eq("wine_id", wineId);
         await admin.from("photo_upload_tokens").delete().eq("wine_id", wineId);
         await admin.from("wine_edits").delete().eq("wine_id", wineId);

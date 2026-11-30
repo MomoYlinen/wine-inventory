@@ -155,8 +155,7 @@ Deno.test("readLabel posts the documented request shape and parses the answer", 
   assertEquals(search, {
     type: "web_search_20260209",
     name: "web_search",
-    max_uses: 2,
-    allowed_domains: ["alko.fi", "tallink.com", "tallinksilja.com"],
+    max_uses: 3,
   });
   const rec = body.tools.find((t: { name: string }) =>
     t.name === "record_wine"
@@ -435,4 +434,52 @@ Deno.test("readLabel logs timeout for an abort", async () => {
   assertEquals(cap.lines.length, 1);
   assert(cap.lines[0].includes("timeout"), cap.lines[0]);
   assert(!cap.lines[0].includes(SECRET));
+});
+
+Deno.test("parseLabelResponse keeps an https photo page and drops unsafe ones", () => {
+  const page = (photo_page_url: unknown) => {
+    const r = parseLabelResponse(reply({ ...base, photo_page_url }), TODAY);
+    assert(r.status === "read");
+    return r.photoPageUrl;
+  };
+  assertEquals(
+    page("https://www.producer.example/wines/le-mont"),
+    "https://www.producer.example/wines/le-mont",
+  );
+  assertEquals(page("http://www.producer.example/x"), null);
+  assertEquals(page("https://user:pw@producer.example/x"), null);
+  assertEquals(page("https://localhost/x"), null);
+  assertEquals(page("https://10.0.0.5/x"), null);
+  assertEquals(page("not a url"), null);
+  assertEquals(page(42), null);
+  assertEquals(page(undefined), null);
+});
+
+Deno.test("parseLabelResponse keeps a sane label box and drops nonsense", () => {
+  const box = (label_box: unknown) => {
+    const r = parseLabelResponse(reply({ ...base, label_box }), TODAY);
+    assert(r.status === "read");
+    return r.labelBox;
+  };
+  assertEquals(box({ x: 0.2, y: 0.3, w: 0.5, h: 0.4 }), {
+    x: 0.2,
+    y: 0.3,
+    w: 0.5,
+    h: 0.4,
+  });
+  // slightly over the edge is clamped to the image
+  assertEquals(box({ x: 0.6, y: 0.1, w: 0.41, h: 0.5 }), {
+    x: 0.6,
+    y: 0.1,
+    w: 0.4,
+    h: 0.5,
+  });
+  assertEquals(box({ x: 0.2, y: 0.3, w: 0.01, h: 0.4 }), null); // too thin
+  assertEquals(box({ x: 0.2, y: 0.3, w: 0.5, h: 0 }), null);
+  assertEquals(box({ x: 1.2, y: 0.3, w: 0.5, h: 0.4 }), null); // outside
+  assertEquals(box({ x: -0.1, y: 0.3, w: 0.5, h: 0.4 }), null);
+  assertEquals(box({ x: 0.2, y: 0.3, w: 0.9, h: 0.4 }), null); // far over the edge
+  assertEquals(box({ x: 0.2, y: 0.3, w: NaN, h: 0.4 }), null);
+  assertEquals(box("0.2,0.3,0.5,0.4"), null);
+  assertEquals(box(undefined), null);
 });
