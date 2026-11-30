@@ -93,8 +93,9 @@ describe('zoom open and close', () => {
     Element.prototype.animate = function (this: Element, keyframes: Keyframe[], options: KeyframeAnimationOptions) {
       const anim = {
         onfinish: null as null | (() => void),
+        cancelled: false,
         commitStyles: vi.fn(),
-        cancel: vi.fn(),
+        cancel: vi.fn(() => { anim.cancelled = true; }),
         done() { anim.onfinish?.(); },
       };
       runs.push({ el: this, keyframes, options, anim: anim as unknown as Run['anim'] });
@@ -270,5 +271,86 @@ describe('zoom open and close', () => {
     const fade = runs.filter((x) => x.el === h1).at(-1)!;
     expect(fade.options.duration).toBe(120);
     expect(fade.keyframes.at(-1)).toEqual({ opacity: 0 });
+  });
+
+  // ---- Final review fixes ----
+  const moving = (layer: HTMLElement) =>
+    (!!layer.style.transform && layer.style.transform !== 'none') ||
+    runs.some((r) => r.el === layer && !(r.anim as unknown as { cancelled: boolean }).cancelled);
+  /** A rect that is read scaled by half while the layer is transformed, as getBoundingClientRect is. */
+  function restRect(el: Element, layer: HTMLElement, x: number, y: number, w: number, h: number) {
+    const at = (k: number) => ({ x: x * k, y: y * k, left: x * k, top: y * k, width: w * k, height: h * k, right: (x + w) * k, bottom: (y + h) * k, toJSON: () => ({}) }) as DOMRect;
+    el.getBoundingClientRect = () => at(moving(layer) ? 0.5 : 1);
+  }
+  const tile = { x: 16, y: 300, w: 175, h: 172 };
+  const tileImgRect = { x: 50, y: 310, w: 110, h: 150 };
+  const end = () => startFrame(tile, { w: window.innerWidth, h: window.innerHeight }, 380, 16);
+
+  it('measures the hero bottle before the layer starts to move', () => {
+    const { layer } = scene(true, WEB);
+    const flip = layer.querySelector('[data-zoom-flip]')!;
+    restRect(flip, layer, 86, 60, 218, 300);
+    rect(document.querySelector('.art img')!, tileImgRect.x, tileImgRect.y, tileImgRect.w, tileImgRect.h);
+    zoomIn(layer, { id: 'w1' });
+    const run = runs.find((r) => r.el === flip)!;
+    expect(run.keyframes[0].transform).toBe(bottleFrom(tileImgRect, { x: 86, y: 60, w: 218, h: 300 }, end()));
+  });
+
+  it('a fallback open hands the layer back to the stylesheet when it finishes', () => {
+    const { layer } = scene(false);
+    zoomIn(layer, { id: 'w1' });
+    const [run] = layerRuns(layer);
+    run.anim.done();
+    expect(run.anim.cancel).toHaveBeenCalled();
+  });
+
+  it('the close end frame ignores the current scale of the layer', () => {
+    const { layer } = scene();
+    const hero = layer.querySelector('.hero')!;
+    Object.defineProperty(hero, 'offsetHeight', { configurable: true, value: 380 });
+    rect(hero, 0, 0, window.innerWidth * 0.8, 304); // read under a drag at scale 0.8
+    zoomIn(layer, { id: 'w1' });
+    zoomOut(layer);
+    expect(layerRuns(layer).at(-1)!.keyframes[1].transform).toBe(end().transform);
+  });
+
+  it('closing flips the bottle back into the tile and drops the dive without keeping it', () => {
+    const { layer } = scene(true, WEB);
+    const flip = layer.querySelector<HTMLElement>('[data-zoom-flip]')!;
+    restRect(flip, layer, 86, 60, 218, 300);
+    rect(document.querySelector('.art img')!, tileImgRect.x, tileImgRect.y, tileImgRect.w, tileImgRect.h);
+    zoomIn(layer, { id: 'w1' });
+    const dive = runs.find((r) => r.el.hasAttribute('data-zoom-dive'))!;
+    zoomOut(layer);
+    expect(dive.anim.cancel).toHaveBeenCalled();
+    expect(dive.anim.commitStyles).not.toHaveBeenCalled();
+    const back = runs.filter((r) => r.el === flip).at(-1)!;
+    expect(back.options.duration).toBe(400);
+    expect(back.keyframes[1].transform).toBe(bottleFrom(tileImgRect, { x: 86, y: 60, w: 218, h: 300 }, end()));
+  });
+
+  it('reopening during the close cancels the close and clears what it left inline', () => {
+    const { layer } = scene();
+    zoomIn(layer, { id: 'w1' });
+    zoomOut(layer);
+    const closing = runs.slice();
+    layer.style.transform = 'translate(1px, 1px) scale(0.5)';
+    layer.style.clipPath = 'inset(1px)';
+    zoomIn(layer, { id: 'w1' });
+    for (const r of closing) expect(r.anim.cancel).toHaveBeenCalled();
+    expect(layer.style.transform).toBe('');
+    expect(layer.style.clipPath).toBe('');
+  });
+
+  it('closing from further down hides the fixed buttons at once instead of moving them with the content', () => {
+    const { layer, scroll } = scene();
+    const fixed = document.createElement('button');
+    fixed.setAttribute('data-zoom-fixed', '');
+    layer.querySelector('main')!.append(fixed);
+    zoomIn(layer, { id: 'w1' });
+    scroll.scrollTop = 500;
+    zoomOut(layer);
+    const run = runs.find((r) => r.el === fixed)!;
+    expect(run.keyframes).toEqual([{ opacity: 0 }, { opacity: 0 }]);
   });
 });

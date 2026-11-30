@@ -264,7 +264,7 @@
     {/if}
   </div>
 
-  <button class="glass floating back" class:glass-light={!!photo} onclick={back} {@attach riseIn(0)}>
+  <button class="glass floating back" class:glass-light={!!photo} onclick={back} data-zoom-fixed {@attach riseIn(0)}>
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg>{backLabel}
   </button>
 
@@ -332,7 +332,7 @@
     </section>
 
     {#if stock > 0 && !cached}
-      <div class="glass drinkbar" {@attach riseIn(11)}>
+      <div class="glass drinkbar" data-zoom-fixed {@attach riseIn(11)}>
         <button class="primary" bind:this={drinkButton} onclick={() => void drink()}>Merkitse juoduksi</button>
       </div>
     {/if}

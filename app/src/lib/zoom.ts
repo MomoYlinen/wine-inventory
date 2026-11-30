@@ -78,7 +78,10 @@ type Layer = {
   rise: boolean;
   openedAt: number;
   riseStart: number;
+  /** The bottle's dive: dropped, never kept, when the page closes. */
+  dive: Animation | null;
 };
+const fresh = (id: string): Layer => ({ id, source: null, anims: [], rise: false, openedAt: 0, riseStart: 0, dive: null });
 const layers = new WeakMap<Element, Layer>();
 
 const view = () => ({ w: window.innerWidth, h: window.innerHeight });
@@ -93,9 +96,21 @@ function sourceFor(id: string): HTMLElement | null {
   return el && onScreen(rectOf(el), view()) ? el : null;
 }
 
+/** The hero's layout height: unlike its on-screen rect, it does not shrink while the page is scaled. */
 function heroHeight(layer: Element): number {
-  const hero = layer.querySelector('.hero');
-  return hero ? hero.getBoundingClientRect().height : 0;
+  const hero = layer.querySelector<HTMLElement>('.hero');
+  return hero ? hero.offsetHeight || hero.getBoundingClientRect().height : 0;
+}
+
+/** Reads layout with these elements at rest (no inline transform or clip), then puts their inline style back. */
+function atRest<R>(els: (HTMLElement | null)[], read: () => R): R {
+  const saved = els.map((el) => (el ? [el.style.transform, el.style.clipPath] : ['', '']));
+  for (const el of els) if (el) Object.assign(el.style, { transform: 'none', clipPath: 'none' });
+  try {
+    return read();
+  } finally {
+    els.forEach((el, i) => el && Object.assign(el.style, { transform: saved[i][0], clipPath: saved[i][1] }));
+  }
 }
 
 function startFor(layer: Element, source: HTMLElement) {
@@ -136,35 +151,45 @@ function settle(state: Layer) {
 
 /** Opening: the page layer grows out of the wine's tile. */
 export function zoomIn(node: HTMLElement, { id }: { id: string }): TransitionConfig {
-  const state: Layer = { id, source: null, anims: [], rise: false, openedAt: 0, riseStart: 0 };
+  const old = layers.get(node);
+  if (old) reset(node, old); // reopened while it was closing: the close is dropped, not kept
+  const state = fresh(id);
   layers.set(node, state);
   node.style.transformOrigin = '0 0'; // every frame here (and the drag's) is computed from the top left corner
   if (prefersReducedMotion()) return calm();
   if (typeof node.animate !== 'function') return { duration: 0 };
   const source = sourceFor(id);
   if (!source) {
-    run(state, node, fallbackFrames(), { duration: ZOOM.fallback, easing: DRAWER });
+    const f = run(state, node, fallbackFrames(), { duration: ZOOM.fallback, easing: DRAWER });
+    f.onfinish = () => drop(state, f);
     return { duration: ZOOM.fallback };
   }
-  state.source = source;
-  source.style.visibility = 'hidden';
-  const start = startFor(node, source);
-  const a = run(state, node, [{ transform: start.transform, clipPath: start.clipPath }, REST], { duration: ZOOM.open, easing: DRAWER });
-  a.onfinish = () => drop(state, a);
 
+  // Measure everything before anything moves: a started animation already shows its first frame.
   const flip = node.querySelector<HTMLElement>('[data-zoom-flip]');
   const dive = node.querySelector<HTMLElement>('[data-zoom-dive]');
   const tileImg = source.querySelector('img');
-  const web = !!dive?.querySelector('img.web');
-  if (web && flip && dive && tileImg) {
-    const f = run(state, flip, [{ transform: bottleFrom(rectOf(tileImg), rectOf(flip), start) }, { transform: REST.transform }], { duration: ZOOM.open, easing: DRAWER });
+  const web = !!(flip && dive && tileImg && dive.querySelector('img.web'));
+  const start = startFor(node, source);
+  const bottleStart = web ? bottleFrom(rectOf(tileImg!), rectOf(flip!), start) : null;
+
+  state.source = source;
+  source.style.visibility = 'hidden';
+  const a = run(state, node, [{ transform: start.transform, clipPath: start.clipPath }, REST], { duration: ZOOM.open, easing: DRAWER });
+  a.onfinish = () => drop(state, a);
+  if (bottleStart) {
+    const f = run(state, flip!, [{ transform: bottleStart }, { transform: REST.transform }], { duration: ZOOM.open, easing: DRAWER });
     f.onfinish = () => drop(state, f);
-    const d = run(state, dive, [
+    const d = run(state, dive!, [
       { transform: 'scale(1)', offset: 0, easing: EASE_IN_OUT },
       { transform: 'scale(1.9)', offset: DIVE_PEAK, easing: EASE_OUT },
       { transform: 'scale(1)', offset: 1 },
     ], { duration: ZOOM.dive });
-    d.onfinish = () => drop(state, d);
+    d.onfinish = () => {
+      drop(state, d);
+      state.dive = null;
+    };
+    state.dive = d;
   } else {
     cloneTile(state, node, source, start);
   }
@@ -172,6 +197,19 @@ export function zoomIn(node: HTMLElement, { id }: { id: string }): TransitionCon
   state.openedAt = performance.now();
   state.riseStart = web ? Math.round(ZOOM.dive * DIVE_PEAK) : 160;
   return { duration: ZOOM.open };
+}
+
+/** Drops a close in progress and everything it wrote inline, and shows its tile again. */
+function reset(node: HTMLElement, state: Layer) {
+  for (const a of state.anims) a.cancel();
+  state.anims = [];
+  if (state.source) state.source.style.visibility = '';
+  Object.assign(node.style, { transform: '', clipPath: '' });
+  const content = node.querySelector('.scroll')?.firstElementChild as HTMLElement | null | undefined;
+  for (const el of [content, ...node.querySelectorAll<HTMLElement>('[data-zoom-flip], [data-zoom-dive], [data-rise], [data-zoom-fixed]')]) {
+    if (el) Object.assign(el.style, { transform: '', opacity: '' });
+  }
+  for (const clone of node.querySelectorAll('[data-zoom-clone]')) clone.remove();
 }
 
 /** A finished animation hands back to the stylesheet: nothing inline, nothing filling. */
@@ -236,7 +274,7 @@ export function riseIn(i: number): Attachment<HTMLElement> {
 
 /** Closing: the page shrinks back into the wine's tile, from wherever it is now. */
 export function zoomOut(node: HTMLElement): TransitionConfig {
-  const state = layers.get(node) ?? { id: '', source: null, anims: [], rise: false, openedAt: 0, riseStart: 0 };
+  const state = layers.get(node) ?? fresh('');
   const restore = () => {
     if (state.source) state.source.style.visibility = '';
   };
@@ -248,29 +286,49 @@ export function zoomOut(node: HTMLElement): TransitionConfig {
     restore();
     return { duration: 0 };
   }
+  // The dive is dropped, not kept: the bottle goes home at its normal size. Everything else stops where it is.
+  if (state.dive) {
+    state.dive.cancel();
+    state.anims = state.anims.filter((x) => x !== state.dive);
+    state.dive = null;
+  }
   settle(state);
   for (const clone of node.querySelectorAll('[data-zoom-clone]')) clone.remove();
   for (const part of node.querySelectorAll('[data-rise]')) run(state, part, [{ opacity: 0 }], { duration: ZOOM.fadeOut, easing: 'ease' });
   const from = { transform: node.style.transform || REST.transform, clipPath: node.style.clipPath || REST.clipPath };
+  const flip = node.querySelector<HTMLElement>('[data-zoom-flip]');
+  const flipFrom = flip?.style.transform || REST.transform;
 
   // From further down the page: jump to the top and scroll back up while shrinking, so the hero lands in the tile.
   const scroller = node.querySelector<HTMLElement>('.scroll');
   const content = scroller?.firstElementChild;
   const scrolled = scroller?.scrollTop ?? 0;
-  if (scroller && content && scrolled > 0) {
-    scroller.scrollTop = 0;
+  if (scroller) scroller.scrollTop = 0;
+
+  const source = sourceFor(state.id);
+  const tileImg = source?.querySelector('img');
+  const web = !!(flip && tileImg && node.querySelector('[data-zoom-dive] img.web'));
+  const { end, flipRest } = atRest([node, flip], () => ({
+    end: source ? startFor(node, source) : null,
+    flipRest: web ? rectOf(flip!) : null,
+  }));
+
+  if (content && scrolled > 0) {
+    // the fixed buttons would ride along with the content's offset: they go at once instead
+    for (const fixed of node.querySelectorAll('[data-zoom-fixed]')) run(state, fixed, [{ opacity: 0 }, { opacity: 0 }], { duration: ZOOM.close });
     run(state, content, [{ transform: `translateY(${-scrolled}px)` }, { transform: 'translateY(0px)' }], { duration: ZOOM.close, easing: DRAWER });
   }
 
-  const source = sourceFor(state.id);
   let a: Animation;
   let duration: number;
-  if (source) {
+  if (source && end) {
     if (state.source && state.source !== source) state.source.style.visibility = '';
     state.source = source;
     source.style.visibility = 'hidden';
-    const end = startFor(node, source);
     a = run(state, node, [from, { transform: end.transform, clipPath: end.clipPath }], { duration: ZOOM.close, easing: DRAWER });
+    if (flip && flipRest && tileImg) {
+      run(state, flip, [{ transform: flipFrom }, { transform: bottleFrom(rectOf(tileImg), flipRest, end) }], { duration: ZOOM.close, easing: DRAWER });
+    }
     duration = ZOOM.close;
   } else {
     const [hidden] = fallbackFrames();
