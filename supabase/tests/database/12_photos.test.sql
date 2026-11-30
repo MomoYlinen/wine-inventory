@@ -1,6 +1,6 @@
 begin;
 \ir _helpers.psql
-select plan(21);
+select plan(31);
 
 create temp table ids (a uuid, n uuid, w uuid);
 grant select, update on ids to anon, authenticated, service_role;
@@ -18,7 +18,7 @@ select is((select label_photo_kind from public.list_wines() where wine_id = (sel
 
 select tests.act_as_postgres();
 set local role service_role;
-select public.set_label_photo((select w from ids), (select w::text || '-2.jpg' from ids), (select a from ids));
+select public.set_label_photo((select w from ids), (select w::text || '.png' from ids), (select a from ids));
 select tests.act_as_postgres();
 select is((select label_photo_kind from public.wines where id = (select w from ids)), null, 'without p_kind the kind is null');
 set local role service_role;
@@ -47,8 +47,48 @@ select lives_ok($$ select public.restore_label_photo((select w from ids), (selec
   'an old-style file name of this wine is accepted');
 select throws_ok($$ select public.restore_label_photo((select w from ids), 'other.jpg', 'own') $$,
   'P0001', 'invalid_value', 'a file that is not this wine''s is refused');
+select throws_ok($$ select public.restore_label_photo((select w from ids), (select w::text || '-77.jpg' from ids), 'own') $$,
+  'P0001', 'invalid_value', 'a file name this wine never had is refused, even with its id in front');
 select throws_ok($$ select public.restore_label_photo((select w from ids), (select w::text || '-3.jpg' from ids), 'logo') $$,
   'P0001', 'invalid_value', 'an unknown kind is refused');
+
+-- only-if-empty: the background photo after adding a wine must not replace one chosen meanwhile
+select tests.act_as_postgres();
+set local role service_role;
+select is(public.set_label_photo((select w from ids), (select w::text || '-9.jpg' from ids), (select a from ids), 'web', true),
+  false, 'only-if-empty answers false when the wine has a photo');
+select tests.act_as_postgres();
+select is((select label_photo_path from public.wines where id = (select w from ids)), (select w::text || '.png' from ids),
+  'and the photo the wine had stays');
+select is((select count(*)::int from public.wine_edits where wine_id = (select w from ids)
+           and new_value = to_jsonb((select w::text || '-9.jpg' from ids))), 0, 'and nothing is logged');
+select tests.act_as((select a from ids));
+select public.clear_label_photo((select w from ids));
+select tests.act_as_postgres();
+set local role service_role;
+select is(public.set_label_photo((select w from ids), (select w::text || '-9.jpg' from ids), (select a from ids), 'web', true),
+  true, 'only-if-empty stores the photo when the wine has none');
+select tests.act_as_postgres();
+select is((select label_photo_kind from public.wines where id = (select w from ids)), 'web', 'with its kind');
+
+-- a photo that came with a merged duplicate keeps its kind and can be removed and put back
+select tests.act_as((select a from ids));
+create temp table m (d uuid, t uuid);
+grant select on m to anon, authenticated, service_role;
+insert into m values (
+  ((public.add_bottles(1, null, '{"producer":"Merge Photo Dup","color":"white","vintage":2021}'::jsonb, true))->>'wine_id')::uuid,
+  ((public.add_bottles(1, null, '{"producer":"Merge Photo Target","color":"white","vintage":2021}'::jsonb, true))->>'wine_id')::uuid);
+select tests.act_as_postgres();
+set local role service_role;
+select public.set_label_photo((select d from m), (select d::text || '-1.jpg' from m), (select a from ids), 'web');
+select tests.act_as((select a from ids));
+select public.merge_wines((select d from m), (select t from m));
+select is(public.get_wine((select t from m)) #>> '{wine,label_photo_kind}', 'web', 'a merge brings the photo''s kind along');
+select is(public.clear_label_photo((select t from m)),
+  jsonb_build_object('path', (select d::text || '-1.jpg' from m), 'kind', 'web'), 'the merged photo can be removed');
+select lives_ok($$ select public.restore_label_photo((select t from m), (select d::text || '-1.jpg' from m), 'web') $$,
+  'and put back, although its file is named after the duplicate');
+select is(public.get_wine((select t from m)) #>> '{wine,label_photo_path}', (select d::text || '-1.jpg' from m), 'the merged photo is back');
 
 -- access
 select tests.act_as_anon();

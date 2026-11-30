@@ -7,8 +7,10 @@ alter table public.wines
 -- ---------------------------------------------------------------- set_label_photo (service role)
 drop function public.set_label_photo(uuid, text, uuid);
 
-create function public.set_label_photo(p_wine_id uuid, p_path text, p_member_id uuid, p_kind text default null)
-returns void
+-- With p_only_if_empty the photo is stored only when the wine has none, and the answer says whether it was.
+create function public.set_label_photo(p_wine_id uuid, p_path text, p_member_id uuid, p_kind text default null,
+                                       p_only_if_empty boolean default false)
+returns boolean
 language plpgsql security definer set search_path = '' as $$
 declare v_old text;
 begin
@@ -16,13 +18,17 @@ begin
   if not found then
     raise exception 'wine_not_found' using errcode = 'P0001';
   end if;
+  if coalesce(p_only_if_empty, false) and v_old is not null then
+    return false;
+  end if;
   update public.wines set label_photo_path = p_path, label_photo_kind = p_kind where id = p_wine_id;
   insert into public.wine_edits (wine_id, member_id, field, old_value, new_value)
   values (p_wine_id, p_member_id, 'label_photo_path', to_jsonb(v_old), to_jsonb(p_path));
+  return true;
 end $$;
 
-revoke all on function public.set_label_photo(uuid, text, uuid, text) from public, anon, authenticated;
-grant execute on function public.set_label_photo(uuid, text, uuid, text) to service_role;
+revoke all on function public.set_label_photo(uuid, text, uuid, text, boolean) from public, anon, authenticated;
+grant execute on function public.set_label_photo(uuid, text, uuid, text, boolean) to service_role;
 
 -- ---------------------------------------------------------------- clear / restore (members)
 -- Removes the photo from the wine. The stored file stays, so it can be put back.
@@ -44,24 +50,26 @@ begin
   return jsonb_build_object('path', v_path, 'kind', v_kind);
 end $$;
 
--- Puts back a photo file that belongs to this wine (its name starts with the wine's id).
+-- Puts back a photo this wine has had before: the path must be in the wine's own edit history.
+-- (A file name is not proof: a photo that came with a merged duplicate is named after the duplicate.)
 create function public.restore_label_photo(p_wine_id uuid, p_path text, p_kind text) returns void
 language plpgsql security definer set search_path = '' as $$
 declare
   v_member uuid := private.current_member_id();
   v_old text;
 begin
-  if p_path is null
-     or p_path !~ '^[0-9a-f-]{36}[-.][A-Za-z0-9.]+$'
-     or left(p_path, 36) <> p_wine_id::text then
-    raise exception 'invalid_value' using errcode = 'P0001', detail = 'path';
-  end if;
   if p_kind is not null and p_kind not in ('web', 'own') then
     raise exception 'invalid_value' using errcode = 'P0001', detail = 'kind';
   end if;
   select label_photo_path into v_old from public.wines where id = p_wine_id for update;
   if not found then
     raise exception 'wine_not_found' using errcode = 'P0001';
+  end if;
+  if p_path is null or not exists (
+       select 1 from public.wine_edits e
+       where e.wine_id = p_wine_id and e.field = 'label_photo_path'
+         and (e.old_value = to_jsonb(p_path) or e.new_value = to_jsonb(p_path))) then
+    raise exception 'invalid_value' using errcode = 'P0001', detail = 'path';
   end if;
   update public.wines set label_photo_path = p_path, label_photo_kind = p_kind where id = p_wine_id;
   insert into public.wine_edits (wine_id, member_id, field, old_value, new_value)
@@ -72,6 +80,43 @@ revoke all on function public.clear_label_photo(uuid) from public, anon;
 revoke all on function public.restore_label_photo(uuid, text, text) from public, anon;
 grant execute on function public.clear_label_photo(uuid) to authenticated;
 grant execute on function public.restore_label_photo(uuid, text, text) to authenticated;
+
+-- ---------------------------------------------------------------- merge_wines (+ the photo's kind)
+-- Unchanged except that the duplicate's photo comes with its kind.
+create or replace function public.merge_wines(p_duplicate_id uuid, p_target_id uuid) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_member uuid := private.current_member_id();
+  v_count int;
+begin
+  if p_duplicate_id is null or p_target_id is null or p_duplicate_id = p_target_id then
+    raise exception 'invalid_merge' using errcode = 'P0001';
+  end if;
+  -- Lock both rows in a stable order.
+  perform 1 from public.wines where id in (p_duplicate_id, p_target_id) order by id for update;
+  select count(*) into v_count from public.wines where id in (p_duplicate_id, p_target_id);
+  if v_count < 2 then
+    raise exception 'wine_not_found' using errcode = 'P0001';
+  end if;
+  if exists (select 1 from public.wines where id in (p_duplicate_id, p_target_id) and merged_into is not null) then
+    raise exception 'invalid_merge' using errcode = 'P0001';
+  end if;
+
+  update public.events set wine_id = p_target_id where wine_id = p_duplicate_id;
+  update public.reviews r set wine_id = p_target_id
+  where r.wine_id = p_duplicate_id
+    and (r.event_id is not null
+         or not exists (select 1 from public.reviews t
+                        where t.wine_id = p_target_id and t.member_id = r.member_id and t.event_id is null));
+  update public.wines t set label_photo_path = d.label_photo_path, label_photo_kind = d.label_photo_kind
+  from public.wines d
+  where t.id = p_target_id and d.id = p_duplicate_id and t.label_photo_path is null;
+  update public.wines set merged_into = p_target_id where id = p_duplicate_id;
+  insert into public.wine_edits (wine_id, member_id, field, old_value, new_value)
+  values (p_duplicate_id, v_member, 'merged_into', 'null'::jsonb, to_jsonb(p_target_id));
+
+  return jsonb_build_object('target_id', p_target_id, 'in_stock', private.stock_of(p_target_id));
+end $$;
 
 -- ---------------------------------------------------------------- list_wines (+ label_photo_kind)
 drop function public.list_wines(boolean);
