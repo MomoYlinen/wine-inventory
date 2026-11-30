@@ -272,6 +272,21 @@ describe('Pairing screen', () => {
       expect(screen.queryByRole('button', { name: 'Yritä uudelleen' })).toBeNull();
     });
 
+    it('a too long conversation offers "Aloita uusi keskustelu", which starts over like "Uusi keskustelu"', async () => {
+      setTurns([finished(), failed('chat_too_long')]);
+      render(Pairing);
+      await fireEvent.input(field(), { target: { value: 'Entä huomenna?' } });
+      await fireEvent.click(screen.getByRole('button', { name: 'Aloita uusi keskustelu' }));
+      expect(h.reset).toHaveBeenCalledTimes(1);
+      expect(field().value).toBe('');
+    });
+
+    it('the daily limit has no "Aloita uusi keskustelu"', () => {
+      setTurns([failed('chat_limit')]);
+      render(Pairing);
+      expect(screen.queryByRole('button', { name: 'Aloita uusi keskustelu' })).toBeNull();
+    });
+
     it('only the last turn can be retried (retry repeats the last question)', () => {
       setTurns([failed('chat_cut'), finished()]);
       render(Pairing);

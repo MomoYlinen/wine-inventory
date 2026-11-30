@@ -277,6 +277,8 @@
             <span>{errorText(turn.error)}</span>
             {#if turn === last && RETRYABLE.has(turn.error)}
               <button class="retry" disabled={blocked} onclick={retry}>Yritä uudelleen</button>
+            {:else if turn === last && turn.error === 'chat_too_long'}
+              <button class="retry" onclick={() => void startOver()}>Aloita uusi keskustelu</button>
             {/if}
           </div>
         {/if}
