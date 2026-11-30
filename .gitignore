@@ -1,0 +1,6 @@
+.env*
+!.env.example
+supabase/.temp
+supabase/.branches
+.superpowers/
+.DS_Store
