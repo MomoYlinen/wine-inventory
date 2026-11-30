@@ -1,0 +1,54 @@
+-- Test helpers. Loaded inside each test's transaction with `\ir _helpers.psql`,
+-- so everything here is rolled back with the test.
+create schema if not exists tests;
+grant usage on schema tests to anon, authenticated, service_role;
+
+create or replace function tests.create_non_member() returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare v_id uuid := gen_random_uuid();
+begin
+  insert into auth.users (id, email, aud, role)
+  values (v_id, v_id::text || '@test.local', 'authenticated', 'authenticated');
+  return v_id;
+end $$;
+
+create or replace function tests.create_member(p_name text) returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare v_user uuid := tests.create_non_member(); v_member uuid;
+begin
+  insert into public.members (user_id, name) values (v_user, p_name) returning id into v_member;
+  return v_member;
+end $$;
+
+create or replace function tests.act_as_user(p_user_id uuid) returns void
+language plpgsql as $$
+begin
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', p_user_id, 'role', 'authenticated')::text, true);
+  execute 'set local role authenticated';
+end $$;
+
+create or replace function tests.act_as(p_member_id uuid) returns void
+language plpgsql as $$
+declare v_user uuid;
+begin
+  execute 'reset role';
+  select user_id into v_user from public.members where id = p_member_id;
+  perform tests.act_as_user(v_user);
+end $$;
+
+create or replace function tests.act_as_anon() returns void
+language plpgsql as $$
+begin
+  perform set_config('request.jwt.claims', '{"role":"anon"}', true);
+  execute 'set local role anon';
+end $$;
+
+create or replace function tests.act_as_postgres() returns void
+language plpgsql as $$
+begin
+  execute 'reset role';
+  perform set_config('request.jwt.claims', '', true);
+end $$;
+
+grant execute on all functions in schema tests to anon, authenticated, service_role;

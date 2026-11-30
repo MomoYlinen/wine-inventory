@@ -1,0 +1,306 @@
+import { z } from "zod";
+import { encodeBase64 } from "@std/encoding/base64";
+import type { Env } from "./env.ts";
+import { friendlyError } from "./errors.ts";
+import { fetchPhoto } from "./photo_fetch.ts";
+import { storeLabelPhoto } from "./upload.ts";
+
+type RpcResult = { data: unknown; error: { message: string; details?: string | null } | null };
+
+/** An error code from the database or fetcher, with an optional detail such as a field name. */
+class ToolError extends Error {
+  constructor(message: string, readonly details?: string | null) {
+    super(message);
+  }
+}
+
+/** The parts of a Supabase client the tools use (kept small so tests can fake it). */
+export interface Db {
+  rpc(fn: string, args?: Record<string, unknown>): PromiseLike<RpcResult>;
+  storage: {
+    from(bucket: string): {
+      upload(key: string, body: Uint8Array, opts: { contentType: string; upsert: boolean }): PromiseLike<
+        { error: { message: string } | null }
+      >;
+      remove(keys: string[]): Promise<unknown>;
+      createSignedUrl(key: string, expiresIn: number): PromiseLike<
+        { data: { signedUrl: string } | null; error: { message: string } | null }
+      >;
+    };
+  };
+}
+
+export interface ToolCtx {
+  /** Acts as the logged-in member (RLS and membership checks apply). */
+  db: Db;
+  /** Service role: only for photo storage. */
+  admin: Db;
+  env: Env;
+  fetchFn: typeof fetch;
+}
+
+export type ToolOutput = { json: Record<string, unknown>; image?: { bytes: Uint8Array; mimeType: string } };
+
+export interface ToolDef {
+  name: string;
+  description: string;
+  input: z.ZodRawShape;
+  // deno-lint-ignore no-explicit-any
+  run(ctx: ToolCtx, input: any): Promise<ToolOutput>;
+}
+
+export type ToolResult = {
+  content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[];
+  structuredContent?: Record<string, unknown>;
+  isError?: boolean;
+};
+
+const MAX_INLINE_IMAGE = 1024 * 1024;
+/** Image types every target assistant can show inline. */
+const INLINE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
+/** Call an RPC; throw Error(<code>) on failure. Undefined args are left out. */
+async function call(db: Db, fn: string, args: Record<string, unknown> = {}): Promise<unknown> {
+  const clean = Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined));
+  const { data, error } = await db.rpc(fn, clean);
+  if (error) throw new ToolError(error.message, error.details);
+  return data;
+}
+
+async function signedUrl(db: Db, key: string): Promise<string | null> {
+  const { data } = await db.storage.from("labels").createSignedUrl(key, 3600);
+  return data?.signedUrl ?? null;
+}
+
+// ---------------------------------------------------------------- input shapes
+
+const wineId = z.string().min(1).describe("The wine's id (from find_wines or list_inventory).");
+const color = z.enum(["red", "white", "rosé", "sparkling", "sweet", "orange"]);
+const rating = z.number().int().min(1).max(5).describe("1 (poor) to 5 (excellent).");
+const year = z.number().int().min(1900).max(2100);
+
+const wineDetails = z.object({
+  producer: z.string().min(1).describe("Producer / château / domaine, as on the label."),
+  name: z.string().optional().describe("Cuvée or wine name, if any."),
+  vintage: year.optional().describe("Leave out for non-vintage wines."),
+  color,
+  country: z.string().optional(),
+  region: z.string().optional(),
+  appellation: z.string().optional(),
+  grapes: z.array(z.object({ grape: z.string(), percent: z.number().min(0).max(100).optional() })).optional(),
+  abv: z.number().min(0).max(25).optional().describe("Alcohol % by volume."),
+  style: z.string().optional().describe('Short, e.g. "medium-bodied, dry".'),
+  drink_from: year.optional(),
+  drink_until: year.optional(),
+  pairings: z.array(z.string()).optional(),
+  description: z.string().optional().describe("Short tasting profile."),
+}).strict();
+
+// ---------------------------------------------------------------- tools
+
+export const tools: ToolDef[] = [
+  {
+    name: "find_wines",
+    description:
+      "Search the inventory by what you read on a label (producer and wine name). Read-only: use it for \"do we have this?\" and before every add. Returns matches with stock.",
+    input: {
+      query: z.string().min(1).describe("Producer and name as read from the label."),
+      vintage: year.optional(),
+      limit: z.number().int().min(1).max(25).optional(),
+    },
+    run: async (ctx, i) => ({
+      json: { matches: await call(ctx.db, "find_wines", { p_query: i.query, p_vintage: i.vintage, p_limit: i.limit }) },
+    }),
+  },
+  {
+    name: "get_wine",
+    description: "Full details of one wine: specs, stock, purchase/drink history, everyone's reviews and edits.",
+    input: { wine_id: wineId },
+    run: async (ctx, i) => {
+      const data = await call(ctx.db, "get_wine", { p_wine_id: i.wine_id }) as Record<string, unknown>;
+      const path = (data.wine as Record<string, unknown> | undefined)?.label_photo_path as string | undefined;
+      if (path) data.label_photo_url = await signedUrl(ctx.db, path);
+      return { json: data };
+    },
+  },
+  {
+    name: "list_inventory",
+    description:
+      "Everything in stock, optionally filtered by color, region, grape, or ready_now (inside its drinking window this year).",
+    input: {
+      color: color.optional(),
+      region: z.string().optional(),
+      grape: z.string().optional(),
+      ready_now: z.boolean().optional(),
+    },
+    run: async (ctx, i) => ({
+      json: {
+        wines: await call(ctx.db, "list_inventory", {
+          p_color: i.color,
+          p_region: i.region,
+          p_grape: i.grape,
+          p_ready_now: i.ready_now,
+        }),
+      },
+    }),
+  },
+  {
+    name: "add_bottles",
+    description:
+      "Record bought bottles. Pass wine_id for a wine already in the inventory, or `wine` with full details for a new one. A new wine that looks like an existing one returns possible_duplicates and saves nothing; ask the user, then repeat with confirm_new only if it really is a different wine.",
+    input: {
+      quantity: z.number().int().min(1).max(48),
+      wine_id: wineId.optional(),
+      wine: wineDetails.optional().describe("Details for a new wine (only when find_wines found no match)."),
+      confirm_new: z.boolean().optional(),
+      price: z.number().min(0).optional().describe("Price per bottle."),
+      currency: z.string().length(3).optional().describe("Default EUR."),
+      store: z.string().optional(),
+    },
+    run: async (ctx, i) => ({
+      json: await call(ctx.db, "add_bottles", {
+        p_quantity: i.quantity,
+        p_wine_id: i.wine_id,
+        p_wine: i.wine,
+        p_confirm_new: i.confirm_new,
+        p_price: i.price,
+        p_currency: i.currency,
+        p_store: i.store,
+      }) as Record<string, unknown>,
+    }),
+  },
+  {
+    name: "drink_bottle",
+    description:
+      "Record that one bottle was drunk (stock −1). Optionally include the caller's rating and note; otherwise ask \"How was it?\" afterwards and use review_wine.",
+    input: { wine_id: wineId, rating: rating.optional(), note: z.string().optional() },
+    run: async (ctx, i) => ({
+      json: await call(ctx.db, "drink_bottle", { p_wine_id: i.wine_id, p_rating: i.rating, p_note: i.note }) as Record<
+        string,
+        unknown
+      >,
+    }),
+  },
+  {
+    name: "review_wine",
+    description:
+      "Add or update the caller's own review (rating and/or note). Defaults to the most recent bottle drunk of that wine, so each person can review the same bottle.",
+    input: {
+      wine_id: wineId,
+      rating: rating.optional(),
+      note: z.string().optional(),
+      event_id: z.string().optional().describe("A specific drink event, if not the latest."),
+    },
+    run: async (ctx, i) => ({
+      json: await call(ctx.db, "review_wine", {
+        p_wine_id: i.wine_id,
+        p_rating: i.rating,
+        p_note: i.note,
+        p_event_id: i.event_id,
+      }) as Record<string, unknown>,
+    }),
+  },
+  {
+    name: "update_wine",
+    description:
+      "Correct a wine's details (specs, vintage, name…). Set specs_verified true once a person has checked them. Every change is logged.",
+    input: {
+      wine_id: wineId,
+      changes: wineDetails.extend({ specs_verified: z.boolean() }).partial().strict().describe(
+        "Only the fields to change: producer, name, vintage, color, country, region, appellation, grapes, abv, style, drink_from, drink_until, pairings, description, specs_verified.",
+      ),
+    },
+    run: async (ctx, i) => ({
+      json: await call(ctx.db, "update_wine", { p_wine_id: i.wine_id, p_changes: i.changes }) as Record<string, unknown>,
+    }),
+  },
+  {
+    name: "merge_wines",
+    description:
+      "Fold a duplicate wine into the real one: its history and reviews move over, and the duplicate is hidden (never deleted). Confirm with the user first.",
+    input: { duplicate_id: wineId, target_id: wineId },
+    run: async (ctx, i) => ({
+      json: await call(ctx.db, "merge_wines", { p_duplicate_id: i.duplicate_id, p_target_id: i.target_id }) as Record<
+        string,
+        unknown
+      >,
+    }),
+  },
+  {
+    name: "adjust_stock",
+    description: "Correct the bottle count after a recount (+ or −), with a short reason.",
+    input: {
+      wine_id: wineId,
+      delta: z.number().int().refine((n) => n !== 0, "delta can't be 0"),
+      note: z.string().min(1).describe("Why, e.g. \"recount: 2 on the shelf\"."),
+    },
+    run: async (ctx, i) => ({
+      json: await call(ctx.db, "adjust_stock", { p_wine_id: i.wine_id, p_delta: i.delta, p_note: i.note }) as Record<
+        string,
+        unknown
+      >,
+    }),
+  },
+  {
+    name: "undo_last",
+    description:
+      "Undo the caller's own most recent stock change (a purchase, a drink or a correction). Reviews are not undone this way; change them with review_wine. Always tell the user which wine and event was undone.",
+    input: {},
+    run: async (ctx) => ({ json: await call(ctx.db, "undo_last") as Record<string, unknown> }),
+  },
+  {
+    name: "set_photo_from_url",
+    description:
+      "Save a bottle photo for a wine from a web page (producer's site or a wine shop) or a direct image link. The saved photo is returned so you can check it's the right wine and vintage; call again with another page to replace it.",
+    input: { wine_id: wineId, url: z.string().url() },
+    run: async (ctx, i) => {
+      const token = await call(ctx.db, "create_photo_upload_token", { p_wine_id: i.wine_id }) as string;
+      const photo = await fetchPhoto(i.url, ctx.fetchFn);
+      const rows = await call(ctx.admin, "consume_photo_upload_token", { p_token: token }) as {
+        wine_id: string;
+        member_id: string;
+      }[];
+      const path = await storeLabelPhoto(ctx.admin, rows[0].wine_id, rows[0].member_id, photo.bytes, photo.contentType);
+      return {
+        json: { saved: true, path, photo_url: await signedUrl(ctx.admin, path) },
+        image: { bytes: photo.bytes, mimeType: photo.contentType },
+      };
+    },
+  },
+  {
+    name: "get_photo_upload_link",
+    description:
+      "Fallback when no photo is online: a one-time link (valid 30 minutes) where the user can upload a label photo from their phone.",
+    input: { wine_id: wineId },
+    run: async (ctx, i) => {
+      const token = await call(ctx.db, "create_photo_upload_token", { p_wine_id: i.wine_id }) as string;
+      return { json: { url: `${ctx.env.uploadPageUrl}?t=${token}`, expires_in_minutes: 30 } };
+    },
+  },
+];
+
+export async function runTool(ctx: ToolCtx, tool: ToolDef, input: unknown): Promise<ToolResult> {
+  const parsed = z.object(tool.input).safeParse(input ?? {});
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((x) => `${x.path.join(".") || "input"}: ${x.message}`).join("; ");
+    return { content: [{ type: "text", text: `Invalid input. ${issues}` }], isError: true };
+  }
+  try {
+    const out = await tool.run(ctx, parsed.data);
+    const content: ToolResult["content"] = [{ type: "text", text: JSON.stringify(out.json) }];
+    if (out.image) {
+      if (out.image.bytes.length <= MAX_INLINE_IMAGE && INLINE_TYPES.includes(out.image.mimeType)) {
+        content.push({ type: "image", data: encodeBase64(out.image.bytes), mimeType: out.image.mimeType });
+      } else {
+        content.push({
+          type: "text",
+          text: `Photo saved. It can't be shown here; view it at: ${out.json.photo_url ?? "(no link)"}`,
+        });
+      }
+    }
+    return { content, structuredContent: out.json };
+  } catch (e) {
+    const err = e as ToolError;
+    return { content: [{ type: "text", text: friendlyError(err.message, err.details) }], isError: true };
+  }
+}
