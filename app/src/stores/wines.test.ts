@@ -3,7 +3,7 @@ import { get } from 'svelte/store';
 
 vi.mock('../lib/supabase', () => ({ api: {} })); // the real client is never built in tests
 
-import { createWines, STALE_MS } from './wines';
+import { createWines, REVISIT_MS, STALE_MS } from './wines';
 import { AppError } from '../lib/errors';
 import * as offlineCache from '../lib/offline';
 import type { WineListItem } from '../lib/types';
@@ -102,6 +102,7 @@ describe('wines store', () => {
     s.doc.dispatchEvent(new Event('visibilitychange'));
     await flush();
     expect(s.api.listWines).toHaveBeenCalledTimes(1);
+    s.tick(REVISIT_MS + 1);
     s.doc.visibilityState = 'visible';
     s.doc.dispatchEvent(new Event('visibilitychange'));
     await flush();
@@ -109,6 +110,33 @@ describe('wines store', () => {
     s.win.dispatchEvent(new Event('online'));
     await flush();
     expect(s.api.listWines).toHaveBeenCalledTimes(3);
+  });
+
+  it('coming back to the app loads the list once, although two signals arrive (visible, and the session check)', async () => {
+    let release!: (rows: WineListItem[]) => void;
+    const s = setup(async () => [w('a', 1)]);
+    await s.wines.ensureLoaded();
+    s.tick(60_000);
+    s.api.listWines.mockImplementation(() => new Promise<WineListItem[]>((r) => { release = r; }));
+    s.doc.dispatchEvent(new Event('visibilitychange')); // starts a load
+    void s.wines.revisit();                             // the session check arrives while it runs
+    await flush();
+    expect(s.api.listWines).toHaveBeenCalledTimes(2);
+    release([w('a', 1)]);
+    await flush();
+    void s.wines.revisit();                             // …or just after it finished
+    await flush();
+    expect(s.api.listWines).toHaveBeenCalledTimes(2);
+    s.tick(REVISIT_MS + 1);
+    void s.wines.revisit();
+    await flush();
+    expect(s.api.listWines).toHaveBeenCalledTimes(3);
+  });
+
+  it('revisit does nothing before anything asked for the list', async () => {
+    const s = setup(async () => [w('a', 1)]);
+    await s.wines.revisit();
+    expect(s.api.listWines).not.toHaveBeenCalled();
   });
 
   it('does not load on events before anything asked for the list (signed out)', async () => {

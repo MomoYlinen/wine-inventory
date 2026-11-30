@@ -97,6 +97,8 @@
     box-shadow: inset 0 0.0625rem 0 rgba(255, 255, 255, 0.3);
     font-variant-numeric: tabular-nums;
   }
+  /* on the light studio panel the pill needs to be darker for its white text to read (4.5:1) */
+  .art.studio .count { background: rgba(22, 22, 24, 0.62); }
   .name {
     font-size: 0.9375rem;
     font-weight: 600;

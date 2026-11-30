@@ -151,15 +151,31 @@ test.describe('signed in', () => {
       photo_page_url: 'https://producer.example/etikettiviini',
       label_box: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 },
     });
-    // the site refuses: the server answers 502 and the app falls back to its own crop
-    await page.route('**/functions/v1/wine-mcp/photo-from-url', (route) =>
-      route.fulfill({ status: 502, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"error":"Kuvaa ei voitu hakea."}' }));
-    const upload = page.waitForRequest((r) => r.url().includes('/wine-mcp/upload') && r.method() === 'POST');
+    // the site is slow and then refuses (502); until then the wine has no photo
+    let refuse!: () => void;
+    const slow = new Promise<void>((r) => { refuse = r; });
+    await page.route('**/functions/v1/wine-mcp/photo-from-url', async (route) => {
+      await slow;
+      await route.fulfill({ status: 502, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"error":"Kuvaa ei voitu hakea."}' });
+    });
     await page.getByRole('button', { name: /Lisää viini/ }).click();
     await page.locator('input[type=file]').last().setInputFiles(env('E2E_JPEG'));
     await expect(page.getByRole('heading', { name: 'Uusi viini' })).toBeVisible();
     await page.getByRole('button', { name: 'Lisää 1 pullo kellariin' }).click();
-    expect((await upload).headers()['content-type']).toBe('image/jpeg');
+
+    // the member opens the new wine at once: the colour look, no photo yet
+    await tab(page, 'Kellari').click();
+    await tile(page, producer).click();
+    await expect(page.getByRole('button', { name: 'Lisää kuva' })).toBeVisible();
+    await expect(page.locator('.hero.studio')).toHaveCount(0);
+
+    // now the fetch fails: the app falls back to its own crop, and the open page shows it by itself
+    const upload = page.waitForRequest((r) => r.url().includes('/wine-mcp/upload') && r.method() === 'POST');
+    refuse();
+    const sent = await upload;
+    expect(sent.headers()['content-type']).toBe('image/jpeg');
+    expect(sent.url()).toContain('only_if_empty=1');
+    await expect(page.locator('.hero.studio img.own')).toBeVisible();
 
     // the stored photo is the member's own (cropped) one
     const c = await db();
@@ -168,11 +184,6 @@ test.describe('signed in', () => {
       return (data as { producer: string; label_photo_kind: string | null }[]).find((w) => w.producer === producer)?.label_photo_kind;
     }).toBe('own');
 
-    // the wine page shows it in the studio look
-    await tab(page, 'Kellari').click();
-    await tile(page, producer).click();
-    await expect(page.locator('.hero.studio img.own')).toBeVisible();
-
     // remove it: back to the colour look; Kumoa puts the same photo back
     await page.getByRole('button', { name: 'Vaihda kuva' }).click();
     await page.getByRole('button', { name: 'Poista kuva' }).click();
@@ -180,6 +191,10 @@ test.describe('signed in', () => {
     await expect(page.getByRole('button', { name: 'Lisää kuva' })).toBeVisible();
     await page.getByRole('button', { name: 'Kumoa' }).click();
     await expect(page.locator('.hero.studio img.own')).toBeVisible();
+
+    // in Kellari the bottle count on a photo tile is dark enough to read
+    await page.goBack();
+    await expect(tile(page, producer).locator('.art.studio .count')).toHaveCSS('background-color', 'rgba(22, 22, 24, 0.62)');
   });
 
   test('(f) an unreadable label offers the manual form', async ({ page }) => {

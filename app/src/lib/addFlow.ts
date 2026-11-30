@@ -37,7 +37,7 @@ export interface AddFlowDeps {
     }): Promise<
       { status: 'created' | 'added'; wineId: string; inStock: number } | { status: 'possible_duplicates'; candidates: Candidate[] }
     >;
-    uploadLabel(wineId: string, blob: Blob): Promise<void>;
+    uploadLabel(wineId: string, blob: Blob, opts?: { onlyIfEmpty?: boolean }): Promise<void>;
     photoFromUrl(wineId: string, url: string): Promise<void>;
     undoLast(): Promise<unknown>;
     getWine(id: string): Promise<{ photoPath: string | null }>;
@@ -201,7 +201,8 @@ export function createAddFlow(deps: AddFlowDeps, cb: AddFlowCallbacks = {}) {
 
   /**
    * Gives the saved wine a picture, in the background: the web photo when the server can fetch it,
-   * otherwise the member's photo cropped to the label. The uncropped photo is never uploaded.
+   * otherwise the member's photo cropped to the label. The uncropped photo is never uploaded, and
+   * neither replaces a photo the wine has got in the meantime (the server checks).
    * Every failure is swallowed: the wine is saved, and a photo can be added from its page.
    */
   async function attachPhoto(wineId: string, from: { photo: Blob | null; photoPageUrl: string | null; box: Box | null }): Promise<void> {
@@ -214,7 +215,8 @@ export function createAddFlow(deps: AddFlowDeps, cb: AddFlowCallbacks = {}) {
     }
     if (!from.photo || !from.box) return;
     try {
-      await api.uploadLabel(wineId, await crop(from.photo, from.box));
+      // only if the wine still has none: the member may have chosen a photo on its page meanwhile
+      await api.uploadLabel(wineId, await crop(from.photo, from.box), { onlyIfEmpty: true });
       cb.onPhoto?.();
     } catch { /* no photo this time */ }
   }

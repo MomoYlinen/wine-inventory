@@ -51,6 +51,28 @@ describe('LabelCamera', () => {
     expect(stop).toHaveBeenCalled(); // the camera is switched off once the photo is taken
   });
 
+  it('still cuts to the middle of a viewfinder shot when the guide cannot be measured (never the whole frame)', async () => {
+    withCamera();
+    const oncapture = vi.fn();
+    const { container } = render(LabelCamera, { oncapture, oncancel: vi.fn() });
+    const video = await waitFor(() => {
+      const v = container.querySelector('video');
+      if (!v) throw new Error('no video yet');
+      return v as HTMLVideoElement;
+    });
+    Object.defineProperty(video, 'videoWidth', { value: 1080 });
+    Object.defineProperty(video, 'videoHeight', { value: 1920 });
+    // jsdom lays nothing out: every rectangle is 0 × 0, like a screen that has not been drawn yet
+    const shot = new Blob(['s'], { type: 'image/jpeg' });
+    const realCreate = document.createElement.bind(document);
+    vi.spyOn(document, 'createElement').mockImplementation(((tag: string) => {
+      if (tag !== 'canvas') return realCreate(tag);
+      return { width: 0, height: 0, getContext: () => ({ drawImage: vi.fn() }), toBlob: (cb: (b: Blob | null) => void) => cb(shot) } as unknown as HTMLElement;
+    }) as typeof document.createElement);
+    await fireEvent.click(screen.getByRole('button', { name: 'Ota kuva' }));
+    expect(oncapture).toHaveBeenCalledWith(shot, { x: 0.19, y: 0.15, w: 0.62, h: 0.7 });
+  });
+
   it('gives a picked file without a frame', async () => {
     const oncapture = vi.fn();
     const { container } = render(LabelCamera, { oncapture, oncancel: vi.fn() });

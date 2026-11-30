@@ -143,5 +143,5 @@ export const { session, signIn, signOut } = createSession(supabase as unknown as
   online: () => typeof navigator === 'undefined' || navigator.onLine !== false,
   win: window,
   afterSignOut: resetApp,
-  afterMember: () => void wines.refresh(),
+  afterMember: () => void wines.revisit(),
 });

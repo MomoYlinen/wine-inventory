@@ -22,6 +22,9 @@ interface Env {
   later?: (fn: () => void, ms: number) => void;
 }
 
+/** Coming back to the app does not reload a list that was loaded less than this ago. */
+export const REVISIT_MS = 3000;
+
 /** How long after a failed background refresh the one automatic retry runs. */
 export const RETRY_MS = 5000;
 
@@ -127,6 +130,16 @@ export function createWines(
     return get(state).status === 'idle' ? Promise.resolve() : fetchList(true);
   }
 
+  /**
+   * Coming back to the app: reload, unless a load is running or has just finished. Two signals arrive
+   * then (the page becomes visible, and the session is confirmed), and one load serves both.
+   */
+  function revisit(): Promise<void> {
+    if (get(state).status === 'idle') return Promise.resolve();
+    if (inflight) return inflight;
+    return env.now() - lastOk < REVISIT_MS ? Promise.resolve() : fetchList();
+  }
+
   function patchStock(id: string, inStock: number): void {
     list.update((l) => l.map((w) => (w.id === id ? { ...w, inStock } : w)));
   }
@@ -144,12 +157,12 @@ export function createWines(
   }
 
   env.doc.addEventListener('visibilitychange', () => {
-    if (env.doc.visibilityState === 'visible') void refresh();
+    if (env.doc.visibilityState === 'visible') void revisit();
   });
   env.win.addEventListener('online', () => void refresh());
 
   return {
-    wines: { subscribe: list.subscribe, ensureLoaded, refresh, patchStock, reset },
+    wines: { subscribe: list.subscribe, ensureLoaded, refresh, revisit, patchStock, reset },
     offline: { subscribe: offline.subscribe },
     listState: { subscribe: state.subscribe },
   };

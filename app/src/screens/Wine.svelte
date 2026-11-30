@@ -111,6 +111,21 @@
     untrack(() => void load());
   });
 
+  // The list can learn of a photo while this page is open: the automatic photo after adding a wine
+  // arrives in the background. Reload the wine once for each such change (not in a loop if they disagree).
+  let listedPath: string | null | undefined;
+  $effect(() => {
+    const row = $wines.find((w) => w.id === id);
+    if (!row || status !== 'ready' || cached) return;
+    const listed = row.photoPath ?? null;
+    untrack(() => {
+      if (listed === (wine?.photoPath ?? null) || listed === listedPath) return;
+      listedPath = listed;
+      photoFailed = false;
+      void refresh();
+    });
+  });
+
   // Replacing and removing the photo. After a change the wine and the list are reloaded.
   const changer = createPhotoChanger(untrack(() => id), {
     api,

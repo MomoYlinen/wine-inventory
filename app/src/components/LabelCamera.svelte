@@ -55,12 +55,18 @@
   });
   onDestroy(() => { destroyed = true; stopCamera(); });
 
-  /** Where the frame guide sits in the video frame, or null when it cannot be measured. */
-  function guideBox(v: HTMLVideoElement): Box | null {
-    if (!frame) return null;
+  /** The guide as it is drawn (62 % × 70 %, centred), for when it cannot be measured. */
+  const DRAWN_GUIDE: Box = { x: 0.19, y: 0.15, w: 0.62, h: 0.7 };
+
+  /**
+   * Where the frame guide sits in the video frame. When it cannot be measured the drawn guide is
+   * used, so a viewfinder shot is always cut: the whole frame, surroundings and all, is never kept.
+   */
+  function guideBox(v: HTMLVideoElement): Box {
+    if (!frame) return DRAWN_GUIDE;
     const view = v.getBoundingClientRect();
     const f = frame.getBoundingClientRect();
-    if (view.width <= 0 || view.height <= 0 || f.width <= 0 || f.height <= 0) return null;
+    if (view.width <= 0 || view.height <= 0 || f.width <= 0 || f.height <= 0) return DRAWN_GUIDE;
     return frameBox(
       { w: view.width, h: view.height },
       { w: v.videoWidth, h: v.videoHeight },

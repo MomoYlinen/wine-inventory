@@ -58,7 +58,7 @@ Look: **B "studio"** (user's choice over A "framed on the colour"): a light pane
   as `own`). `set_label_photo` gets the kind; the chat tool `set_photo_from_url` stores `web`, the upload
   page and the app's own uploads store `own`. `list_wines` and `get_wine` return it.
 - New RPCs `clear_label_photo(p_wine_id)` and `restore_label_photo(p_wine_id, p_path, p_kind)` (member only,
-  logged in `wine_edits`; restore accepts only a file that belongs to that wine). Every upload gets its own
+  logged in `wine_edits`; restore accepts only a photo that wine has had before, by its edit history). Every upload gets its own
   file name, so a replaced or removed photo stays in storage and nothing is hard-deleted.
 - `photo-from-url` has its own limit: 30 calls per member per day (a second counter column in the same
   table as the label reads). It only accepts a wine that exists and fetches one URL per call. My call.
@@ -67,7 +67,7 @@ Look: **B "studio"** (user's choice over A "framed on the colour"): a light pane
 - The hero becomes a light panel (light: `#FFFFFF → #E6E6EC`; dark: `#EDEDF0 → #CDCDD4`) with a 6 px stripe
   in the wine-type colour along its bottom edge. Back button and stock pill use light glass with dark text.
 - `web` photo: shown whole (contain), about 300 px tall, blended into the panel (`mix-blend-mode: multiply`,
-  so a white background disappears), soft drop shadow.
+  so a white background disappears), no drop shadow (it would outline the photo's rectangle).
 - `own` photo: a 204 × 252 card (radius 14, cover) with a shadow.
 - A round **"Vaihda kuva"** button (camera icon, 44 px) bottom right of the hero, also on wines without a
   photo (there labelled "Lisää kuva"). It opens a small sheet: "Ota uusi kuva" (viewfinder with the frame

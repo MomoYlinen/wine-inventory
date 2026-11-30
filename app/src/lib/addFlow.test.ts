@@ -135,7 +135,7 @@ describe('addFlow manual entry', () => {
     await flow.settled();
     expect(api.addBottles.mock.calls[0][0].wine).toMatchObject({ producer: 'Tuottaja', color: 'sparkling' });
     expect(crop).toHaveBeenCalledWith(photo, FRAME);
-    expect(api.uploadLabel).toHaveBeenCalledWith('new1', CROPPED);
+    expect(api.uploadLabel).toHaveBeenCalledWith('new1', CROPPED, { onlyIfEmpty: true });
   });
 
   it('after manual entry with a picked photo (no frame), stores no photo', async () => {
@@ -255,7 +255,7 @@ describe('addFlow save', () => {
     await flow.save();
     await flow.settled();
     expect(api.uploadLabel).toHaveBeenCalledTimes(1);
-    expect(api.uploadLabel).toHaveBeenCalledWith('new1', CROPPED);
+    expect(api.uploadLabel).toHaveBeenCalledWith('new1', CROPPED, { onlyIfEmpty: true });
     expect(toast.show).toHaveBeenCalledWith('Lisätty: Château Laroque Grand Cru · 2 pulloa', { undo: expect.any(Function) });
     expect(onSaved).toHaveBeenCalledTimes(1);
   });
@@ -390,7 +390,7 @@ describe('addFlow addToExisting', () => {
     await flow.addToExisting();
     await flow.settled();
     expect(crop).toHaveBeenCalledWith(photo, LABEL);
-    expect(api.uploadLabel).toHaveBeenCalledWith('w1', CROPPED);
+    expect(api.uploadLabel).toHaveBeenCalledWith('w1', CROPPED, { onlyIfEmpty: true });
   });
 
   it('asks for the web photo first when the wine has none', async () => {
@@ -442,7 +442,7 @@ describe('addFlow photo choice after saving', () => {
     expect(onPhoto).not.toHaveBeenCalled();
     web.reject(new AppError('network'));
     await flow.settled();
-    expect(api.uploadLabel).toHaveBeenCalledWith('new1', CROPPED);
+    expect(api.uploadLabel).toHaveBeenCalledWith('new1', CROPPED, { onlyIfEmpty: true });
     expect(onPhoto).toHaveBeenCalledTimes(1);
   });
 
@@ -452,7 +452,7 @@ describe('addFlow photo choice after saving', () => {
     await flow.save();
     await flow.settled();
     expect(crop).toHaveBeenCalledWith(photo, LABEL); // the label box wins over the frame guide
-    expect(api.uploadLabel).toHaveBeenCalledWith('new1', CROPPED);
+    expect(api.uploadLabel).toHaveBeenCalledWith('new1', CROPPED, { onlyIfEmpty: true });
   });
 
   it('uses the frame guide when the reader gave no label box', async () => {
@@ -461,7 +461,7 @@ describe('addFlow photo choice after saving', () => {
     await flow.save();
     await flow.settled();
     expect(crop).toHaveBeenCalledWith(photo, FRAME);
-    expect(api.uploadLabel).toHaveBeenCalledWith('new1', CROPPED);
+    expect(api.uploadLabel).toHaveBeenCalledWith('new1', CROPPED, { onlyIfEmpty: true });
   });
 
   it('stores nothing when there is neither a web photo nor a way to crop', async () => {
@@ -494,7 +494,7 @@ describe('addFlow photo choice after saving', () => {
       await flow.save();
       await flow.settled();
       expect(api.photoFromUrl).not.toHaveBeenCalled();
-      expect(api.uploadLabel).toHaveBeenCalledWith('new1', CROPPED); // the member's own label is still theirs
+      expect(api.uploadLabel).toHaveBeenCalledWith('new1', CROPPED, { onlyIfEmpty: true }); // the member's own label is still theirs
     }
   });
 

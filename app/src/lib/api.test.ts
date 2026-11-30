@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createApi, READ_LABEL_TIMEOUT_MS, RPC_TIMEOUT_MS, UPLOAD_TIMEOUT_MS, withTimeout, type ApiClient } from './api';
+import { createApi, PHOTO_FETCH_TIMEOUT_MS, READ_LABEL_TIMEOUT_MS, RPC_TIMEOUT_MS, UPLOAD_TIMEOUT_MS, withTimeout, type ApiClient } from './api';
 import { AppError } from './errors';
 
 const cfg = { supabaseUrl: 'http://x', publishableKey: 'k', functionUrl: 'http://fn/wine-mcp' };
@@ -241,6 +241,13 @@ describe('Edge Function routes', () => {
     const err = await createApi(fake().client, cfg, fetchFn as unknown as typeof fetch).readLabel(blob).catch((e) => e);
     expect(err.message).toBe('Jokin meni vikaan. Yritä uudelleen.');
   });
+  it('uploadLabel can ask the server to keep a photo the wine already has', async () => {
+    const f = fake({ rpc: { create_photo_upload_token: { data: 'tok' } } });
+    const fetchFn = vi.fn(async () => reply(200, { ok: true }));
+    await createApi(f.client, cfg, fetchFn as unknown as typeof fetch).uploadLabel('w1', blob, { onlyIfEmpty: true });
+    expect((fetchFn.mock.calls[0] as unknown as [string])[0]).toBe('http://fn/wine-mcp/upload?t=tok&only_if_empty=1');
+  });
+
   it('uploadLabel gets a token then posts the blob to /upload?t=', async () => {
     const f = fake({ rpc: { create_photo_upload_token: { data: 'a b/c' } } });
     const fetchFn = vi.fn(async () => reply(200, { ok: true }));
@@ -337,6 +344,17 @@ describe('timeouts', () => {
     expect((box.value as AppError).code).toBe('network');
   });
 
+  it('photoFromUrl waits 30 s: longer than the server takes to fetch (15 s) and store the photo', async () => {
+    fakeTimeoutSignals();
+    expect(PHOTO_FETCH_TIMEOUT_MS).toBe(30_000);
+    const box = settled(createApi(fake().client, cfg, hang() as unknown as typeof fetch).photoFromUrl('w1', 'https://producer.example/w'));
+    await vi.advanceTimersByTimeAsync(PHOTO_FETCH_TIMEOUT_MS - 1);
+    expect(box.done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(box.done).toBe(true);
+    expect((box.value as AppError).code).toBe('network');
+  });
+
   it('uploadLabel gives up after 30 s with network', async () => {
     fakeTimeoutSignals();
     const f = fake({ rpc: { create_photo_upload_token: { data: 't' } } });
@@ -360,6 +378,27 @@ describe('timeouts', () => {
 
 describe('photos', () => {
   const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+
+  it('reuses a photo link while it is fresh, so a reload does not download every photo again', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-01T10:00:00Z'));
+    const f = fake({ rpc: {
+      list_wines: { data: [row({ label_photo_path: 'w1-1.jpg' }), row({ wine_id: 'w2', label_photo_path: 'w2-1.jpg' })] },
+      get_wine: { data: { wine: { id: 'w1', producer: 'P', name: 'N', vintage: 2019, color: 'red', label_photo_path: 'w1-1.jpg', label_photo_kind: 'web', specs_verified: false, abv: null, grapes: [], pairings: [], ref_price: null }, in_stock: 1, events: [], reviews: [] } },
+    } });
+    const api = createApi(f.client, cfg);
+    const first = await api.listWines(true);
+    const again = await api.listWines(true);
+    expect(f.signed).toEqual([['w1-1.jpg', 'w2-1.jpg']]); // signed once
+    expect(again.map((w) => w.photoUrl)).toEqual(first.map((w) => w.photoUrl));
+    expect((await api.getWine('w1')).photoUrl).toBe(first[0].photoUrl);
+    expect(f.singles).toEqual([]);
+    // a link in the second half of its hour is renewed
+    vi.setSystemTime(new Date('2026-12-01T10:31:00Z'));
+    await api.listWines(true);
+    expect(f.signed).toHaveLength(2);
+    vi.useRealTimers();
+  });
 
   it('maps label_photo_kind to photoKind in the list and the detail', async () => {
     const f = fake({ rpc: {

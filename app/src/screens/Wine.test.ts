@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   patchStock: vi.fn(),
   refresh: vi.fn(),
   from: { current: 'cellar' as 'cellar' | 'today' },
+  list: { set: (_rows: { id: string; photoPath: string | null }[]) => {} },
 }));
 vi.mock('../lib/supabase', () => ({ api: h.api }));
 vi.mock('../lib/image', () => ({
@@ -21,7 +22,12 @@ vi.mock('../lib/image', () => ({
   crop: async (b: Blob) => b,
   frameBox: () => ({ x: 0.19, y: 0.2, w: 0.62, h: 0.6 }),
 }));
-vi.mock('../stores/wines', () => ({ wines: { patchStock: h.patchStock, refresh: h.refresh } }));
+vi.mock('../stores/wines', async () => {
+  const { writable: w } = await import('svelte/store');
+  const list = w<{ id: string; photoPath: string | null }[]>([]);
+  h.list.set = list.set;
+  return { wines: { subscribe: list.subscribe, patchStock: h.patchStock, refresh: h.refresh } };
+});
 vi.mock('../stores/nav', async () => {
   const { writable: w } = await import('svelte/store');
   return { back: h.back, nav: { subscribe: (fn: (v: unknown) => void) => w({ from: h.from.current, wineId: 'x' }).subscribe(fn) } };
@@ -54,6 +60,7 @@ describe('Wine page', () => {
     h.patchStock.mockReset();
     h.refresh.mockReset();
     h.from.current = 'cellar';
+    h.list.set([]);
   });
 
   it('renders every fixture wine without undefined, null or NaN', async () => {
@@ -64,6 +71,28 @@ describe('Wine page', () => {
       expect(container.textContent).not.toMatch(/undefined|null|NaN/);
       unmount();
     }
+  });
+
+  it('shows a photo that arrives while the page is open (the automatic photo after adding a wine)', async () => {
+    const { container } = await open('laroque');
+    expect(container.querySelector('.hero')!.classList.contains('studio')).toBe(false);
+    expect(screen.getByRole('button', { name: 'Lisää kuva' })).toBeTruthy();
+    h.api.getWine.mockResolvedValue({ ...byId(demo, 'laroque'), photoPath: 'laroque-1.jpg', photoUrl: 'https://example.test/l.jpg', photoKind: 'web' });
+    h.list.set([{ id: 'laroque', photoPath: 'laroque-1.jpg' }]); // the list reloaded and now knows of a photo
+    await waitFor(() => expect(container.querySelector('.hero')!.classList.contains('studio')).toBe(true));
+    expect(screen.getByRole('button', { name: 'Vaihda kuva' })).toBeTruthy();
+    expect(h.api.getWine).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks once, not in a loop, when the list and the wine disagree about the photo', async () => {
+    await open('laroque');
+    h.list.set([{ id: 'laroque', photoPath: 'gone.jpg' }]); // the wine itself still has none
+    await waitFor(() => expect(h.api.getWine).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(h.api.getWine).toHaveBeenCalledTimes(2);
+    h.list.set([{ id: 'other', photoPath: 'x.jpg' }, { id: 'laroque', photoPath: null }]); // agreement again: nothing to do
+    await new Promise((r) => setTimeout(r, 20));
+    expect(h.api.getWine).toHaveBeenCalledTimes(2);
   });
 
   it('has one h1 named by title and vintage, and h2s for Tiedot, Arviot and Historia', async () => {

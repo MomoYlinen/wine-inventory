@@ -27,6 +27,10 @@ const PHOTO_SECONDS = 3600;
 export const RPC_TIMEOUT_MS = 20_000;
 export const READ_LABEL_TIMEOUT_MS = 60_000; // the server's own budget for the reader is 45 s
 export const UPLOAD_TIMEOUT_MS = 30_000;
+/** The server spends up to 15 s fetching a web photo and then stores it; giving up sooner would race it. */
+export const PHOTO_FETCH_TIMEOUT_MS = 30_000;
+/** A signed photo link is reused for the first half of its life, so a reload shows the same (cached) picture. */
+const PHOTO_REUSE_MS = PHOTO_SECONDS * 500;
 
 /** The statuses the Edge Function routes answer with a Finnish `error` text. */
 const ROUTE_STATUSES = [400, 401, 413, 429, 502, 503];
@@ -88,11 +92,25 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
     return res.data as T;
   }
 
+  // Every stored photo has its own path, so a link can be kept: the phone then shows its cached
+  // copy instead of downloading every picture again on each reload of the list.
+  const links = new Map<string, { url: string; at: number }>();
+  const kept = (path: string): string | null => {
+    const l = links.get(path);
+    return l && Date.now() - l.at < PHOTO_REUSE_MS ? l.url : null;
+  };
+  const keep = (path: string, url: string): string => {
+    links.set(path, { url, at: Date.now() });
+    return url;
+  };
+
   async function signOne(path: string | null): Promise<string | null> {
     if (!path) return null;
+    const have = kept(path);
+    if (have) return have;
     try {
       const { data, error } = await client.storage.from('labels').createSignedUrl(path, PHOTO_SECONDS);
-      return error || !data ? null : data.signedUrl;
+      return error || !data ? null : keep(path, data.signedUrl);
     } catch {
       return null;
     }
@@ -100,10 +118,16 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
 
   async function signMany(paths: string[]): Promise<Map<string, string>> {
     const out = new Map<string, string>();
-    if (paths.length === 0) return out;
+    const missing: string[] = [];
+    for (const p of paths) {
+      const have = kept(p);
+      if (have) out.set(p, have);
+      else missing.push(p);
+    }
+    if (missing.length === 0) return out;
     try {
-      const { data, error } = await client.storage.from('labels').createSignedUrls(paths, PHOTO_SECONDS);
-      if (!error && data) for (const d of data) if (d.path && d.signedUrl) out.set(d.path, d.signedUrl);
+      const { data, error } = await client.storage.from('labels').createSignedUrls(missing, PHOTO_SECONDS);
+      if (!error && data) for (const d of data) if (d.path && d.signedUrl) out.set(d.path, keep(d.path, d.signedUrl));
     } catch {
       // photos are optional; the list still renders
     }
@@ -223,9 +247,10 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
       return { status: d.status, wineId: d.wine_id, inStock: d.in_stock };
     },
 
-    async uploadLabel(wineId: string, blob: Blob): Promise<void> {
+    /** Stores a photo for the wine. With `onlyIfEmpty` a wine that already has a photo keeps it. */
+    async uploadLabel(wineId: string, blob: Blob, opts: { onlyIfEmpty?: boolean } = {}): Promise<void> {
       const token = await rpc<string>('create_photo_upload_token', { p_wine_id: wineId });
-      const res = await send(`${cfg.functionUrl}/upload?t=${encodeURIComponent(token)}`, {
+      const res = await send(`${cfg.functionUrl}/upload?t=${encodeURIComponent(token)}${opts.onlyIfEmpty ? '&only_if_empty=1' : ''}`, {
         method: 'POST', headers: { 'content-type': blob.type || 'image/jpeg' }, body: blob,
       }, UPLOAD_TIMEOUT_MS);
       if (!res.ok) throw await serverError(res);
@@ -250,7 +275,7 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
       const res = await send(`${cfg.functionUrl}/photo-from-url`, {
         method: 'POST', headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json' },
         body: JSON.stringify({ wine_id: wineId, url }),
-      }, RPC_TIMEOUT_MS);
+      }, PHOTO_FETCH_TIMEOUT_MS);
       if (!res.ok) throw await serverError(res);
     },
 
