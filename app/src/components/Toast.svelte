@@ -1,5 +1,21 @@
 <script lang="ts">
-  import { toast, dismiss } from '../stores/toast';
+  import { onDestroy } from 'svelte';
+  import { toast, dismiss, type ToastState } from '../stores/toast';
+
+  // The store clears the moment the toast is done; the last one stays rendered for the 400 ms it takes
+  // to leave upward, so it does not empty out while still on screen.
+  const LEAVE_MS = 400;
+  let last = $state<ToastState | null>(null);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const unsubscribe = toast.subscribe((t) => {
+    clearTimeout(timer);
+    if (t) last = t;
+    else timer = setTimeout(() => (last = null), LEAVE_MS);
+  });
+  onDestroy(() => {
+    unsubscribe();
+    clearTimeout(timer);
+  });
 
   function undo() {
     $toast?.undo?.();
@@ -8,10 +24,10 @@
 </script>
 
 <div class="glass toast" class:show={$toast !== null} role="status" aria-live="polite">
-  {#if $toast}
+  {#if last}
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#34C759" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg>
-    <span class="text">{$toast.text}</span>
-    {#if $toast.undo}<button class="undo" onclick={undo}>Kumoa</button>{/if}
+    <span class="text">{last.text}</span>
+    {#if last.undo}<button class="undo" tabindex={$toast ? undefined : -1} onclick={undo}>Kumoa</button>{/if}
   {/if}
 </div>
 

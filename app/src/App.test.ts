@@ -63,4 +63,35 @@ describe('App', () => {
     await waitFor(() => expect(api.getWine).toHaveBeenCalledWith('schneider'));
     expect(screen.queryByRole('heading', { level: 1, name: 'Château Laroque 2019' })).toBeNull();
   });
+
+  it('takes the screen underneath out of reach while the wine page or the add modal is open', async () => {
+    setSession('ready');
+    api.getWine.mockResolvedValue(byId(demo, 'laroque'));
+    window.location.hash = '#/';
+    await fireEvent(window, new HashChangeEvent('hashchange')); // nav is a module singleton: start on the tab
+    const { container } = render(App);
+    await screen.findByRole('heading', { name: 'Tänään' });
+    const base = container.querySelector<HTMLElement>('.base')!;
+    expect(base.contains(screen.getByRole('heading', { name: 'Tänään' }))).toBe(true);
+    expect(base.inert).toBe(false);
+
+    window.location.hash = '#/viini/laroque';
+    await fireEvent(window, new HashChangeEvent('hashchange'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Château Laroque 2019' })).toBeTruthy();
+    expect(base.inert).toBe(true);
+
+    window.location.hash = '#/';
+    await fireEvent(window, new HashChangeEvent('hashchange'));
+    expect(base.inert).toBe(false);
+    await waitFor(() => expect(screen.queryByRole('heading', { level: 1, name: 'Château Laroque 2019' })).toBeNull());
+
+    window.location.hash = '#/lisaa';
+    await fireEvent(window, new HashChangeEvent('hashchange'));
+    expect(await screen.findByRole('dialog', { name: 'Lisää viini' })).toBeTruthy();
+    expect(base.inert).toBe(true);
+
+    window.location.hash = '#/';
+    await fireEvent(window, new HashChangeEvent('hashchange'));
+    expect(base.inert).toBe(false);
+  });
 });

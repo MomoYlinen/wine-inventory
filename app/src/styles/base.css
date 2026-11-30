@@ -27,17 +27,6 @@ body {
   cursor: pointer;
 }
 
-:where(button):not(.row) {
-  transition:
-    transform 160ms var(--ease-out),
-    background-color 150ms ease,
-    color 150ms ease;
-}
-
-:where(button):not(.row):active {
-  transform: scale(0.97);
-}
-
 /* Type scale */
 .t-title { font-size: 2.125rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
 .t-heading { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.01em; }
@@ -60,14 +49,4 @@ body {
   height: 1px;
   overflow: hidden;
   clip: rect(0 0 0 0);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :where(button):not(.row):active {
-    transform: none;
-  }
-}
-
-@media (prefers-contrast: more) {
-  .muted { color: var(--fg); }
 }

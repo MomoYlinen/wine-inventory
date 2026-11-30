@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import Loading from '../components/Loading.svelte';
   import ProfileMenu from '../components/ProfileMenu.svelte';
   import { errorText } from '../lib/errors';
   import { greeting, plural } from '../lib/format';
@@ -47,7 +48,7 @@
   </div>
 
   {#if status === 'loading'}
-    <p class="loading sr" role="status">Ladataan…</p>
+    <Loading />
   {:else if status === 'error'}
     <div class="card note">
       <p class="note-title">{errorMessage}</p>

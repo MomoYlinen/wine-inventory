@@ -14,6 +14,7 @@
   --on-fg: #fff;
   --ok: #1e7b34;
   --warn: #9a4b00;
+  --err: #d70015;
   --star: #b7790f;
   --scrim: rgba(0, 0, 0, 0.2);
 
@@ -55,6 +56,7 @@
     --on-fg: #000;
     --ok: #30d158;
     --warn: #ff9f0a;
+    --err: #ff453a;
     --star: #ffd60a;
     --scrim: rgba(0, 0, 0, 0.45);
 
@@ -63,5 +65,13 @@
     --g-rim-b: rgba(255, 255, 255, 0.06);
     --g-inner-lo: rgba(0, 0, 0, 0.35);
     --g-shadow: 0 0.5rem 1.75rem rgba(0, 0, 0, 0.45), 0 0.0625rem 0.1875rem rgba(0, 0, 0, 0.3);
+  }
+}
+
+/* More contrast: all secondary text at full contrast (after the dark block so it wins in both schemes). */
+@media (prefers-contrast: more) {
+  :root {
+    --fg2: var(--fg);
+    --fg3: var(--fg);
   }
 }

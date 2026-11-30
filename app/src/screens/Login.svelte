@@ -80,7 +80,7 @@
   }
   .lfield::placeholder { color: var(--fg3); }
   .lfield:focus { background: var(--sep); }
-  .error { margin: -0.25rem 0.25rem 0; font-size: 0.875rem; color: var(--warn); }
+  .error { margin: -0.25rem 0.25rem 0; font-size: 0.875rem; color: var(--err); }
   .primary {
     width: 100%;
     min-height: 2.75rem;

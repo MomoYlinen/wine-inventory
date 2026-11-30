@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { pop } from '../lib/transitions';
   import { session, signOut } from '../stores/session';
 
   let open = $state(false);
@@ -30,7 +31,7 @@
     onclick={() => (open = !open)}>{initial}</button>
   {#if open}
     <div class="catcher" data-testid="menu-catcher" onclick={close} aria-hidden="true"></div>
-    <div class="glass menu" role="menu">
+    <div class="glass menu" role="menu" transition:pop>
       {#if name}<p class="who muted">Kirjautuneena: {name}</p>{/if}
       <button class="menu-item" role="menuitem" onclick={() => void signOut()}>Kirjaudu ulos</button>
     </div>
@@ -50,8 +51,7 @@
     border-radius: 1.375rem;
     padding: 0.375rem;
     --g-fill: var(--card);
-    transform-origin: top right;
-    animation: pop 200ms var(--ease-out);
+    transform-origin: top right; /* scales out of the M button */
   }
   .who { margin: 0; padding: 0.625rem 0.875rem 0.375rem; font-size: 0.8125rem; }
   .menu-item {
@@ -67,6 +67,4 @@
     text-align: left;
   }
   .menu-item:active { background: var(--sep); }
-  @keyframes pop { from { opacity: 0; transform: scale(0.95); } }
-  @media (prefers-reduced-motion: reduce) { .menu { animation: none; } }
 </style>

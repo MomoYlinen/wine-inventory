@@ -319,6 +319,15 @@ describe('Wine page', () => {
       expect(stars.every((s) => s.getAttribute('aria-checked') === 'false')).toBe(true);
     });
 
+    it('takes the page behind the sheet out of reach while the sheet is open', async () => {
+      const dialog = await sheet();
+      const page = screen.getByRole('main');
+      expect(page.inert).toBe(true);
+      expect(page.contains(dialog)).toBe(false);
+      await fireEvent.click(within(dialog).getByRole('button', { name: 'Ohita' }));
+      expect(page.inert).toBe(false);
+    });
+
     it('has a labelled note field with a 16 px font and moves focus into the sheet', async () => {
       const dialog = await sheet();
       expect(dialog.contains(document.activeElement)).toBe(true);

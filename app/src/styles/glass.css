@@ -39,9 +39,12 @@
 }
 
 @media (prefers-reduced-transparency: reduce) {
+  /* The smoked selectors outrank .glass below, so they clear their own blur too. */
   .glass.glass-smoked,
   .glass.floating,
   .hero .glass {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
     background: rgba(22, 22, 24, 0.88);
     color: #fff !important;
   }
@@ -60,6 +63,8 @@
   .glass.glass-smoked,
   .glass.floating,
   .hero .glass {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
     background: #000;
     color: #fff !important;
     box-shadow: 0 0 0 0.09375rem #fff;

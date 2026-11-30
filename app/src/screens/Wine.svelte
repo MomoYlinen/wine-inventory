@@ -178,7 +178,7 @@
   }
 </script>
 
-<main class="wine">
+<main class="wine" inert={sheetOpen}>
   <div class="hero" class:neutral={!wine} class:spark={wine?.type === 'spark'} style:--tc={t?.color} style:--toc={t?.onColor}>
     {#if photo}
       <img src={photo} alt="" onerror={() => (photoFailed = true)} />
@@ -261,11 +261,13 @@
       </div>
     {/if}
 
-    {#if sheetOpen}
-      <ReviewSheet wineTitle={title(wine)} {saving} error={sheetError} onsave={(r, n) => void saveReview(r, n)} onclose={() => void closeSheet()} />
-    {/if}
   {/if}
 </main>
+
+<!-- Outside the page so the page can be inert behind it. -->
+{#if sheetOpen && wine}
+  <ReviewSheet wineTitle={title(wine)} {saving} error={sheetError} onsave={(r, n) => void saveReview(r, n)} onclose={() => void closeSheet()} />
+{/if}
 
 <style>
   .wine {

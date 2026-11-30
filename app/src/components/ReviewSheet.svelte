@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { fade, rise } from '../lib/transitions';
 
   let { wineTitle, saving, error, onsave, onclose }: {
     wineTitle: string;
@@ -62,8 +63,9 @@
   }
 </script>
 
-<button class="dim" tabindex="-1" aria-hidden="true" onclick={close}></button>
+<button class="dim" tabindex="-1" aria-hidden="true" onclick={close} transition:fade={{ duration: 300 }}></button>
 <div
+  transition:rise={{ offset: '120%' }}
   class="glass sheet"
   role="dialog"
   aria-modal="true"

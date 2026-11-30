@@ -23,7 +23,7 @@
     gap: 0.25rem;
     padding: 0.3125rem;
     border-radius: var(--r-pill);
-    z-index: 6;
+    z-index: 5; /* same as the wine page and before it in the DOM, so a leaving page slides over it */
   }
   .tab {
     display: flex;

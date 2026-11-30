@@ -2,6 +2,7 @@
   import { onDestroy, tick } from 'svelte';
   import Chip from '../components/Chip.svelte';
   import { canSave, createAddFlow } from '../lib/addFlow';
+  import { fade } from '../lib/transitions';
   import { bottles } from '../lib/format';
   import { api } from '../lib/supabase';
   import { TYPES, TYPE_ORDER, typeToDb } from '../lib/wineTypes';
@@ -78,11 +79,29 @@
     void tick().then(() => dialog?.focus());
   });
 
-  function cancel() {
+  /** False while a save is in flight: it finishes on its own and closing is blocked until then. */
+  export function canCancel(): boolean {
+    return !saving;
+  }
+
+  export function cancel() {
     if (saving) return;
     flow.cancel();
     stopCamera();
     closeAdd();
+  }
+
+  /**
+   * Whether a downward swipe may start here: anywhere on the capture screen (it does not scroll), otherwise
+   * only from the top 4 rem (below the notch) while the screen is scrolled to the top, so it never fights the form's scrolling.
+   */
+  export function canSwipe(e: PointerEvent): boolean {
+    if (saving || !dialog) return false;
+    if (shown === 'capture') return true;
+    if (dialog.scrollTop > 0) return false;
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    const safeTop = parseFloat(getComputedStyle(dialog).paddingTop) || 0;
+    return e.clientY - dialog.getBoundingClientRect().top <= safeTop + 4 * rem;
   }
 
   function shoot() {
@@ -139,7 +158,7 @@
   <input class="file" type="file" accept="image/*" bind:this={galleryInput} disabled={blocked} onchange={picked} tabindex="-1" aria-hidden="true" />
 
   {#if shown === 'capture'}
-    <div class="step capture">
+    <div class="step capture" in:fade>
       <h1 id="add-h" class="sr">Lisää viini</h1>
       <div class="cam">
         {#if cameraReady}<video bind:this={video} playsinline muted autoplay></video>{/if}
@@ -156,7 +175,7 @@
       <button class="glass glass-smoked floating cancel" onclick={cancel}>Peruuta</button>
     </div>
   {:else if shown === 'reading'}
-    <div class="step center">
+    <div class="step center" in:fade>
       {@render thumb('big reading-photo sweep')}
       <div>
         <h1 id="add-h" class="title">Claude lukee etikettiä…</h1>
@@ -164,7 +183,7 @@
       </div>
     </div>
   {:else if shown === 'failed'}
-    <div class="step end">
+    <div class="step end" in:fade>
       <div class="mid">
         <div class="warnicon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v6M12 16.5v.5"></path></svg></div>
         <h1 id="add-h" class="title big-title">Etikettiä ei tunnistettu</h1>
@@ -175,7 +194,7 @@
       <button class="quiet" onclick={cancel}>Peruuta</button>
     </div>
   {:else if shown === 'duplicate'}
-    <div class="step end">
+    <div class="step end" in:fade>
       <div class="mid">
         {@render thumb('big')}
         <div>
@@ -189,7 +208,7 @@
       <button class="quiet" onclick={cancel} disabled={saving}>Peruuta</button>
     </div>
   {:else}
-    <div class="step form">
+    <div class="step form" in:fade>
       <div class="bar">
         <button class="glass pillbtn" onclick={cancel} disabled={saving}>Peruuta</button>
         <h1 id="add-h" class="bar-title">Uusi viini</h1>
@@ -249,6 +268,7 @@
     color: var(--fg);
     outline: none;
     overflow-y: auto;
+    overscroll-behavior: contain;
     padding: var(--safe-top) var(--safe-right) 0 var(--safe-left);
   }
   .add.dark { background: #0b0b0c; color: #fff; overflow: hidden; }
@@ -268,8 +288,8 @@
   .b-ok { color: var(--ok); }
   .err { color: var(--warn); margin: 0.5rem 0 0; font-size: 0.875rem; }
 
-  /* A1: capture */
-  .capture { position: absolute; inset: 0; display: flex; flex-direction: column; padding-top: var(--safe-top); }
+  /* A1: capture. Nothing scrolls here, so the whole screen is the swipe-down grab area. */
+  .capture { position: absolute; inset: 0; display: flex; flex-direction: column; padding-top: var(--safe-top); touch-action: none; }
   .cam {
     flex: 1; margin: 6.25rem 1.5rem 0; border-radius: 1.75rem; position: relative; overflow: hidden;
     display: flex; align-items: center; justify-content: center;
@@ -304,16 +324,20 @@
   .thumb.big { width: 9.375rem; height: 13.125rem; border-radius: 1.375rem; box-shadow: 0 1.25rem 2.5rem rgba(0, 0, 0, 0.25); }
   .thumb.small { width: 4rem; height: 5.5rem; border-radius: 0.875rem; box-shadow: none; }
   .mid .thumb.big { width: 7.5rem; height: 10.5rem; border-radius: 1.25rem; }
-  /* The sweep's look only; a later task animates it. */
+  /* A light sweep across the photo while Claude reads it: 1.4 s linear loop; stopped under reduced motion. */
   .sweep::after {
     content: ''; position: absolute; inset: 0; pointer-events: none;
     background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.38) 50%, transparent 70%);
     transform: translateX(-100%);
+    animation: sweep 1.4s linear infinite;
   }
+  @keyframes sweep { to { transform: translateX(100%); } }
+  @media (prefers-reduced-motion: reduce) { .sweep::after { animation: none; opacity: 0; } }
 
   /* A3: check form */
   .form { padding: 0 1rem; position: relative; }
-  .bar { padding: 0.75rem 0 0.5rem; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+  /* The top bar is the form's swipe-down grab area: the page does not pan from here. */
+  .bar { padding: 0.75rem 0 0.5rem; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; touch-action: none; }
   .bar-title { margin: 0; font-size: 1.0625rem; font-weight: 600; }
   .pillbtn { min-height: 2.75rem; padding: 0 1rem; border-radius: var(--r-pill); font-size: 0.9375rem; color: var(--fg); }
   .head { display: flex; gap: 0.875rem; align-items: center; margin: 0.375rem 0 1rem; }
