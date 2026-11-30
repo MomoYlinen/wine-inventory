@@ -10,12 +10,17 @@ export interface CellarRow {
   country: string | null;
   region: string | null;
   appellation: string | null;
-  grapes: { grape: string; percent?: number }[] | null;
+  /** The database only checks that this is an array: a grape is usually `{grape, percent}`, sometimes a plain string. */
+  grapes: unknown[] | null;
   drink_from: number | null;
   drink_until: number | null;
   in_stock: number;
   label_photo_path: string | null;
   label_photo_kind: "web" | "own" | null;
+  style: string | null;
+  pairings: string[] | null;
+  /** Each member's most recent rating. */
+  ratings: { by: string; rating: number }[] | null;
 }
 
 export interface Frozen {
@@ -41,23 +46,59 @@ export function shortIds(wineIds: string[]): Map<string, string> {
   );
 }
 
+/** A value as one field of a list line: one line, single spaces, no field separator inside. */
+function clean(v: unknown): string {
+  return typeof v === "string"
+    ? v.replace(/\s+/g, " ").trim().replace(/ \|(?= )/g, ",")
+    : "";
+}
+
 export function displayName(r: CellarRow): string {
-  return `${r.producer} ${r.name}`.trim();
+  return clean(`${r.producer ?? ""} ${r.name ?? ""}`);
 }
 
 const bottles = (n: number) => `${n} ${n === 1 ? "bottle" : "bottles"}`;
 const idOf = (ids: Map<string, string>, wineId: string) =>
   ids.get(wineId) ?? wineId.slice(0, SHORT);
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** The three main grapes: a string is the grape's name, an object names it in `grape`; anything else is skipped. */
+function grapeNames(grapes: unknown): string[] {
+  if (!Array.isArray(grapes)) return [];
+  return grapes
+    .flatMap((g) => {
+      const name = clean(typeof g === "string" ? g : isObj(g) ? g.grape : "");
+      if (!name) return [];
+      const percent = isObj(g) && typeof g.percent === "number"
+        ? g.percent
+        : -1;
+      return [{ name, percent }];
+    })
+    .sort((a, b) => b.percent - a.percent)
+    .slice(0, 3)
+    .map((g) => g.name);
+}
+
+function pairingsOf(r: CellarRow): string {
+  const pairs = (Array.isArray(r.pairings) ? r.pairings : []).map(clean)
+    .filter(Boolean).slice(0, 3);
+  return pairs.length ? `pairs: ${pairs.join(", ")}` : "-";
+}
+
+function ratingsOf(r: CellarRow): string {
+  const rated = (Array.isArray(r.ratings) ? r.ratings : []).flatMap((x) =>
+    isObj(x) && clean(x.by) && typeof x.rating === "number"
+      ? [`${clean(x.by)} ${x.rating}`]
+      : []
+  );
+  return rated.length ? `rated: ${rated.join(", ")}` : "-";
+}
 
 function line(r: CellarRow, ids: Map<string, string>): string {
-  const where = [r.appellation, r.region, r.country].filter((s) =>
-    s && s.trim()
+  const where = [r.appellation, r.region, r.country].map(clean).filter(
+    Boolean,
   ).join(", ");
-  const grapes = [...(r.grapes ?? [])]
-    .sort((a, b) => (b.percent ?? -1) - (a.percent ?? -1))
-    .slice(0, 3)
-    .map((g) => g.grape)
-    .join(", ");
   const from = r.drink_from, until = r.drink_until;
   const drink = from != null && until != null
     ? `drink ${from}-${until}`
@@ -70,9 +111,12 @@ function line(r: CellarRow, ids: Map<string, string>): string {
     idOf(ids, r.wine_id),
     displayName(r),
     r.vintage ?? "NV",
-    r.color,
+    clean(r.color) || "-",
     where || "-",
-    grapes || "-",
+    grapeNames(r.grapes).join(", ") || "-",
+    clean(r.style) || "-",
+    pairingsOf(r),
+    ratingsOf(r),
     bottles(r.in_stock),
     drink,
   ].join(" | ");

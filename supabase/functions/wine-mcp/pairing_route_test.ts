@@ -45,6 +45,9 @@ function row(o: Partial<CellarRow> & { wine_id: string }): CellarRow {
     in_stock: 1,
     label_photo_path: null,
     label_photo_kind: null,
+    style: null,
+    pairings: null,
+    ratings: null,
     ...o,
   };
 }
@@ -87,13 +90,14 @@ function result(o: Partial<PairingResult> = {}): PairingResult {
     looked: 1,
     cards: 1,
     outcome: "proposals",
-    usage: { input: 1200, output: 340, cacheRead: 900 },
+    usage: { input: 1200, output: 340, cacheRead: 900, cacheWrite: 4100 },
     ...o,
   };
 }
 
-/** A run that answers like the real loop: some text, one card, the done status. */
+/** A run that answers like the real loop: the done status, some text, one card. */
 const answering: RunFn = (_deps, input, emit) => {
+  emit({ type: "status", phase: "done", total: input.total, looked: 1 });
   emit({ type: "text", delta: "Lammas " });
   emit({ type: "text", delta: "kaipaa punaviiniä." });
   emit({
@@ -101,7 +105,6 @@ const answering: RunFn = (_deps, input, emit) => {
     cards: [{ wine_id: A.wine_id, label: "Varma valinta" }] as never,
     follow_ups: ["Entä halvempi?"],
   });
-  emit({ type: "status", phase: "done", total: input.total, looked: 1 });
   return Promise.resolve(result());
 };
 
@@ -117,7 +120,8 @@ interface Opts {
   openError?: string;
   open?: Record<string, unknown>;
   cellarError?: boolean;
-  saveError?: boolean;
+  /** The save fails with this message. */
+  saveError?: string;
   run?: RunFn;
   stream?: AgentDeps["stream"];
   timeoutMs?: number;
@@ -176,7 +180,7 @@ function setup(o: Opts = {}) {
       calls.admin.push([fn, args]);
       return Promise.resolve(
         o.saveError
-          ? { data: null, error: { message: "chat_too_long", code: "P0001" } }
+          ? { data: null, error: { message: o.saveError, code: "P0001" } }
           : { data: null, error: null },
       );
     },
@@ -346,7 +350,7 @@ test("a body over 4 kB is 400 even when the message alone would fit", async () =
 
 // ---------------------------------------------------------------- the stream
 
-test("a first message streams status, text, proposals, done, and stores the cellar it froze", async () => {
+test("a first message streams status scan, status done, text, proposals, done, and stores the cellar it froze", async () => {
   const { call, calls } = setup();
   const r = await call({ message: `  ${MESSAGE}\n` });
   assertEquals(r.status, 200);
@@ -362,6 +366,7 @@ test("a first message streams status, text, proposals, done, and stores the cell
 
   assertEquals(await events(r), [
     { event: "status", data: { phase: "scan", total: 3 } },
+    { event: "status", data: { phase: "done", total: 3, looked: 1 } },
     { event: "text", data: { delta: "Lammas " } },
     { event: "text", data: { delta: "kaipaa punaviiniä." } },
     {
@@ -371,7 +376,6 @@ test("a first message streams status, text, proposals, done, and stores the cell
         follow_ups: ["Entä halvempi?"],
       },
     },
-    { event: "status", data: { phase: "done", total: 3, looked: 1 } },
     { event: "done", data: { conversation_id: CHAT } },
   ]);
 
@@ -610,11 +614,61 @@ test("a run that never ends is given up after the time limit, and nothing is sto
 });
 
 test("a failed save is error failed instead of done", async () => {
-  const { call, calls } = setup({ saveError: true });
+  const { call, calls } = setup({ saveError: "boom" });
   const got = await events(await call());
   assertEquals(got.at(-1), { event: "error", data: { code: "failed" } });
   assertEquals(got.some((e) => e.event === "done"), false);
   assertEquals(calls.admin.length, 1);
+});
+
+test("a save refused as too long is error too_long, so the member starts a new conversation", async (lines) => {
+  const { call, calls } = setup({ saveError: "chat_too_long" });
+  const got = await events(await call());
+  assertEquals(got.at(-1), { event: "error", data: { code: "too_long" } });
+  assertEquals(got.some((e) => e.event === "done"), false);
+  assertEquals(calls.admin.length, 1);
+  assertMatch(lines[0], /^pairing: failed why=too_long /);
+});
+
+test("an API 400 on a conversation with stored history is error too_long", async (lines) => {
+  const earlier: Anthropic.MessageParam[] = [
+    { role: "user", content: [{ type: "text", text: "aiempi" }] },
+    { role: "assistant", content: [{ type: "text", text: "vastaus" }] },
+  ];
+  const { call, calls } = setup({
+    open: { history: earlier, user_messages: 1 },
+    run: () => Promise.reject(new PairingError("api", 400)),
+  });
+  const got = await events(
+    await call({ message: MESSAGE, conversation_id: CHAT }),
+  );
+  assertEquals(got.at(-1), { event: "error", data: { code: "too_long" } });
+  assertEquals(calls.admin, []);
+  assertMatch(lines[0], /^pairing: failed why=api_400 /);
+});
+
+test("an API 400 on a first message, or another API status, is error failed", async (lines) => {
+  const earlier: Anthropic.MessageParam[] = [
+    { role: "user", content: [{ type: "text", text: "aiempi" }] },
+  ];
+  const cases: [Opts, string][] = [
+    [{ run: () => Promise.reject(new PairingError("api", 400)) }, "api_400"],
+    [{
+      open: { history: earlier },
+      run: () => Promise.reject(new PairingError("api", 529)),
+    }, "api_529"],
+    [{
+      open: { history: earlier },
+      run: () => Promise.reject(new PairingError("api")),
+    }, "api"],
+  ];
+  for (const [o, why] of cases) {
+    lines.length = 0;
+    const { call } = setup(o);
+    const got = await events(await call());
+    assertEquals(got.at(-1), { event: "error", data: { code: "failed" } });
+    assertMatch(lines[0], new RegExp(`^pairing: failed why=${why} `));
+  }
 });
 
 test("the client going away aborts the run and nothing is stored", async (lines) => {
@@ -645,7 +699,7 @@ test("the client going away aborts the run and nothing is stored", async (lines)
 // ---------------------------------------------------------------- the log line
 
 const LOG =
-  /^pairing: (ok|failed) why=[A-Za-z0-9_]+ calls=\d+ ms=\d+ first_text_ms=-?\d+ in=\d+ out=\d+ cache=\d+ cards=\d+$/;
+  /^pairing: (ok|failed) why=[A-Za-z0-9_]+ calls=\d+ ms=\d+ first_text_ms=-?\d+ in=\d+ out=\d+ cache=\d+ cache_write=\d+ cards=\d+$/;
 
 test("one log line per message, with counts and timings only", async (lines) => {
   const { call } = setup();
@@ -653,7 +707,7 @@ test("one log line per message, with counts and timings only", async (lines) => 
   assertEquals(lines.length, 1);
   assertMatch(lines[0], LOG);
   assertMatch(lines[0], /^pairing: ok why=proposals /);
-  assertMatch(lines[0], / in=1200 out=340 cache=900 cards=1$/);
+  assertMatch(lines[0], / in=1200 out=340 cache=900 cache_write=4100 cards=1$/);
   assertMatch(lines[0], / first_text_ms=\d+ /);
   assertEquals(lines[0].includes(MESSAGE), false, "no message text");
   for (const name of WINE_NAMES) {
@@ -669,7 +723,7 @@ test("a failure logs one line with its reason word and nothing sensitive", async
       { cellarError: true },
       { run: () => Promise.reject(new PairingError("max_tokens")) },
       { run: () => Promise.reject(new Error(`${MESSAGE} ${A.producer}`)) },
-      { saveError: true },
+      { saveError: "boom" },
     ] as Opts[]
   ) {
     lines.length = 0;
@@ -694,7 +748,7 @@ test("the failure reason words", async (lines) => {
       "max_tokens",
     ],
     [{ run: () => new Promise<never>(() => {}), timeoutMs: 20 }, "timeout"],
-    [{ saveError: true }, "db_P0001"],
+    [{ saveError: "boom" }, "db_P0001"],
   ];
   for (const [o, why] of cases) {
     lines.length = 0;
@@ -716,6 +770,7 @@ test("a failed run still logs the model calls and tokens it used", async (lines)
         input_tokens: 700,
         output_tokens: 50,
         cache_read_input_tokens: 600,
+        cache_creation_input_tokens: 300,
       }),
     run: async (deps, _i, _e, signal) => {
       for (let i = 0; i < 2; i++) {
@@ -730,7 +785,7 @@ test("a failed run still logs the model calls and tokens it used", async (lines)
   assertEquals(calls.streamed, 2);
   assertMatch(
     lines[0],
-    /^pairing: failed why=refusal calls=2 .* in=1400 out=100 cache=1200 cards=0$/,
+    /^pairing: failed why=refusal calls=2 .* in=1400 out=100 cache=1200 cache_write=600 cards=0$/,
   );
 });
 

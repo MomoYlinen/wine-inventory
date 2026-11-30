@@ -24,6 +24,9 @@ function row(o: Partial<CellarRow> & { wine_id: string }): CellarRow {
     in_stock: 1,
     label_photo_path: null,
     label_photo_kind: null,
+    style: null,
+    pairings: null,
+    ratings: null,
     ...o,
   };
 }

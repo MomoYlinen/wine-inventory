@@ -210,7 +210,7 @@ export async function handlePairing(
   };
 
   /** Model calls and tokens, counted as they happen so a failed message is logged with its cost too. */
-  const tally = { calls: 0, input: 0, output: 0, cache: 0 };
+  const tally = { calls: 0, input: 0, output: 0, cache: 0, cacheWrite: 0 };
   const stream: AgentDeps["stream"] = (params, options) => {
     tally.calls++;
     const s = deps.stream(params, options);
@@ -221,6 +221,7 @@ export async function handlePairing(
         tally.input += m.usage?.input_tokens ?? 0;
         tally.output += m.usage?.output_tokens ?? 0;
         tally.cache += m.usage?.cache_read_input_tokens ?? 0;
+        tally.cacheWrite += m.usage?.cache_creation_input_tokens ?? 0;
         return m;
       },
     };
@@ -232,6 +233,7 @@ export async function handlePairing(
     let outcome = "failed";
     let why = "unknown";
     let cards = 0;
+    let hadHistory = false;
     try {
       const open = await within(
         db.rpc("pairing_chat_open", { p_id: conversationId }),
@@ -244,6 +246,7 @@ export async function handlePairing(
       }
       const chat = parseChat(open.data);
       if (!chat) throw new Stop("db_shape");
+      hadHistory = chat.history.length > 0;
 
       const rows = await within(cellar());
       write("status", { phase: "scan", total: rows.length });
@@ -293,6 +296,7 @@ export async function handlePairing(
         input: result.usage.input,
         output: result.usage.output,
         cache: result.usage.cacheRead,
+        cacheWrite: result.usage.cacheWrite,
       });
       if (cancelled) throw new Stop("cancelled");
 
@@ -303,24 +307,40 @@ export async function handlePairing(
         p_cellar: frozen,
         p_history: result.history,
       });
-      if (saved.error) throw dbStop(saved.error);
+      if (saved.error) {
+        // The conversation outgrew the save cap: a retry would fail the same way after another paid run.
+        if ((saved.error.message ?? "").includes("chat_too_long")) {
+          throw new Stop("too_long", "too_long");
+        }
+        throw dbStop(saved.error);
+      }
       write("done", { conversation_id: chat.id });
       outcome = "ok";
       why = result.outcome;
     } catch (e) {
+      const status = e instanceof PairingError && e.status !== undefined
+        ? String(e.status).replace(/\D/g, "")
+        : "";
       why = cancelled
         ? "cancelled"
         : e instanceof Stop
         ? e.why
         : e instanceof PairingError
-        ? e.why
+        ? (status ? `${e.why}_${status}` : e.why)
         : "error";
-      write("error", { code: e instanceof Stop ? e.code : "failed" });
+      // The API refusing a stored conversation (say, after a deploy changed the instructions or the model)
+      // would refuse it again on every retry: the member is told to start a new conversation.
+      const code: ErrorCode = e instanceof Stop
+        ? e.code
+        : e instanceof PairingError && e.status === 400 && hadHistory
+        ? "too_long"
+        : "failed";
+      write("error", { code });
     } finally {
       clearTimeout(timer);
       const line = `pairing: ${outcome} why=${why} calls=${tally.calls} ms=${
         deps.now() - start
-      } first_text_ms=${firstText} in=${tally.input} out=${tally.output} cache=${tally.cache} cards=${cards}`;
+      } first_text_ms=${firstText} in=${tally.input} out=${tally.output} cache=${tally.cache} cache_write=${tally.cacheWrite} cards=${cards}`;
       if (outcome === "ok") console.log(line);
       else console.error(line);
       close();

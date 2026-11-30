@@ -10,7 +10,7 @@ export interface Env {
   uploadPageUrl: string;
   /** All allowed web origins, from the comma-separated WEB_ORIGIN. */
   webOrigins: string[];
-  /** Optional: label reading is off (503) without it. */
+  /** Optional: label reading and the pairing chat (Viiniapuri) are off (503) without it. */
   anthropicApiKey?: string;
 }
 

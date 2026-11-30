@@ -1,7 +1,7 @@
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import Anthropic from "@anthropic-ai/sdk";
 import type { CellarRow } from "./pairing_cellar.ts";
-import { shortIds } from "./pairing_cellar.ts";
+import { cellarText, shortIds } from "./pairing_cellar.ts";
 import {
   type AgentDeps,
   buildSystem,
@@ -33,6 +33,9 @@ function row(o: Partial<CellarRow> & { wine_id: string }): CellarRow {
     in_stock: 1,
     label_photo_path: null,
     label_photo_kind: null,
+    style: null,
+    pairings: null,
+    ratings: null,
     ...o,
   };
 }
@@ -92,7 +95,7 @@ const toolUse = (id: string, name: string, input: unknown) => ({
 function message(
   content: unknown[],
   stop_reason: string,
-  usage = { input: 100, output: 20, cacheRead: 50 },
+  usage = { input: 100, output: 20, cacheRead: 50, cacheWrite: 0 },
 ): Anthropic.Message {
   return {
     id: "msg",
@@ -109,7 +112,7 @@ function message(
       input_tokens: usage.input,
       output_tokens: usage.output,
       cache_read_input_tokens: usage.cacheRead,
-      cache_creation_input_tokens: 0,
+      cache_creation_input_tokens: usage.cacheWrite,
       cache_creation: null,
       inference_geo: null,
       output_tokens_details: null,
@@ -224,7 +227,7 @@ const texts = (events: PairingEvent[]) =>
 // ---------------------------------------------------------------- constants and shapes
 
 Deno.test("model constants", () => {
-  assertEquals(MODEL, "claude-opus-5-5");
+  assertEquals(MODEL, "claude-sonnet-5-5");
   assertEquals(EFFORT, "low");
   assertEquals(MAX_TOKENS, 4096);
   assertEquals(MAX_CALLS, 4);
@@ -246,6 +249,39 @@ Deno.test("buildSystem: instructions then the cellar list, both cached", () => {
   }
   assert(!s[0].text.includes("Domaine A"));
   assert(s[1].text.endsWith("aaaaaaaa | Domaine A Cuvée | 2019"));
+});
+
+Deno.test("buildSystem: the legend names every field of a cellar line, in order", () => {
+  const text = cellarText(ROWS, IDS);
+  const s = buildSystem("Momo", [], text);
+  const [legend, ...lines] = s[1].text.split("\n");
+  assertEquals(
+    legend,
+    "The cellar, one wine per line: short id | producer and name | vintage | type | region | grapes | style | pairs: up to three pairings | rated: each member's latest rating, 1 to 5 | bottles in stock | drinking window",
+  );
+  assertEquals(lines.join("\n"), text);
+  const fields = legend.slice(legend.indexOf(": ") + 2).split(" | ");
+  for (const l of lines) assertEquals(l.split(" | ").length, fields.length);
+});
+
+Deno.test("instructions: the list carries style, pairings and ratings; details for notes; two or three cards", () => {
+  const t = buildSystem("Momo", [], "")[0].text;
+  assert(
+    t.includes(
+      "The cellar list already carries each wine's style, its first pairings and each member's latest rating.",
+    ),
+  );
+  assert(
+    t.includes(
+      "Call get_wine_details when tasting notes, descriptions or review comments are needed, or when the member asks about a particular wine;",
+    ),
+  );
+  assert(
+    t.includes(
+      "Propose two or three wines whenever the cellar list has that many reasonable candidates, each a different kind of choice; propose one only when nothing else fits.",
+    ),
+  );
+  assert(!t.includes("when style, pairings, ratings or notes would change"));
 });
 
 Deno.test("TOOLS: details, proposals in field order, one web search", () => {
@@ -317,23 +353,24 @@ Deno.test("details then proposals: events, ids, calls and history", async () => 
   const kinds = events.map((e) =>
     e.type === "status" ? `status ${e.phase}` : e.type
   );
+  // status done comes when the answer starts, before its first words; the cards come last.
   const firstText = kinds.indexOf("text");
-  assert(firstText > 0);
+  assertEquals(kinds.slice(0, firstText), ["status details", "status done"]);
   assertEquals(kinds.slice(firstText).filter((k) => k !== "text"), [
     "proposals",
-    "status done",
   ]);
   assertEquals(texts(events).join(""), ANSWER);
   const proposals = events.find((e) => e.type === "proposals");
   assert(proposals?.type === "proposals");
   assertEquals(proposals.cards.map((c) => c.wine_id), [A.wine_id, C.wine_id]);
   assertEquals(proposals.follow_ups, ["Jotain kevyempää?"]);
-  assertEquals(events.at(-1), {
+  assertEquals(events[1], {
     type: "status",
     phase: "done",
     total: 3,
     looked: 3,
   });
+  assertEquals(events.at(-1)?.type, "proposals");
 
   assertEquals(s.detailCalls, [[A.wine_id, B.wine_id, C.wine_id]]);
   assertEquals(s.liveCalls(), 1);
@@ -407,7 +444,7 @@ Deno.test("the whole tool input in one fragment gives one text event before prop
   ]);
   const { events, result } = run(s.deps);
   await result;
-  assertEquals(events.map((e) => e.type), ["text", "proposals", "status"]);
+  assertEquals(events.map((e) => e.type), ["status", "text", "proposals"]);
   assertEquals(texts(events), [ANSWER]);
 });
 
@@ -416,7 +453,7 @@ Deno.test("an answer that never streamed is sent whole after the checks", async 
   const { events, result } = run(s.deps);
   await result;
   assertEquals(texts(events), [ANSWER]);
-  assertEquals(events.map((e) => e.type), ["text", "proposals", "status"]);
+  assertEquals(events.map((e) => e.type), ["status", "text", "proposals"]);
 });
 
 Deno.test("end_turn with text only: one text, empty proposals, outcome text", async () => {
@@ -439,9 +476,9 @@ Deno.test("end_turn with text only: one text, empty proposals, outcome text", as
   const { events, result } = run(s.deps);
   const out = await result;
   assertEquals(events, [
+    { type: "status", phase: "done", total: 3, looked: 0 },
     { type: "text", delta: "Kellarissa ei ole sopivaa viiniä." },
     { type: "proposals", cards: [], follow_ups: [] },
-    { type: "status", phase: "done", total: 3, looked: 0 },
   ]);
   assertEquals(out.outcome, "text");
   assertEquals(out.cards, 0);
@@ -522,15 +559,22 @@ Deno.test("usage is summed over calls", async () => {
     input: 1000,
     output: 30,
     cacheRead: 0,
+    cacheWrite: 2500,
   });
   const second = toolTurn("t2", "show_proposals", SHOW);
   second.final = message(second.final.content, "tool_use", {
     input: 200,
     output: 300,
     cacheRead: 900,
+    cacheWrite: 0,
   });
   const out = await run(scripted([first, second]).deps).result;
-  assertEquals(out.usage, { input: 1200, output: 330, cacheRead: 900 });
+  assertEquals(out.usage, {
+    input: 1200,
+    output: 330,
+    cacheRead: 900,
+    cacheWrite: 2500,
+  });
 });
 
 Deno.test("an invented wine id is answered with an error result, not read", async () => {
@@ -604,12 +648,11 @@ async function fails(
   assertEquals(err.code, "failed");
   assertEquals(err.why, why);
   assertEquals(events.filter((e) => e.type === "proposals"), []);
-  assertEquals(
-    events.filter((e) => e.type === "status" && e.phase === "done"),
-    [],
-  );
-  return { events, s };
+  return { events, s, err };
 }
+
+const doneEvents = (events: PairingEvent[]) =>
+  events.filter((e) => e.type === "status" && e.phase === "done");
 
 Deno.test("refusal → PairingError refusal", async () => {
   const turn = toolTurn("t2", "show_proposals", SHOW, "refusal");
@@ -627,11 +670,12 @@ Deno.test("max_tokens with a half tool call → PairingError max_tokens", async 
 });
 
 Deno.test("wines given as a string → PairingError input", async () => {
-  const { s } = await fails(
+  const { s, events } = await fails(
     [toolTurn("t1", "get_wine_details", { wines: "aaaaaaaa" })],
     "input",
   );
   assertEquals(s.detailCalls, []);
+  assertEquals(doneEvents(events), [], "no answer started");
 });
 
 Deno.test("show_proposals without follow_ups still shows the answer and cards", async () => {
@@ -656,10 +700,13 @@ Deno.test("show_proposals with proposals as a string shows the answer, no cards"
   );
   const out = await result;
   assertEquals(texts(events).join(""), ANSWER);
-  assertEquals(events.slice(-2), [
-    { type: "proposals", cards: [], follow_ups: [] },
-    { type: "status", phase: "done", total: 3, looked: 0 },
-  ]);
+  assertEquals(events[0], {
+    type: "status",
+    phase: "done",
+    total: 3,
+    looked: 0,
+  });
+  assertEquals(events.at(-1), { type: "proposals", cards: [], follow_ups: [] });
   assertEquals(out.cards, 0);
 });
 
@@ -768,8 +815,9 @@ Deno.test("five calls without an end → PairingError calls after four", async (
     { length: 5 },
     (_, i) => toolTurn(`t${i}`, "get_wine_details", { wines: ["aaaaaaaa"] }),
   );
-  const { s } = await fails(steps, "calls");
+  const { s, events } = await fails(steps, "calls");
   assertEquals(s.params.length, MAX_CALLS);
+  assertEquals(doneEvents(events), [], "no answer started");
 });
 
 Deno.test("an aborted signal → PairingError timeout, no model call", async () => {
@@ -807,13 +855,14 @@ Deno.test("the stream is given the signal", async () => {
   assertEquals(seen, [ac.signal]);
 });
 
-Deno.test("an SDK API error → PairingError api", async () => {
+Deno.test("an SDK API error → PairingError api, with the HTTP status when there is one", async () => {
   const turn = toolTurn("t2", "show_proposals", SHOW);
   turn.throwAt = new Anthropic.APIConnectionError({ message: "gone" });
-  await fails([turn], "api");
+  const cut = await fails([turn], "api");
+  assertEquals(cut.err.status, undefined);
 
   const broken = toolTurn("t2", "show_proposals", SHOW);
-  await fails([broken], "api", {
+  const server = await fails([broken], "api", {
     deps: {
       stream: () => {
         throw new Anthropic.InternalServerError(
@@ -824,5 +873,56 @@ Deno.test("an SDK API error → PairingError api", async () => {
         );
       },
     },
+  });
+  assertEquals(server.err.status, 500);
+  assertEquals(doneEvents(server.events), [], "no answer started");
+
+  const refused = toolTurn("t2", "show_proposals", SHOW);
+  refused.events = [];
+  refused.throwAt = new Anthropic.BadRequestError(
+    400,
+    undefined,
+    "x",
+    new Headers(),
+  );
+  const rejected = await fails([refused], "api");
+  assertEquals(rejected.err.status, 400);
+});
+
+Deno.test("status done is sent once per message, even when two answers start", async () => {
+  const turn = toolTurn("t2", "show_proposals", SHOW);
+  turn.events.splice(
+    -1,
+    0,
+    startBlock(2, toolUse("t3", "show_proposals", {})),
+    stopBlock(2),
+  );
+  const { events, result } = run(scripted([turn]).deps);
+  await result;
+  assertEquals(doneEvents(events).length, 1);
+});
+
+Deno.test("status done comes before the words when the answer streams after a details round", async () => {
+  const s = scripted([
+    toolTurn("t1", "get_wine_details", { wines: ["aaaaaaaa"] }),
+    toolTurn("t2", "show_proposals", SHOW, "tool_use", [
+      "",
+      '{"answer":"Picanha ',
+      'kaipaa tanniinia. Valitkaa punainen."',
+      JSON.stringify(SHOW).slice(JSON.stringify(SHOW).indexOf(',"proposals"')),
+    ]),
+  ]);
+  const { events, result } = run(s.deps);
+  await result;
+  const doneAt = events.findIndex((e) =>
+    e.type === "status" && e.phase === "done"
+  );
+  const firstText = events.findIndex((e) => e.type === "text");
+  assert(doneAt >= 0 && doneAt < firstText, JSON.stringify(events));
+  assertEquals(events[doneAt], {
+    type: "status",
+    phase: "done",
+    total: 3,
+    looked: 1,
   });
 });
