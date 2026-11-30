@@ -17,7 +17,7 @@
 </script>
 
 <button class="card" aria-label={cardName(card)} aria-describedby="{uid}-why" onclick={() => openWine(card.wineId)}>
-  <span class="thumb" class:studio={!!photo} style:--tc={t.color} style:--toc={t.onColor} aria-hidden="true">
+  <span class="thumb" data-zoom-id={card.wineId} class:studio={!!photo} style:--tc={t.color} style:--toc={t.onColor} aria-hidden="true">
     {#if photo}
       <img class={card.photoKind === 'web' ? 'web' : 'own'} src={photo} alt="" loading="lazy" onerror={() => (photoFailed = true)} />
     {:else}

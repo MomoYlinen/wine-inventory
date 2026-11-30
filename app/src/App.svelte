@@ -103,8 +103,8 @@
       </div>
     {/if}
     {#if $nav.wineId}
-      <!-- Opened from the chat, no tile of the screen below was tapped: the zoom takes its no-source fade. -->
-      <div class="layer push" in:zoomIn={{ id: $nav.chat ? '' : ($nav.wineId ?? '') }} out:zoomOut {@attach backSwipe}>
+      <!-- The page grows out of the wine's art on the screen below: a tile, or a proposal card in the chat. -->
+      <div class="layer push" in:zoomIn={{ id: $nav.wineId ?? '' }} out:zoomOut {@attach backSwipe}>
         <div class="scroll">{#key $nav.wineId}<Wine id={$nav.wineId} />{/key}</div>
       </div>
     {/if}

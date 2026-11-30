@@ -41,6 +41,12 @@ describe('PairingCard', () => {
     expect(container.querySelector('.thumb b')!.textContent).toBe('2016');
   });
 
+  it('marks its thumbnail as the place the wine page grows from', () => {
+    const c = demo.cards[0];
+    const { container } = show(c);
+    expect(container.querySelector('.thumb')!.getAttribute('data-zoom-id')).toBe(c.wineId);
+  });
+
   it('with no vintage: "NV" on the thumbnail and no stray separator in the line', () => {
     const { container } = show(worst.cards[1]);
     expect(container.querySelector('.thumb b')!.textContent).toBe('NV');

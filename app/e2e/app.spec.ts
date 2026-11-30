@@ -309,9 +309,15 @@ test.describe('signed in', () => {
     await expect(page.getByRole('button', { name: 'Entä jälkiruoaksi?' })).toBeVisible();
     expect(seen).toEqual([{ message: 'Mitä grilliruoalle?', conversation_id: null }]);
 
-    await page.getByRole('button', { name: /^Varma valinta: / }).click();
+    // the wine page grows out of the tapped card: the card's thumbnail is lifted out while the page is open
+    const tapped = page.getByRole('button', { name: /^Varma valinta: / });
+    const thumb = tapped.locator('.thumb');
+    await expect(thumb).toHaveCSS('visibility', 'visible');
+    await tapped.click();
     await expect(page.getByRole('heading', { name: /Rouge/ })).toBeVisible();
+    await expect(thumb).toHaveCSS('visibility', 'hidden');
     await page.getByRole('button', { name: 'Viiniapuri', exact: true }).click();
+    await expect(thumb).toHaveCSS('visibility', 'visible');
     await expect(page.locator('.chat .me')).toHaveText('Mitä grilliruoalle?');
     await expect(page.locator('.chat .text')).toHaveText(text);
     await expect(page.locator('.chat button.card')).toHaveCount(2);
