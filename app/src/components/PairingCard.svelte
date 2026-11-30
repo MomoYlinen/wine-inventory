@@ -48,7 +48,10 @@
     color: var(--fg);
     text-align: left;
     box-shadow: 0 0.0625rem 0.125rem rgba(0, 0, 0, 0.05);
+    transition: transform 140ms var(--ease-out);
   }
+  /* Press feedback: 140 ms to .98, transform only; none with reduced motion. */
+  .card:active { transform: scale(0.98); }
   .thumb {
     position: relative;
     width: 3.5rem;
@@ -111,5 +114,9 @@
   .go { flex-shrink: 0; align-self: center; color: var(--fg3); }
   @media (prefers-color-scheme: dark) {
     .tag { background: rgba(120, 120, 128, 0.28); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .card { transition: none; }
+    .card:active { transform: none; }
   }
 </style>

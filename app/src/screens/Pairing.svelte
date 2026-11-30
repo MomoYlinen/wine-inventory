@@ -1,7 +1,19 @@
+<script module lang="ts">
+  /** Whether the list keeps following new content: its end is at most `threshold` px below the view. */
+  export function shouldFollow(scrollTop: number, scrollHeight: number, clientHeight: number, threshold: number): boolean {
+    return scrollHeight - clientHeight - scrollTop <= threshold;
+  }
+</script>
+
 <script lang="ts">
+  import { cubicBezier } from 'motion';
   import { tick } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
+  import type { TransitionConfig } from 'svelte/transition';
   import PairingCard from '../components/PairingCard.svelte';
   import { errorText } from '../lib/errors';
+  import { prefersReducedMotion } from '../lib/gestures';
+  import { fade } from '../lib/transitions';
   import { back } from '../stores/nav';
   import { MAX_QUESTION, pairing, type Turn } from '../stores/pairing';
   import { offline } from '../stores/wines';
@@ -19,6 +31,7 @@
   let draft = $state('');
   let field = $state<HTMLTextAreaElement>();
   let heading = $state<HTMLHeadingElement>();
+  let list = $state<HTMLDivElement>();
 
   const turns = $derived($chat.turns);
   const last = $derived(turns.at(-1));
@@ -29,6 +42,7 @@
   function ask(text: string): void {
     if (blocked || $chat.busy) return;
     void pairing.send(text);
+    void tick().then(toEnd); // sending always goes to the end, wherever the member had scrolled
   }
 
   function submit(): void {
@@ -50,6 +64,81 @@
     await tick();
     heading?.focus(); // the button that had focus is gone
   }
+
+  // Motion (spec "The wait and the answer"): entrances on the ease-out curve, transform and opacity only;
+  // with reduced motion everything still fades but nothing moves.
+  const easeOut = cubicBezier(0.23, 1, 0.32, 1);
+  /** How long the bubble has before the wait (status line and placeholders) fades in under it. */
+  const AFTER_BUBBLE = 250;
+  /** Placeholders for this many cards are shown while the answer is on its way. */
+  const PLACEHOLDERS = 3;
+
+  type Drift = { y?: string; scale?: number; duration?: number; delay?: number };
+  /** Fades while moving from `y` below (or above, when negative) and growing from `scale`. */
+  function drift(_node: Element, { y = '0rem', scale = 1, duration = 200, delay = 0 }: Drift = {}): TransitionConfig {
+    const still = prefersReducedMotion();
+    return {
+      duration, delay, easing: easeOut,
+      css: (t, u) => (still ? `opacity: ${t}` : `opacity: ${t}; transform: translateY(calc(${y} * ${u})) scale(${scale + (1 - scale) * t})`),
+    };
+  }
+  /** The app's plain fade, optionally after a delay. */
+  function fadeAfter(node: Element, { duration = 150, delay = 0 }: { duration?: number; delay?: number } = {}): TransitionConfig {
+    return { ...fade(node, { duration }), delay };
+  }
+  /** The status text that is being replaced rises out; screen readers stop hearing it at once. */
+  function statusOut(node: Element): TransitionConfig {
+    node.setAttribute('aria-hidden', 'true');
+    return drift(node, { y: '-0.25rem', duration: 150 });
+  }
+
+  const statusKey = (t: Turn) => (t.status ? `${t.status.text}\n${t.status.more}` : '');
+  /** Card slots: one per placeholder, or per card if (against the server's limit) more arrived. */
+  const slots = (t: Turn) => Array.from({ length: Math.max(PLACEHOLDERS, t.cards?.length ?? 0) }, (_, i) => i);
+  /** Card placeholders fade 70 ms apart, with their cards; after "Uusi keskustelu" they go at once. */
+  const placeholderOut = (i: number) => (turns.length === 0 ? { duration: 0 } : { delay: i * 70 });
+  /** The answer is on its way and no proposals have come yet. */
+  const waiting = (t: Turn) => t.busy && t.cards === null;
+
+  // A turn that was written while on screen keeps the text placeholder's height after it is done, so a short
+  // answer does not pull its cards up once they have landed.
+  const held = new SvelteSet<number>();
+  $effect(() => {
+    if (last?.busy) held.add(last.id);
+  });
+
+  // While an answer is being written the list follows the newest content, unless the member has scrolled up
+  // more than 2rem. Where the view was is measured before each update, so a block arriving at once still counts.
+  let follow = true;
+  const remPx = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  function toEnd(): void {
+    if (list) list.scrollTop = list.scrollHeight;
+  }
+  $effect.pre(() => {
+    void $chat;
+    if (list) follow = shouldFollow(list.scrollTop, list.scrollHeight, list.clientHeight, 2 * remPx());
+  });
+  $effect(() => {
+    if ($chat.turns.length > 0 && follow) toEnd(); // runs after every update: reading $chat subscribes to all of it
+  });
+
+  // The answer grows silently; when the turn ends, the whole of it (and an error, if one stopped it) is read
+  // once through a hidden polite region. A turn that was already done when the screen opened is not read.
+  let spoken = $state('');
+  let awaited: number | null = null;
+  $effect(() => {
+    const t = last;
+    if (!t) {
+      awaited = null;
+      spoken = '';
+    } else if (t.busy) {
+      awaited = t.id;
+      spoken = '';
+    } else if (awaited === t.id) {
+      awaited = null;
+      spoken = [t.text, t.error ? errorText(t.error) : ''].filter(Boolean).join(' ');
+    }
+  });
 
   // The field grows with its text from one line to four (its max-height), then scrolls.
   $effect(() => {
@@ -74,7 +163,7 @@
     {/if}
   </div>
 
-  <div class="body">
+  <div class="body" bind:this={list}>
     {#if turns.length === 0}
       <h1 bind:this={heading} tabindex="-1">Mitä avataan tänään?</h1>
       <p class="help">Kerro, mitä on ruokana tai millainen ilta on tulossa. Ehdotan pulloja omasta kellaristanne.</p>
@@ -85,23 +174,57 @@
       {/each}
     {:else}
       {#each turns as turn (turn.id)}
-        <div class="me">{turn.question}</div>
-        {#if turn.status}
-          <div class="status">
+        <div class="me" in:drift|global={{ y: '0.75rem', scale: 0.96 }}>{turn.question}</div>
+        {#if turn.status || turn.busy}
+          <div class="status" role="status" in:fadeAfter|global={{ duration: 200, delay: AFTER_BUBBLE }}>
             <span class="ico" aria-hidden="true">
-              {#if turn.status.done}
-                <svg class="chk" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 8.5 3 3 6-7"></path></svg>
+              {#if turn.status?.done}
+                <svg class="chk" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" in:drift={{ scale: 0.8 }}><path d="m3.5 8.5 3 3 6-7"></path></svg>
               {:else if turn.busy}
-                <span class="dot"></span>
+                <span class="dw" out:fadeAfter><span class="dot"></span></span>
               {/if}
             </span>
-            <span class="lab"><span class="lt">{turn.status.text}</span>{#if turn.status.more}<span class="mo">{turn.status.more}</span>{/if}</span>
+            <span class="labels">
+              {#key statusKey(turn)}
+                <span class="lab" in:drift={{ y: '0.25rem' }} out:statusOut>
+                  {#if turn.status}<span class="lt">{turn.status.text}</span>{#if turn.status.more}<span class="mo">{turn.status.more}</span>{/if}{/if}
+                </span>
+              {/key}
+            </span>
           </div>
         {/if}
-        {#if turn.text}<p class="text">{turn.text}</p>{/if}
-        {#if turn.cards && turn.cards.length > 0}
+        {#if turn.text || turn.busy}
+          <div class="slot" class:hold={turn.busy || held.has(turn.id)}>
+            {#if turn.busy && !turn.text}
+              <div class="ph-text" aria-hidden="true" in:fadeAfter|global={{ duration: 200, delay: AFTER_BUBBLE }} out:fadeAfter>
+                <span class="sh ph-line"></span><span class="sh ph-line"></span><span class="sh ph-line"></span>
+              </div>
+            {/if}
+            {#if turn.text}<p class="text">{turn.text}</p>{/if}
+          </div>
+        {/if}
+        <!-- Each card lands in its placeholder's place; placeholders no card needs fade, then their space closes. -->
+        {#if waiting(turn) || (turn.cards && turn.cards.length > 0)}
           <div class="cards">
-            {#each turn.cards as card, i (i)}<PairingCard {card} />{/each}
+            {#each slots(turn) as i (i)}
+              {#if turn.cards?.[i] || waiting(turn)}
+                <div class="cell">
+                  {#if turn.cards?.[i]}
+                    <div class="land" in:drift={{ y: '0.5rem', scale: 0.98, duration: 250, delay: 50 + i * 70 }}><PairingCard card={turn.cards[i]} /></div>
+                  {/if}
+                  {#if waiting(turn)}
+                    <div
+                      class="ph-card"
+                      aria-hidden="true"
+                      in:fadeAfter|global={{ duration: 200, delay: AFTER_BUBBLE }}
+                      out:fadeAfter|global={placeholderOut(i)}>
+                      <span class="sh pt"></span>
+                      <span class="pls"><span class="sh p1"></span><span class="sh p2"></span><span class="sh p3"></span><span class="sh p4"></span></span>
+                    </div>
+                  {/if}
+                </div>
+              {/if}
+            {/each}
           </div>
         {/if}
         {#if turn.error}
@@ -118,7 +241,7 @@
 
   {#if followUps.length > 0}
     <div class="chips">
-      {#each followUps as f, i (i)}<button class="glass chip" onclick={() => ask(f)}>{f}</button>{/each}
+      {#each followUps as f, i (i)}<button class="glass chip" onclick={() => ask(f)} in:drift|global={{ y: '0.375rem', delay: i * 40 }}>{f}</button>{/each}
     </div>
   {/if}
 
@@ -137,6 +260,8 @@
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg>
     </button>
   </div>
+
+  <div class="sr" aria-live="polite">{spoken}</div>
 </div>
 
 <style>
@@ -146,6 +271,15 @@
     display: flex;
     flex-direction: column;
     padding: 0 var(--safe-right) 0 var(--safe-left);
+    /* placeholder grey, and the lighter band that sweeps over it (together they reach the mockup's --sk2) */
+    --sk: rgba(120, 120, 128, 0.14);
+    --sk-hi: rgba(120, 120, 128, 0.14);
+  }
+  @media (prefers-color-scheme: dark) {
+    .chat {
+      --sk: rgba(120, 120, 128, 0.26);
+      --sk-hi: rgba(120, 120, 128, 0.24);
+    }
   }
   .bar {
     flex: none;
@@ -222,7 +356,9 @@
   }
   .go { flex-shrink: 0; color: var(--fg3); }
 
+  /* It rises from the send button's corner. */
   .me {
+    transform-origin: 100% 100%;
     align-self: flex-end;
     max-width: 82%;
     padding: 0.625rem 0.875rem;
@@ -244,14 +380,66 @@
     font-size: 0.84375rem;
     color: var(--fg2);
   }
-  .ico { width: 1rem; height: 1rem; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
-  .dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--fg); }
+  /* The dot and the tick share the icon slot; the old and the new text share the label line while they cross. */
+  .ico { position: relative; width: 1rem; height: 1rem; flex-shrink: 0; }
+  .dw, .chk { position: absolute; inset: 0; }
+  .dw { display: flex; align-items: center; justify-content: center; }
+  .dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--fg); animation: breathe 1.2s ease-in-out infinite; }
+  @keyframes breathe {
+    0%, 100% { opacity: 0.35; transform: scale(0.8); }
+    50% { opacity: 1; transform: scale(1); }
+  }
   .chk { width: 1rem; height: 1rem; color: var(--ok); }
-  .lab { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 0.375rem; white-space: nowrap; }
+  .labels { position: relative; flex: 1 1 0; min-width: 0; height: 1.25rem; }
+  .lab { position: absolute; inset: 0 0 auto; display: flex; align-items: center; gap: 0.375rem; line-height: 1.25rem; white-space: nowrap; }
   .lt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .mo { flex-shrink: 0; }
+
+  /* The answer lands where its three placeholder lines were; while it is being written it keeps their height. */
+  .slot { position: relative; }
+  .slot.hold { min-height: 4.375rem; }
+  .ph-text { position: absolute; top: 0; left: 0.125rem; right: 0.125rem; display: flex; flex-direction: column; }
+  .ph-line { height: 0.75rem; margin: 0.35rem 0; border-radius: 0.375rem; }
+  .ph-line:nth-child(2) { width: 94%; }
+  .ph-line:nth-child(3) { width: 58%; }
   .text { margin: 0; padding: 0 0.125rem; font-size: 1rem; line-height: 1.45; overflow-wrap: anywhere; }
+
+  /* A card and its placeholder share one cell, so the card lands exactly where the placeholder was. */
   .cards { display: flex; flex-direction: column; gap: 0.5rem; }
+  .cell { display: grid; }
+  .cell > * { grid-area: 1 / 1; min-width: 0; }
+  /* The same box as a card (PairingCard .card). */
+  .ph-card {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 7.5rem;
+    padding: 0.625rem;
+    border-radius: 1.25rem;
+    background: var(--card);
+  }
+  .pt { width: 3.5rem; height: 4.75rem; border-radius: 0.75rem; flex-shrink: 0; }
+  .pls { flex: 1; display: flex; flex-direction: column; gap: 0.5rem; }
+  .p1 { width: 5.25rem; height: 1.125rem; border-radius: var(--r-pill); }
+  .p2 { width: 72%; height: 0.875rem; }
+  .p3 { width: 48%; height: 0.6875rem; }
+  .p4 { width: 90%; height: 0.6875rem; }
+  /* Shimmer: a lighter band sweeps left to right (linear, 1.4 s), moved by transform only. */
+  .sh { position: relative; display: block; overflow: hidden; border-radius: 0.5rem; background: var(--sk); }
+  .sh::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 300%;
+    background: linear-gradient(90deg, transparent 0%, var(--sk-hi) 40%, transparent 80%);
+    animation: shimmer 1.4s linear infinite;
+  }
+  @keyframes shimmer {
+    from { transform: translateX(-66.6667%); }
+    to { transform: none; }
+  }
   .err {
     display: flex;
     flex-direction: column;
@@ -350,4 +538,17 @@
     justify-content: center;
   }
   .send:disabled { opacity: 0.3; }
+
+  /* Press feedback: 140 ms on the press, transform only (cards press in PairingCard). */
+  .idea, .back, .new, .send, .retry, .chip { transition: transform 140ms var(--ease-out); }
+  .idea:not(:disabled):active { transform: scale(0.98); }
+  .back:active, .new:active, .chip:active, .send:not(:disabled):active, .retry:not(:disabled):active { transform: scale(0.96); }
+
+  /* Reduced motion: nothing moves and nothing shimmers; states still fade (the transitions check it too). */
+  @media (prefers-reduced-motion: reduce) {
+    .sh::after { display: none; }
+    .dot { animation: none; }
+    .idea, .back, .new, .send, .retry, .chip { transition: none; }
+    .idea:active, .back:active, .new:active, .chip:active, .send:active, .retry:active { transform: none; }
+  }
 </style>

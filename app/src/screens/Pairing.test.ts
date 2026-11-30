@@ -27,7 +27,7 @@ vi.mock('../stores/wines', async () => {
 });
 vi.mock('../stores/nav', () => ({ back: h.back, openWine: h.openWine }));
 
-import Pairing from './Pairing.svelte';
+import Pairing, { shouldFollow } from './Pairing.svelte';
 
 const QUESTIONS = ['Mitä grilliruoalle?', 'Mikä pitäisi juoda pian?', 'Kevyt viini alkuillaksi', 'Jotain juhlavaa lauantaille'];
 
@@ -261,6 +261,196 @@ describe('Pairing screen', () => {
       render(Pairing);
       expect(screen.getByText('Yhteys katkesi kesken vastauksen.')).toBeTruthy();
       expect(screen.queryByRole('button', { name: 'Yritä uudelleen' })).toBeNull();
+    });
+  });
+
+  describe('the wait', () => {
+    const busy = (over: Partial<Turn> = {}) =>
+      turn({ busy: true, status: { text: 'Käyn läpi kellarin 62 viiniä', more: '', done: false }, ...over });
+    const hidden = (el: Element) => el.closest('[aria-hidden="true"]') !== null;
+
+    it('a busy turn without text has three text placeholders and three card placeholders, all hidden from screen readers', () => {
+      setTurns([busy()]);
+      const { container } = render(Pairing);
+      const lines = [...container.querySelectorAll('.ph-line')];
+      const cards = [...container.querySelectorAll('.ph-card')];
+      expect(lines).toHaveLength(3);
+      expect(cards).toHaveLength(3);
+      for (const el of [...lines, ...cards]) expect(hidden(el)).toBe(true);
+    });
+
+    it('the text placeholder goes when the first words arrive; the card placeholders stay', async () => {
+      const t = busy();
+      setTurns([t]);
+      const { container } = render(Pairing);
+      setTurns([{ ...t, text: 'Picanhan' }]);
+      await vi.waitFor(() => expect(container.querySelectorAll('.ph-line')).toHaveLength(0));
+      expect(screen.getByText('Picanhan')).toBeTruthy();
+      expect(container.querySelectorAll('.ph-card')).toHaveLength(3);
+    });
+
+    it('when two cards arrive there are two cards and, once the third has faded, no placeholders', async () => {
+      const t = busy({ text: demo.answer });
+      setTurns([t]);
+      const { container } = render(Pairing);
+      setTurns([{ ...t, cards: demo.cards.slice(0, 2), followUps: demo.followUps }]);
+      await tick();
+      expect(container.querySelectorAll('.card')).toHaveLength(2);
+      await vi.waitFor(() => expect(container.querySelectorAll('.ph-card')).toHaveLength(0));
+      expect(container.querySelectorAll('.card')).toHaveLength(2);
+    });
+
+    it('a turn that ends without cards drops its placeholders', async () => {
+      const t = busy({ text: none.answer });
+      setTurns([t]);
+      const { container } = render(Pairing);
+      setTurns([{ ...t, cards: [], busy: false }]);
+      await vi.waitFor(() => expect(container.querySelectorAll('.ph-card, .ph-line')).toHaveLength(0));
+    });
+
+    it('a finished turn shows no placeholders', () => {
+      setTurns([finished()]);
+      const { container } = render(Pairing);
+      expect(container.querySelectorAll('.ph-card, .ph-line')).toHaveLength(0);
+    });
+
+    it('"Uusi keskustelu" while waiting removes the placeholders at once, without their fade', async () => {
+      setTurns([busy()]);
+      const { container } = render(Pairing);
+      await new Promise((r) => setTimeout(r)); // let the placeholders' fade-in finish first
+      const animate = vi.spyOn(Element.prototype, 'animate');
+      setTurns([]);
+      await tick();
+      const fades = animate.mock.calls.filter((_, n) => (animate.mock.contexts[n] as Element).classList.contains('ph-card'))
+        .map((call) => call[1] as KeyframeAnimationOptions);
+      animate.mockRestore();
+      expect(fades.length).toBeGreaterThan(0);
+      for (const o of fades) expect([o.duration, o.delay ?? 0]).toEqual([0, 0]);
+      await vi.waitFor(() => expect(container.querySelectorAll('.ph-card')).toHaveLength(0));
+    });
+
+    it('the status line is a polite status region; the leaving text is hidden while it fades', async () => {
+      const t = busy();
+      setTurns([t]);
+      render(Pairing);
+      expect(screen.getByRole('status').textContent).toContain('Käyn läpi kellarin 62 viiniä');
+      setTurns([{ ...t, status: { text: 'Katson tarkemmin: Beaucastel, Riscal', more: '+2', done: false } }]);
+      await tick();
+      const old = screen.getByRole('status').querySelector('[aria-hidden="true"] .lt');
+      expect(old?.textContent).toBe('Käyn läpi kellarin 62 viiniä');
+      await vi.waitFor(() => expect(screen.getByRole('status').textContent).not.toContain('Käyn läpi'));
+      expect(screen.getByRole('status').textContent).toContain('Katson tarkemmin: Beaucastel, Riscal');
+    });
+  });
+
+  describe('reading the answer aloud', () => {
+    const live = (c: HTMLElement) => c.querySelector('.sr[aria-live="polite"]') as HTMLElement;
+
+    it('the growing text is not a live region; the full answer is announced once the turn is done', async () => {
+      const t = turn({ busy: true, text: 'Picanhan rasvainen' });
+      setTurns([t]);
+      const { container } = render(Pairing);
+      expect(live(container).textContent).toBe('');
+      expect(screen.getByText('Picanhan rasvainen').closest('[aria-live], [role="status"]')).toBeNull();
+      setTurns([{ ...t, text: demo.answer }]);
+      await tick();
+      expect(live(container).textContent).toBe('');
+      setTurns([{ ...t, text: demo.answer, cards: demo.cards, followUps: demo.followUps, busy: false }]);
+      await tick();
+      expect(live(container).textContent).toBe(demo.answer);
+    });
+
+    it('says it once: a later change does not repeat it, and a turn that was already done is not read', async () => {
+      const t = turn({ busy: true, text: demo.answer });
+      setTurns([t]);
+      const first = render(Pairing);
+      setTurns([{ ...t, busy: false }]);
+      await tick();
+      expect(live(first.container).textContent).toBe(demo.answer);
+      setTurns([{ ...t, busy: false, followUps: ['Miksi?'] }]);
+      await tick();
+      expect(live(first.container).textContent).toBe(demo.answer);
+      first.unmount();
+      setTurns([finished()]);
+      const second = render(Pairing);
+      await tick();
+      expect(live(second.container).textContent).toBe('');
+    });
+
+    it('a turn that fails says what arrived and the error', async () => {
+      const t = turn({ busy: true, text: 'Picanhan rasvainen' });
+      setTurns([t]);
+      const { container } = render(Pairing);
+      setTurns([{ ...t, busy: false, error: 'chat_cut' }]);
+      await tick();
+      expect(live(container).textContent).toBe('Picanhan rasvainen Yhteys katkesi kesken vastauksen.');
+    });
+  });
+
+  describe('following the newest content', () => {
+    // jsdom has no layout: the list's sizes are stubbed, and scrollTop keeps whatever is written to it.
+    // The content is 1000 px high, and 100 px more once the second line is on screen.
+    function sizes(c: HTMLElement, s: { top: number; client: number }) {
+      const body = c.querySelector('.body') as HTMLElement;
+      const height = () => (body.textContent!.includes('toinen rivi') ? 1100 : 1000);
+      Object.defineProperty(body, 'scrollHeight', { configurable: true, get: height });
+      Object.defineProperty(body, 'clientHeight', { configurable: true, get: () => s.client });
+      Object.defineProperty(body, 'scrollTop', { configurable: true, get: () => s.top, set: (v: number) => (s.top = v) });
+      return s;
+    }
+
+    it('follows new text while the view is at the end', async () => {
+      const t = turn({ busy: true, text: 'Picanhan' });
+      setTurns([t]);
+      const { container } = render(Pairing);
+      const s = sizes(container, { top: 500, client: 500 });
+      setTurns([{ ...t, text: 'Picanhan, toinen rivi' }]);
+      await tick();
+      expect(s.top).toBe(1100);
+    });
+
+    it('follows when the view is less than 2rem from the end', async () => {
+      const t = turn({ busy: true, text: 'Picanhan' });
+      setTurns([t]);
+      const { container } = render(Pairing);
+      const s = sizes(container, { top: 480, client: 500 });
+      setTurns([{ ...t, text: 'Picanhan, toinen rivi' }]);
+      await tick();
+      expect(s.top).toBe(1100);
+    });
+
+    it('stays put when the member has scrolled up', async () => {
+      const t = turn({ busy: true, text: 'Picanhan' });
+      setTurns([t]);
+      const { container } = render(Pairing);
+      const s = sizes(container, { top: 100, client: 500 });
+      setTurns([{ ...t, text: 'Picanhan, toinen rivi' }]);
+      await tick();
+      expect(s.top).toBe(100);
+    });
+
+    it('sending always goes to the end', async () => {
+      setTurns([finished()]);
+      const { container } = render(Pairing);
+      const s = sizes(container, { top: 100, client: 500 });
+      await fireEvent.input(field(), { target: { value: 'Entä huomenna?' } });
+      await fireEvent.click(sendButton());
+      await tick();
+      expect(s.top).toBe(1000);
+    });
+
+    describe('shouldFollow', () => {
+      it('follows at the end and within the threshold', () => {
+        expect(shouldFollow(500, 1000, 500, 32)).toBe(true);
+        expect(shouldFollow(468, 1000, 500, 32)).toBe(true);
+      });
+      it('does not follow beyond the threshold', () => {
+        expect(shouldFollow(467, 1000, 500, 32)).toBe(false);
+        expect(shouldFollow(0, 1000, 500, 32)).toBe(false);
+      });
+      it('follows when everything fits in the view', () => {
+        expect(shouldFollow(0, 400, 500, 32)).toBe(true);
+      });
     });
   });
 
