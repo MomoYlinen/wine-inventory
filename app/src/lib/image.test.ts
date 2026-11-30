@@ -70,13 +70,21 @@ describe('downscale', () => {
 describe('chatPhoto', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  /** A fake OffscreenCanvas whose blob size comes from `sizeFor(width, quality)`. */
+  /** A fake OffscreenCanvas whose blob size comes from `sizeFor(width, quality)`; `drawn` records the 2D calls. */
   function stub(width: number, height: number, sizeFor: (w: number, q: number) => number) {
     const calls: { w: number; h: number; q: number }[] = [];
+    const drawn: string[] = [];
     const close = vi.fn();
     class FakeCanvas {
       constructor(public width: number, public height: number) {}
-      getContext() { return { drawImage: vi.fn() }; }
+      getContext() {
+        const ctx = {
+          fillStyle: '#000000',
+          fillRect: (x: number, y: number, w: number, h: number) => drawn.push(`fillRect ${ctx.fillStyle} ${x} ${y} ${w} ${h}`),
+          drawImage: () => drawn.push('drawImage'),
+        };
+        return ctx;
+      }
       async convertToBlob(o: { type: string; quality: number }) {
         calls.push({ w: this.width, h: this.height, q: o.quality });
         return new Blob([new Uint8Array(sizeFor(this.width, o.quality))], { type: o.type });
@@ -84,7 +92,7 @@ describe('chatPhoto', () => {
     }
     vi.stubGlobal('OffscreenCanvas', FakeCanvas);
     vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width, height, close }));
-    return { calls, close };
+    return { calls, close, drawn };
   }
 
   it('limits the photo to 480,000 bytes', () => expect(CHAT_PHOTO_MAX_BYTES).toBe(480_000));
@@ -113,6 +121,15 @@ describe('chatPhoto', () => {
     await expect(chatPhoto(new Blob(['x']))).rejects.toThrow();
     expect(calls).toHaveLength(3);
     expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('fills the canvas white before drawing, so a transparent PNG does not turn black', async () => {
+    const { drawn } = stub(4000, 3000, (_w, q) => (q === 0.8 ? 480_001 : 1000));
+    await chatPhoto(new Blob(['x'], { type: 'image/png' }));
+    expect(drawn).toEqual([
+      'fillRect #ffffff 0 0 1280 960', 'drawImage',
+      'fillRect #ffffff 0 0 1024 768', 'drawImage',
+    ]);
   });
 
   it('does not enlarge a small source, and still re-encodes it', async () => {

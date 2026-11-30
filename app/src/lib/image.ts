@@ -12,17 +12,27 @@ export function targetSize(w: number, h: number, max = MAX_EDGE): { w: number; h
 
 type Rect = { x: number; y: number; w: number; h: number };
 
-/** Draws `src` (a region of the bitmap) onto a canvas of the given size and encodes it as JPEG (quality 0.85 unless given). */
-async function encode(bitmap: ImageBitmap, src: Rect, w: number, h: number, quality = 0.85): Promise<Blob> {
+/**
+ * Draws `src` (a region of the bitmap) onto a canvas of the given size and encodes it as JPEG (quality 0.85 unless
+ * given). With a `background` the canvas is filled with it first, so transparent parts take that colour, not black.
+ */
+async function encode(bitmap: ImageBitmap, src: Rect, w: number, h: number, quality = 0.85, background?: string): Promise<Blob> {
+  const draw = (ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D) => {
+    if (background) {
+      ctx.fillStyle = background;
+      ctx.fillRect(0, 0, w, h);
+    }
+    ctx.drawImage(bitmap, src.x, src.y, src.w, src.h, 0, 0, w, h);
+  };
   if (typeof OffscreenCanvas !== 'undefined') {
     const canvas = new OffscreenCanvas(w, h);
-    canvas.getContext('2d')!.drawImage(bitmap, src.x, src.y, src.w, src.h, 0, 0, w, h);
+    draw(canvas.getContext('2d')!);
     return await canvas.convertToBlob({ type: 'image/jpeg', quality });
   }
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
-  canvas.getContext('2d')!.drawImage(bitmap, src.x, src.y, src.w, src.h, 0, 0, w, h);
+  draw(canvas.getContext('2d')!);
   return await new Promise<Blob>((resolve, reject) =>
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('encode'))), 'image/jpeg', quality));
 }
@@ -58,7 +68,7 @@ export async function chatPhoto(file: Blob): Promise<Blob> {
     const whole = { x: 0, y: 0, w: bitmap.width, h: bitmap.height };
     for (const [max, quality] of CHAT_PHOTO_STEPS) {
       const { w, h } = targetSize(bitmap.width, bitmap.height, max);
-      const out = await encode(bitmap, whole, w, h, quality);
+      const out = await encode(bitmap, whole, w, h, quality, '#ffffff'); // a transparent PNG on white, not black
       if (out.size <= CHAT_PHOTO_MAX_BYTES) return out;
     }
     throw new Error('photo_too_large');
