@@ -67,17 +67,22 @@ wait is well animated and that not every answer takes 20 seconds.
 
 - **Who is asking** (the member's name) and the other member's name, so reasons can say "Enna antoi…".
 - **The cellar list**, every wine with at least one bottle, one line each: a short id, producer and name,
-  vintage, type, region, up to three grapes, bottles in stock, drinking window. Sorted in a fixed order.
+  vintage, type, region, up to three grapes, style, the first three pairings, each member's latest rating,
+  bottles in stock, drinking window. Sorted in a fixed order. (Style, pairings and ratings are on the list
+  because in the timing run the model answered most questions from the list alone.)
 - **Tools:**
   - `get_wine_details`: full details for 1–8 wines at once by short id: style, pairings, description,
     alcohol, reference price, window, stock, each member's ratings and notes with dates, last time drunk.
-  - `web_search` (Anthropic's server tool, at most one search per message): only when the model does not
-    know the dish or ingredient.
+  - `web_search` (Anthropic's server tool, at most one search per model step, so at most four per
+    message): only when the model does not know the dish or ingredient.
   - `show_proposals`: **is** the answer, and ends it. Input, in this order: `answer` (the text shown to
     the member), 0–3 proposals `{wine: short id, label, reason}`, and 0–3 follow-up suggestions. The
     server, not the model, supplies everything else on the card.
 - **Instructions** (in English, answer always in Finnish, addressing the household in the plural):
-  propose wines that differ in kind and say so in the label; prefer "Varma valinta" (best match),
+  propose two or three wines whenever the list has that many reasonable candidates, one only when nothing
+  else fits; propose wines that differ in kind and say so in the label; the list already carries style,
+  pairings and ratings, and `get_wine_details` is for tasting notes, descriptions and review comments, or a
+  wine the member asks about; prefer "Varma valinta" (best match),
   "Juo pian" (fits and is near the end of its window), "Juhlavampi" (special, and say when it is the last
   bottle) when they apply; never propose a wine that is not on the list; state facts about a bottle only
   from the list or the details; if nothing fits, say so plainly and propose nothing; keep the text to a few
@@ -104,12 +109,16 @@ logging conventions as `/read-label`).
   - `status` `{ phase: "scan", total }` at once, before any model call;
   - `status` `{ phase: "details", names: string[], more: number }` when details are being read;
   - `status` `{ phase: "web" }` if a web search starts;
+  - `status` `{ phase: "done", total, looked }` once, when the answer starts: as the `show_proposals` call
+    begins, before its first words (for a plain-text ending, just before the text);
   - `text` `{ delta }` as the answer is written. The text is the `answer` field of `show_proposals`,
     read out of the tool call while the model is still producing it (on this model, free text written
     before a tool call is not delivered as text, so the answer travels inside the tool);
   - `proposals` `{ cards: Card[], follow_ups: string[] }` once, also when both are empty;
-  - `status` `{ phase: "done", total, looked }`;
   - `done` `{ conversation_id }`, or `error` `{ code }` instead (`limit`, `too_long`, `failed`).
+
+  So the order on the wire is: status scan → [status details | status web]* → status done → text* →
+  proposals → done.
 - `Card` = `{ wine_id, label, reason, producer, name, vintage, type, region, in_stock, photo_path,
   photo_kind }`: everything except `label` and `reason` comes from the database at that moment.
 - **Checks on `show_proposals`** before anything is sent to the app: unknown or out-of-stock wines are
@@ -118,14 +127,19 @@ logging conventions as `/read-label`).
   plain text instead of calling it, that text is the answer and there are no cards. The text has already
   been shown when the checks run, so a dropped proposal only removes its card and its reason.
 - **The loop:** Anthropic's TypeScript SDK with a streaming manual loop (`messages.stream` +
-  `finalMessage`), model `claude-opus-5-5` at low effort, the cellar list and instructions marked for
-  prompt caching, refusals and `pause_turn` handled as the SDK guide describes, server-side fallback enabled.
+  `finalMessage`), model `claude-sonnet-5-5` at low effort, the cellar list and instructions marked for
+  prompt caching, refusals and `pause_turn` handled as the SDK guide describes. The server-side refusal
+  fallback is not enabled (the SDK offers it only on its beta interface): a declined question shows
+  "Vastausta ei saatu. Yritä uudelleen.".
   At most four model calls and 60 seconds per message; `show_proposals` is terminal (no further model call).
   The model id and effort are one constant each.
 - **Conversation state lives on the server**, not in the app: a table keyed by conversation id and member,
   holding the exact message history sent to and received from the model (so follow-ups reuse what was read
   and the history is never edited). A conversation is only usable by the member who started it, for 24
   hours and at most 20 user messages; older rows are deleted when the member next uses the chat.
+  A conversation whose stored history is over 300 kB is also `too_long` before any model call, a save over
+  400 kB ends the message with `too_long`, and so does the API refusing (HTTP 400) a conversation that
+  already has history (after a deploy that changed the instructions or the model).
 - **Limits:** 60 messages per member per day (counted like label reads; the count is taken before the model
   is called). Over the limit → `error limit`.
 - **Logging:** one line per message with timings, model call count, token usage and outcome. Never the
@@ -211,7 +225,7 @@ With reduced motion: no movement and no shimmer; states still fade.
 | Status | Käyn läpi kellarin N viiniä · Katson tarkemmin: … +N · Etsin tietoa ruokalajista · Kävin läpi N viiniä, joista N tarkemmin |
 | Connection lost | Yhteys katkesi kesken vastauksen. + button "Yritä uudelleen" |
 | Daily limit | Tämän päivän kysymykset on käytetty. Uusia voi kysyä taas huomenna. |
-| Conversation too long | Keskustelu on jo pitkä. Aloita uusi, niin jatketaan. |
+| Conversation too long | Keskustelu on jo pitkä. Aloita uusi, niin jatketaan. + button "Aloita uusi keskustelu" (does what "Uusi keskustelu" does) |
 | Any other failure | Vastausta ei saatu. Yritä uudelleen. |
 | Offline | Viiniapuri vaatii yhteyden. |
 
@@ -245,7 +259,9 @@ the app's rem tokens so larger text settings work.
 ## My calls (not asked, correct them if wrong)
 
 - The household's own server runs the loop (Messages API), not Anthropic's hosted agent service.
-- `claude-opus-5-5` at low effort as the starting model.
+- `claude-sonnet-5-5` at low effort: the user's decision after the timing run (medians on ten questions:
+  Opus 2.0 s to first words / 8.9 s per answer / 7.5 s follow-ups; Sonnet 1.1 s / 5.3 s / 5.5 s). The spec
+  started with `claude-opus-5-5`.
 - Conversation state on the server for 24 hours, not in the app and not kept as history.
 - 60 messages a day per member; 500 characters per message; 20 messages per conversation.
 - Three placeholders are shown during every wait, whatever the final number of proposals.

@@ -64,14 +64,18 @@ cd app && npm run e2e
 
 A chat in the app (Tänään, the main card "Mitä avataan tänään?", route `#/apuri`) that suggests bottles from the
 cellar for a meal or an evening. The Edge Function route `POST /pairing` reads the cellar, lets Claude look at some
-wines more closely (and search the web once, if needed), and streams back the answer as server-sent events: the
+wines more closely (and search the web, if needed), and streams back the answer as server-sent events: the
 status line, the answer text, then up to three proposal cards. The cards are built from the database at that moment;
-only each card's label and reason come from the model.
+only each card's label and reason come from the model. The model is `claude-sonnet-5-5` at low effort (the
+`MODEL` constant in `supabase/functions/wine-mcp/pairing_agent.ts`). The server-side refusal fallback is not enabled
+(the SDK offers it only on its beta interface), so a question the model declines shows "Vastausta ei saatu. Yritä
+uudelleen.".
 
 Limits: a message is 1-500 characters; 60 messages per member per day; 20 messages per conversation; at most three
-cards (label up to 24 characters, reason up to 240, up to three follow-up suggestions of up to 28); one web search
-per message; at most four model calls and 60 seconds per message. Conversations are stored on the server and deleted
-after 24 hours without a message.
+cards (label up to 24 characters, reason up to 240, up to three follow-up suggestions of up to 28); 1 web search
+per model step (at most four per message); at most four model calls and 60 seconds per message. Conversations are
+stored on the server; once a conversation is 24 hours past its last message, it is removed the next time anyone
+opens the chat.
 
 It needs the `ANTHROPIC_API_KEY` function secret (the same one the label reader uses). Without it the chat answers
 with an error and the rest of the app works as before. For a local run, put the key in the git-ignored

@@ -17,8 +17,8 @@
 - Every user-facing string is Finnish and exactly as in the spec's Copy table. No English in the interface.
 - The Claude key exists only as the `ANTHROPIC_API_KEY` function secret (and, for local runs, in the git-ignored `supabase/.env.local` of the main checkout, typed there by the user). Never print it, log it, commit it, or put it in the app.
 - Logs carry timings, counts and codes only: never the member's message, the answer, a wine name or a URL.
-- Limits (exact): message 1–500 characters; 60 messages per member per day; 20 user messages per conversation; conversation kept 24 hours; at most 3 cards; `label` ≤ 24, `reason` ≤ 240, follow-up ≤ 28 characters and ≤ 3 of them; `get_wine_details` 1–8 wines; 1 web search per message; at most 4 model calls and 60 s per message.
-- Model constants, one place each: `claude-opus-5-5`, effort `low`, `max_tokens` 4096.
+- Limits (exact): message 1–500 characters; 60 messages per member per day; 20 user messages per conversation; conversation kept 24 hours; at most 3 cards; `label` ≤ 24, `reason` ≤ 240, follow-up ≤ 28 characters and ≤ 3 of them; `get_wine_details` 1–8 wines; 1 web search per model step (at most four per message); at most 4 model calls and 60 s per message.
+- Model constants, one place each: `claude-sonnet-5-5` (the user's decision after the timing run; the plan started with `claude-opus-5-5`), effort `low`, `max_tokens` 4096.
 - App styles: rem units (px ÷ 16 from `Chat.dc.html`), touch targets ≥ 2.75rem, animation on `transform` and `opacity` only, easing `cubic-bezier(.23,1,.32,1)` for entrances, a reduced-motion variant for every animation.
 - Proposals shown to the member are built from the database at that moment; only `label` and `reason` come from the model.
 - Test-first for every task. Commit messages end with `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>`.
