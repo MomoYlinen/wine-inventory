@@ -1,8 +1,401 @@
 <script lang="ts">
-  import { back } from '../stores/nav';
+  import { tick, untrack } from 'svelte';
+  import FactsStrip from '../components/FactsStrip.svelte';
+  import ReviewSheet from '../components/ReviewSheet.svelte';
+  import TiedotCard from '../components/TiedotCard.svelte';
+  import { errorText } from '../lib/errors';
+  import { factsView } from '../lib/facts';
+  import { bottles } from '../lib/format';
+  import { historyView, reviewsView } from '../lib/history';
+  import { origin, title, vintageLabel } from '../lib/names';
+  import { read, save } from '../lib/offline';
+  import { api } from '../lib/supabase';
+  import type { WineDetail } from '../lib/types';
+  import { TYPES } from '../lib/wineTypes';
+  import { back, nav } from '../stores/nav';
+  import { show } from '../stores/toast';
+  import { wines } from '../stores/wines';
 
   let { id }: { id: string } = $props();
+
+  const code = (e: unknown) => (e as { code?: string }).code ?? 'generic';
+
+  let wine = $state<WineDetail | null>(null);
+  let status = $state<'loading' | 'ready' | 'error'>('loading');
+  let errorMessage = $state('');
+  let cached = $state(false);
+  let stock = $state(0);
+  let descOpen = $state(false);
+  let showAllEvents = $state(false);
+  let verified = $state(false);
+  let drinking = $state(false);
+  let verifying = $state(false);
+  let eventId = $state<string | null>(null);
+  let sheetOpen = $state(false);
+  let saving = $state(false);
+  let sheetError = $state('');
+  let photoFailed = $state(false);
+  let drinkButton = $state<HTMLButtonElement>();
+  let heading = $state<HTMLHeadingElement>();
+
+  const detail = $derived(wine ? { ...wine, specsVerified: wine.specsVerified || verified } : null);
+  const year = new Date().getFullYear();
+  const t = $derived(wine ? TYPES[wine.type] : null);
+  const facts = $derived(wine ? factsView(wine, year) : null);
+  const history = $derived(wine ? historyView(wine, showAllEvents) : null);
+  const reviews = $derived(wine ? reviewsView(wine) : []);
+  const photo = $derived(wine?.photoUrl && !photoFailed ? wine.photoUrl : null);
+  const longDesc = $derived((wine?.description?.length ?? 0) > 200);
+  const stockText = $derived(stock <= 0 ? 'Loppunut' : bottles(stock));
+  const backLabel = $derived($nav.from === 'today' ? 'Tänään' : 'Kellari');
+
+  async function load() {
+    status = 'loading';
+    try {
+      const w = await api.getWine(id);
+      wine = w;
+      stock = w.inStock;
+      cached = false;
+      save(`wine:${id}`, w);
+      status = 'ready';
+    } catch (e) {
+      const saved = read<WineDetail>(`wine:${id}`);
+      if (saved) {
+        wine = saved;
+        stock = saved.inStock;
+        cached = true;
+        status = 'ready';
+      } else {
+        errorMessage = errorText(code(e));
+        status = 'error';
+      }
+    }
+  }
+
+  /** Refreshes Historia and Arviot after a change. A failure is ignored. */
+  async function refresh(syncStock = false) {
+    try {
+      const w = await api.getWine(id);
+      wine = w;
+      save(`wine:${id}`, w);
+      if (syncStock && !drinking) stock = w.inStock;
+    } catch {
+      // the screen already shows the result of the action
+    }
+  }
+
+  $effect(() => {
+    id;
+    untrack(() => void load());
+  });
+
+  async function closeSheet() {
+    sheetOpen = false;
+    await tick();
+    (drinkButton ?? heading)?.focus();
+  }
+
+  async function drink() {
+    if (drinking || !wine) return;
+    drinking = true;
+    const before = stock;
+    stock = before - 1;
+    let result;
+    try {
+      result = await api.drinkBottle(id);
+    } catch (e) {
+      stock = before;
+      drinking = false;
+      show(errorText(code(e)));
+      return;
+    }
+    drinking = false;
+    stock = result.inStock;
+    wines.patchStock(id, result.inStock);
+    eventId = result.eventId;
+    sheetError = '';
+    show(`Merkitty juoduksi: ${title(wine)}`, { undo });
+    sheetOpen = true;
+    void refresh();
+  }
+
+  async function undo() {
+    sheetOpen = false;
+    try {
+      const r = await api.undoLast();
+      if (r.wineId === id) stock = r.inStock;
+      wines.patchStock(r.wineId, r.inStock);
+      void refresh();
+    } catch (e) {
+      show(errorText(code(e)));
+      void refresh(true);
+    }
+  }
+
+  async function saveReview(rating: number | null, note: string) {
+    if (saving || !eventId) return;
+    saving = true;
+    sheetError = '';
+    try {
+      await api.reviewWine(id, eventId, rating, note);
+    } catch (e) {
+      sheetError = errorText(code(e));
+      saving = false;
+      return;
+    }
+    saving = false;
+    void closeSheet();
+    void refresh();
+  }
+
+  async function verify() {
+    if (verifying) return;
+    verifying = true;
+    verified = true;
+    try {
+      await api.markVerified(id);
+      void refresh();
+    } catch (e) {
+      verified = false;
+      show(errorText(code(e)));
+    }
+    verifying = false;
+  }
 </script>
 
-<h1 data-id={id}>Viini</h1>
-<button onclick={back}>Takaisin</button>
+<main class="wine">
+  <div class="hero" class:neutral={!wine} class:spark={wine?.type === 'spark'} style:--tc={t?.color} style:--toc={t?.onColor}>
+    {#if photo}
+      <img src={photo} alt="" onerror={() => (photoFailed = true)} />
+    {:else if wine}
+      <svg width="74" height="124" viewBox="0 0 22 34" fill="rgba(255,255,255,.16)" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round" aria-hidden="true"><path d="M8 1h6v7c0 2 4 3 4 8v15a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V16c0-5 4-6 4-8V1z"></path><path d="M4 20h14"></path></svg>
+    {/if}
+    {#if wine}<span class="glass stock">{stockText}</span>{/if}
+  </div>
+
+  <button class="glass floating back" onclick={back}>
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg>{backLabel}
+  </button>
+
+  {#if status === 'loading' && !wine}
+    <p class="loading sr" role="status">Ladataan…</p>
+  {:else if status === 'error'}
+    <div class="card sec failed">
+      <p class="msg">{errorMessage}</p>
+      <button class="glass retry" onclick={() => void load()}>Yritä uudelleen</button>
+    </div>
+  {:else if wine && detail && facts && history}
+    <h1 bind:this={heading} tabindex="-1">{title(wine)} {vintageLabel(wine)}</h1>
+    {#if origin(wine)}<p class="origin muted">{origin(wine)}</p>{/if}
+
+    <FactsStrip facts={facts.facts} tight={facts.window !== null} />
+    {#if facts.window}
+      {@const win = facts.window}
+      <div class="wrow">
+        <span class="muted">Juomaikkuna</span>
+        <span>
+          <span class="fval">{win.range}</span><span class="muted"> · </span>
+          <span class="wstat" class:ok={win.status === 'ready'} class:warn={win.status !== 'ready'}>{win.text}</span>
+        </span>
+      </div>
+    {/if}
+
+    {#if wine.description}
+      <section class="desc" aria-label="Kuvaus">
+        <p id="desc-text" class:clamp4={longDesc && !descOpen}>{wine.description}</p>
+        {#if longDesc}
+          <button class="link" aria-expanded={descOpen} aria-controls="desc-text" onclick={() => (descOpen = !descOpen)}>
+            {descOpen ? 'Näytä vähemmän' : 'Näytä enemmän'}
+          </button>
+        {/if}
+      </section>
+    {/if}
+
+    <TiedotCard wine={detail} onverify={() => void verify()} />
+
+    <section class="card sec">
+      <h2>Arviot</h2>
+      {#each reviews as r, i (i)}
+        <div class="review">
+          <div class="avatar" aria-hidden="true">{r.initial}</div>
+          <div class="rbody">
+            <div class="rname">{r.name}</div>
+            {#if r.stars}<div class="rstars" role="img" aria-label="{r.stars.length} tähteä">{r.stars}</div>{/if}
+            {#if r.note}<div class="rnote">{r.note}</div>{/if}
+          </div>
+        </div>
+      {/each}
+      {#if reviews.length === 0}
+        <p class="muted none">Ei vielä arvioita. Kerro Claudelle, miltä viini maistui.</p>
+      {/if}
+    </section>
+
+    <section class="card sec">
+      <h2>Historia</h2>
+      {#each history.rows as e, i (i)}
+        <div class="ev"><span class="evtext">{e.text}</span><span class="evdate">{e.date}</span></div>
+      {/each}
+      {#if history.moreCount > 0}
+        <button class="more" aria-expanded="false" onclick={() => (showAllEvents = true)}>Näytä kaikki ({history.moreCount})</button>
+      {/if}
+    </section>
+
+    {#if stock > 0 && !cached}
+      <div class="glass drinkbar">
+        <button class="primary" bind:this={drinkButton} onclick={() => void drink()}>Merkitse juoduksi</button>
+      </div>
+    {/if}
+
+    {#if sheetOpen}
+      <ReviewSheet wineTitle={title(wine)} {saving} error={sheetError} onsave={(r, n) => void saveReview(r, n)} onclose={() => void closeSheet()} />
+    {/if}
+  {/if}
+</main>
+
+<style>
+  .wine {
+    position: relative;
+    padding: 0 1rem calc(7.5rem + var(--safe-bottom));
+    margin-top: calc(-1 * var(--safe-top));
+  }
+  .hero {
+    margin: 0 -1rem;
+    height: calc(23.75rem + var(--safe-top));
+    padding-top: calc(2.5rem + var(--safe-top));
+    border-radius: 0 0 var(--r-sheet) var(--r-sheet);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    overflow: hidden;
+    background-color: var(--tc);
+    color: var(--toc);
+  }
+  .hero.neutral { background-color: var(--sep); }
+  .hero.spark {
+    background-image:
+      radial-gradient(circle at 22% 70%, transparent 4px, rgba(255, 255, 255, 0.55) 4.5px, rgba(255, 255, 255, 0.55) 6px, transparent 6.5px),
+      radial-gradient(circle at 78% 58%, transparent 6px, rgba(255, 255, 255, 0.5) 6.5px, rgba(255, 255, 255, 0.5) 8px, transparent 8.5px),
+      radial-gradient(circle at 68% 22%, transparent 3px, rgba(255, 255, 255, 0.5) 3.5px, rgba(255, 255, 255, 0.5) 5px, transparent 5.5px),
+      radial-gradient(circle at 30% 26%, transparent 2px, rgba(255, 255, 255, 0.45) 2.5px, rgba(255, 255, 255, 0.45) 3.5px, transparent 4px),
+      radial-gradient(circle at 86% 84%, transparent 2.5px, rgba(255, 255, 255, 0.45) 3px, rgba(255, 255, 255, 0.45) 4px, transparent 4.5px);
+  }
+  .hero img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .stock {
+    position: absolute;
+    left: 1rem;
+    bottom: 1rem;
+    border-radius: var(--r-pill);
+    padding: 0.4375rem 0.8125rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .back {
+    position: fixed;
+    top: calc(0.75rem + var(--safe-top));
+    left: calc(1rem + var(--safe-left));
+    z-index: 5;
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.5625rem 0.9375rem 0.5625rem 0.6875rem;
+    border-radius: var(--r-pill);
+    font-size: 0.9375rem;
+    font-weight: 500;
+  }
+  h1 {
+    font-size: 1.75rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    margin: 1.125rem 0.25rem 0.125rem;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+    outline: none;
+  }
+  .origin { font-size: 0.875rem; margin: 0 0.25rem; overflow-wrap: anywhere; }
+  .wrow {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 0.25rem;
+    margin-bottom: 1.125rem;
+    border-bottom: 0.0625rem solid var(--sep);
+    font-size: 0.875rem;
+  }
+  .fval { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .wstat { font-weight: 600; }
+  .wstat.ok { color: var(--ok); }
+  .wstat.warn { color: var(--warn); }
+  .desc { margin: 0.25rem 0.25rem 1.25rem; }
+  .desc p { margin: 0; font-size: 1.0625rem; line-height: 1.5; overflow-wrap: anywhere; }
+  .clamp4 { display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+  .link, .more {
+    background: none;
+    border: 0;
+    padding: 0;
+    font-size: 0.9375rem;
+    color: var(--fg);
+    font-weight: 600;
+    min-height: 2.75rem;
+  }
+  .card { background: var(--card); border-radius: var(--r-card); }
+  .sec { padding: 0.875rem 1rem; margin-bottom: 0.75rem; }
+  .sec h2 { margin: 0 0 0.5rem; font-size: 0.8125rem; font-weight: 600; color: var(--fg3); }
+  .none { margin: 0; font-size: 0.875rem; }
+  .review { display: flex; gap: 0.625rem; align-items: flex-start; padding: 0.375rem 0; font-size: 0.9375rem; }
+  .avatar {
+    width: 1.875rem;
+    height: 1.875rem;
+    border-radius: 50%;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.75rem;
+    font-weight: 600;
+    background: var(--sep);
+  }
+  .rbody { min-width: 0; }
+  .rname { font-size: 0.8125rem; font-weight: 600; overflow-wrap: anywhere; }
+  .rstars { color: var(--star); letter-spacing: 0.0625rem; font-size: 0.8125rem; }
+  .rnote { overflow-wrap: anywhere; }
+  .ev {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.5rem 0;
+    font-size: 0.9375rem;
+    border-top: 0.0625rem solid var(--sep);
+  }
+  .ev:first-of-type { border-top: 0; }
+  .evtext { min-width: 0; overflow-wrap: anywhere; }
+  .evdate { color: var(--fg3); white-space: nowrap; }
+  .more { padding-top: 0.5rem; }
+  .failed { margin-top: 1.25rem; display: flex; flex-direction: column; align-items: flex-start; gap: 0.75rem; }
+  .msg { margin: 0; font-size: 1rem; font-weight: 600; }
+  .retry { border-radius: var(--r-pill); min-height: 2.75rem; padding: 0 1rem; font-size: 0.9375rem; }
+  .drinkbar {
+    position: fixed;
+    left: calc(1rem + var(--safe-left));
+    right: calc(1rem + var(--safe-right));
+    bottom: calc(1.75rem + var(--safe-bottom));
+    z-index: 6;
+    padding: 0.375rem;
+    border-radius: 1.5rem;
+  }
+  .primary {
+    width: 100%;
+    min-height: 2.75rem;
+    border: 0;
+    border-radius: var(--r-button);
+    padding: 0.9375rem;
+    font-size: 1.0625rem;
+    font-weight: 600;
+    background: var(--on-bg);
+    color: var(--on-fg);
+  }
+</style>
