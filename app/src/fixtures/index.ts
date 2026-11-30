@@ -11,7 +11,7 @@ interface Src {
   id: string; producer: string; name?: string; vintage?: number | null; type: WineType;
   appellation?: string; region?: string; country?: string; inStock: number;
   from?: number | null; until?: number | null; abv?: number | null;
-  grapes?: string | null; style?: string | null; pairs?: string | null; description?: string | null;
+  grapes?: string | null; style?: string | null; pairs?: string | string[] | null; description?: string | null;
   price?: number; src?: RefPrice['source']; events: Ev[]; reviews?: Rv[]; verified?: boolean;
 }
 
@@ -48,7 +48,7 @@ function wine(s: Src): WineDetail {
     lastPurchaseAt: bought.length ? bought.map((e) => e.at).sort().at(-1)! : null,
     abv: s.abv ?? null, grapes: parseGrapes(s.grapes), style: s.style ?? null,
     drinkFrom: s.from ?? null, drinkUntil: s.until ?? null,
-    pairings: s.pairs ? s.pairs.split(', ') : [], description: s.description ?? null,
+    pairings: Array.isArray(s.pairs) ? s.pairs : s.pairs ? s.pairs.split(', ') : [], description: s.description ?? null,
     refPrice: s.price != null && s.src ? { amount: s.price, source: s.src, checkedAt: '2026-11-30' } : null,
     events, reviews,
   };
@@ -150,10 +150,10 @@ export const worst: WineDetail[] = [
   wine({ id: 'card-no-percent', producer: CARD, name: '3 · rypäleet ilman prosentteja (oma Crémant)', type: 'spark', country: 'Ranska', inStock: 1,
     grapes: 'Chardonnay, Pinot blanc', style: 'Kuiva, raikas', pairs: 'Sushi', events: [['Ostettu', 1, 'Momo', '30.11.2026']] }),
   wine({ id: 'card-partial', producer: CARD, name: '4 · osa prosenteista puuttuu, tyhjä ja toistuva ruoka', type: 'red', country: 'Ranska', inStock: 1, price: 18.5, src: 'alko',
-    grapes: 'Grenache 60 %, Syrah, Mourvèdre', style: 'Mausteinen', pairs: 'Grilliruoka, Grilliruoka', events: [['Ostettu', 1, 'Momo', '30.11.2026']] }),
+    grapes: 'Grenache 60 %, Syrah, Mourvèdre', style: 'Mausteinen', pairs: ['', 'Grilliruoka', 'Grilliruoka'], events: [['Ostettu', 1, 'Momo', '30.11.2026']] }),
   wine({ id: 'card-long', producer: CARD, name: '5 · desimaalit, pitkät nimet, pitkä ruoka, valkoviini', type: 'white', country: 'Saksa', inStock: 1, price: 27.5, src: 'alko',
     grapes: 'Riesling 87,5 %, Muscat Blanc à Petits Grains (myöhäinen sadonkorjuu, osin jalohomeinen) 12,5 %', style: 'Puolikuiva',
-    pairs: 'Kypsytetyt kovat juustot kuten Comté ja Gruyère sekä paahdetut pähkinät, Thairuoka', events: [['Ostettu', 1, 'Momo', '30.11.2026']] }),
+    pairs: ['Kypsytetyt kovat juustot, kuten Comté ja Gruyère, sekä paahdetut pähkinät', 'Thairuoka'], events: [['Ostettu', 1, 'Momo', '30.11.2026']] }),
   wine({ id: 'card-sum-104', producer: CARD, name: '6 · summa 104 %, yksi 0 %', type: 'red', country: 'Ranska', inStock: 1, price: 22, src: 'alko',
     grapes: 'Merlot 70 %, Cabernet Franc 34 %, Petit Verdot 0 %', style: 'Keskitäyteläinen', pairs: 'Pasta', events: [['Ostettu', 1, 'Momo', '30.11.2026']] }),
   wine({ id: 'card-verified', producer: CARD, name: '8 · jo tarkistettu, hinta on ostohinta', type: 'rose', country: 'Ranska', inStock: 1, verified: true,
