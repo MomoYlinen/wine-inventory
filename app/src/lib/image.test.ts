@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { crop, cropRect, downscale, frameBox, targetSize } from './image';
+import { CHAT_PHOTO_MAX_BYTES, chatPhoto, crop, cropRect, downscale, frameBox, targetSize, toBase64 } from './image';
 
 describe('targetSize', () => {
   it('shrinks landscape and portrait photos to 1568 on the long edge', () => {
@@ -64,6 +64,84 @@ describe('downscale', () => {
   it('rejects when the image cannot be decoded', async () => {
     vi.stubGlobal('createImageBitmap', vi.fn().mockRejectedValue(new Error('bad')));
     await expect(downscale(new Blob(['x']))).rejects.toThrow();
+  });
+});
+
+describe('chatPhoto', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** A fake OffscreenCanvas whose blob size comes from `sizeFor(width, quality)`. */
+  function stub(width: number, height: number, sizeFor: (w: number, q: number) => number) {
+    const calls: { w: number; h: number; q: number }[] = [];
+    const close = vi.fn();
+    class FakeCanvas {
+      constructor(public width: number, public height: number) {}
+      getContext() { return { drawImage: vi.fn() }; }
+      async convertToBlob(o: { type: string; quality: number }) {
+        calls.push({ w: this.width, h: this.height, q: o.quality });
+        return new Blob([new Uint8Array(sizeFor(this.width, o.quality))], { type: o.type });
+      }
+    }
+    vi.stubGlobal('OffscreenCanvas', FakeCanvas);
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width, height, close }));
+    return { calls, close };
+  }
+
+  it('limits the photo to 480,000 bytes', () => expect(CHAT_PHOTO_MAX_BYTES).toBe(480_000));
+
+  it('draws a 4000x3000 photo at 1280x960, quality 0.8, and returns it when it fits', async () => {
+    const { calls, close } = stub(4000, 3000, () => CHAT_PHOTO_MAX_BYTES);
+    const out = await chatPhoto(new Blob(['x']));
+    expect(calls).toEqual([{ w: 1280, h: 960, q: 0.8 }]);
+    expect(out.size).toBe(480_000);
+    expect(out.type).toBe('image/jpeg');
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('encodes again at 1024 px / 0.65, then 768 px / 0.5, and returns the first that fits', async () => {
+    const first = stub(4000, 3000, (_w, q) => (q === 0.8 ? 480_001 : q === 0.65 ? 480_001 : 1000));
+    const out = await chatPhoto(new Blob(['x']));
+    expect(first.calls).toEqual([{ w: 1280, h: 960, q: 0.8 }, { w: 1024, h: 768, q: 0.65 }, { w: 768, h: 576, q: 0.5 }]);
+    expect(out.size).toBe(1000);
+    const second = stub(4000, 3000, (_w, q) => (q === 0.8 ? 480_001 : 1000));
+    await chatPhoto(new Blob(['x']));
+    expect(second.calls).toEqual([{ w: 1280, h: 960, q: 0.8 }, { w: 1024, h: 768, q: 0.65 }]);
+  });
+
+  it('rejects when all three are too large, and closes the bitmap', async () => {
+    const { calls, close } = stub(4000, 3000, () => 480_001);
+    await expect(chatPhoto(new Blob(['x']))).rejects.toThrow();
+    expect(calls).toHaveLength(3);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not enlarge a small source, and still re-encodes it', async () => {
+    const { calls } = stub(800, 600, () => 100);
+    await chatPhoto(new Blob(['x']));
+    expect(calls).toEqual([{ w: 800, h: 600, q: 0.8 }]);
+  });
+
+  it('rejects a file that cannot be read as an image', async () => {
+    vi.stubGlobal('createImageBitmap', vi.fn().mockRejectedValue(new Error('bad')));
+    await expect(chatPhoto(new Blob(['x']))).rejects.toThrow();
+  });
+
+  it('closes the bitmap when encoding fails', async () => {
+    const { close } = stub(800, 600, () => 100);
+    vi.stubGlobal('OffscreenCanvas', class { getContext() { return { drawImage() {} }; } async convertToBlob() { throw new Error('encode'); } });
+    await expect(chatPhoto(new Blob(['x']))).rejects.toThrow();
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('toBase64', () => {
+  it('gives the bytes as base64 without a data: prefix', async () => {
+    expect(await toBase64(new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])]))).toBe('/9j/4A==');
+  });
+  it('handles a blob larger than one chunk', async () => {
+    const bytes = new Uint8Array(100_000).map((_, i) => i % 251);
+    const expected = Buffer.from(bytes).toString('base64');
+    expect(await toBase64(new Blob([bytes]))).toBe(expected);
   });
 });
 

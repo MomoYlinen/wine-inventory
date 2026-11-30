@@ -27,6 +27,8 @@ const TEXTS: Record<string, string> = {
   chat_limit: 'Tämän päivän kysymykset on käytetty. Uusia voi kysyä taas huomenna.',
   chat_too_long: 'Keskustelu on jo pitkä. Aloita uusi, niin jatketaan.',
   chat_failed: 'Vastausta ei saatu. Yritä uudelleen.',
+  chat_photo: 'Kuvaa ei voitu lukea. Kokeile toista kuvaa.',
+  chat_photos_full: 'Yhteen keskusteluun mahtuu neljä kuvaa. Aloita uusi keskustelu, niin voit lähettää lisää.',
   chat_offline: 'Viiniapuri vaatii yhteyden.',
   session_expired: 'Kirjautuminen on vanhentunut. Kirjaudu uudelleen.',
 };
