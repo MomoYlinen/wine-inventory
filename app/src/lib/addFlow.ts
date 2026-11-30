@@ -136,6 +136,7 @@ export function createAddFlow(deps: AddFlowDeps, cb: AddFlowCallbacks = {}) {
   }
 
   function cancel(): void {
+    if (s.step === 'saving') return; // the save is in flight and will finish on its own
     run++;
     confirmNew = false;
     store.set(initial());

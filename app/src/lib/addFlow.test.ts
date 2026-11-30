@@ -250,6 +250,18 @@ describe('addFlow save', () => {
     await p;
   });
 
+  it('cannot be cancelled while saving', async () => {
+    let resolve!: (v: unknown) => void;
+    const { flow, s, onSaved } = setup({ addBottles: vi.fn().mockReturnValue(new Promise((r) => (resolve = r))) });
+    await flow.capture(photo);
+    const p = flow.save();
+    flow.cancel();
+    expect(s().step).toBe('saving');
+    resolve({ status: 'created', wineId: 'a', inStock: 1 });
+    await p;
+    expect(onSaved).toHaveBeenCalledTimes(1);
+  });
+
   it('goes back to confirm with a Finnish error when saving fails', async () => {
     const { toast, flow, s, onSaved } = setup({ addBottles: vi.fn().mockRejectedValue(new AppError('network')) });
     await flow.capture(photo);

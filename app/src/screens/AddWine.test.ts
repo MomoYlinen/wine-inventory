@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
-import { writable } from 'svelte/store';
+import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppError } from '../lib/errors';
 import type { Candidate, WineDraft } from '../lib/types';
@@ -227,6 +227,52 @@ describe('AddWine', () => {
     expect(await screen.findByText('Päivän lukuraja on täynnä. Täytä tiedot itse tai kokeile huomenna.')).toBeTruthy();
     await fireEvent.click(screen.getByRole('button', { name: 'Ota uusi kuva' }));
     expect(screen.getByRole('button', { name: 'Ota kuva' })).toBeTruthy();
+  });
+
+  it('has no promise of later filling in manual entry', async () => {
+    h.api.readLabel.mockResolvedValue({ status: 'unreadable' });
+    const { container } = render(AddWine);
+    await pick(galleryInput());
+    await fireEvent.click(await screen.findByRole('button', { name: 'Täytä tiedot itse' }));
+    expect(container.textContent).not.toMatch(/täydentää|täydensi/);
+  });
+
+  it('ignores Escape while a save is in flight', async () => {
+    h.api.addBottles.mockReturnValue(new Promise(() => {}));
+    await toConfirm();
+    await fireEvent.click(screen.getByRole('button', { name: 'Lisää 1 pullo kellariin' }));
+    await fireEvent.keyDown(window, { key: 'Escape' });
+    expect(h.closeAdd).not.toHaveBeenCalled();
+    expect((screen.getByRole('button', { name: 'Peruuta' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('stops a stream that arrives after the component was destroyed', async () => {
+    const stop = vi.fn();
+    let resolve!: (s: unknown) => void;
+    const gum = vi.fn().mockReturnValue(new Promise((r) => (resolve = r)));
+    Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: gum }, configurable: true });
+    const { unmount } = render(AddWine);
+    await waitFor(() => expect(gum).toHaveBeenCalledTimes(1));
+    unmount();
+    resolve({ getTracks: () => [{ stop }] });
+    await waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+  });
+
+  it('stops the stream of a superseded getUserMedia call', async () => {
+    const stops = [vi.fn(), vi.fn()];
+    const resolvers: ((s: unknown) => void)[] = [];
+    const gum = vi.fn().mockImplementation(() => new Promise((r) => resolvers.push(r)));
+    Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: gum }, configurable: true });
+    render(AddWine);
+    await waitFor(() => expect(gum).toHaveBeenCalledTimes(1));
+    h.offline.set(true);
+    await tick();
+    h.offline.set(false);
+    await waitFor(() => expect(gum).toHaveBeenCalledTimes(2));
+    resolvers[0]({ getTracks: () => [{ stop: stops[0] }] });
+    resolvers[1]({ getTracks: () => [{ stop: stops[1] }] });
+    await waitFor(() => expect(stops[0]).toHaveBeenCalledTimes(1));
+    expect(stops[1]).not.toHaveBeenCalled();
   });
 
   it('revokes the preview URL on destroy', async () => {

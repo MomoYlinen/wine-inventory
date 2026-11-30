@@ -26,21 +26,25 @@
   let cameraInput: HTMLInputElement | undefined = $state();
   let galleryInput: HTMLInputElement | undefined = $state();
   let stream: MediaStream | null = null;
+  let startToken = 0; // bumped by every start and stop so a late getUserMedia answer can tell it was superseded
+  let destroyed = false;
   let cameraReady = $state(false);
   let previewUrl = $state<string | null>(null);
 
   function stopCamera() {
+    startToken++;
     stream?.getTracks().forEach((t) => t.stop());
     stream = null;
     cameraReady = false;
   }
 
   async function startCamera() {
-    if (stream || !navigator.mediaDevices?.getUserMedia) return;
+    if (stream || destroyed || !navigator.mediaDevices?.getUserMedia) return;
+    const my = ++startToken;
     try {
       const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-      // The screen may have moved on while the permission prompt was open.
-      if (shown !== 'capture' || blocked) { s.getTracks().forEach((t) => t.stop()); return; }
+      // The screen may have moved on, or another start replaced this one, while the permission prompt was open.
+      if (my !== startToken || destroyed || shown !== 'capture' || blocked) { s.getTracks().forEach((t) => t.stop()); return; }
       stream = s;
       cameraReady = true;
     } catch { /* no camera or denied: the shutter opens the file input instead */ }
@@ -57,7 +61,7 @@
       void Promise.resolve(video.play?.()).catch(() => {});
     }
   });
-  onDestroy(stopCamera);
+  onDestroy(() => { destroyed = true; stopCamera(); });
 
   // The preview of the captured photo; the URL is revoked when replaced and on destroy.
   $effect(() => {
@@ -75,6 +79,7 @@
   });
 
   function cancel() {
+    if (saving) return;
     flow.cancel();
     stopCamera();
     closeAdd();
@@ -186,7 +191,7 @@
   {:else}
     <div class="step form">
       <div class="bar">
-        <button class="glass pillbtn" onclick={cancel}>Peruuta</button>
+        <button class="glass pillbtn" onclick={cancel} disabled={saving}>Peruuta</button>
         <h1 id="add-h" class="bar-title">Uusi viini</h1>
         <button class="glass pillbtn" onclick={flow.retake} disabled={saving}>Uusi kuva</button>
       </div>
@@ -198,7 +203,6 @@
             <p class="muted small">Tarkista tiedot ja korjaa tarvittaessa.</p>
           {:else}
             <p class="strong">Täytä tiedot itse</p>
-            <p class="muted small">Claude täydentää loput tallennuksen jälkeen.</p>
           {/if}
         </div>
       </div>
@@ -245,7 +249,7 @@
     color: var(--fg);
     outline: none;
     overflow-y: auto;
-    padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+    padding: var(--safe-top) var(--safe-right) 0 var(--safe-left);
   }
   .add.dark { background: #0b0b0c; color: #fff; overflow: hidden; }
   .file { display: none; }
@@ -286,7 +290,7 @@
 
   /* A2 / A4 / A5 */
   .center { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.375rem; padding: 0 2rem; text-align: center; }
-  .end { display: flex; flex-direction: column; justify-content: flex-end; padding: 0 1rem 1.75rem; gap: 0.75rem; }
+  .end { display: flex; flex-direction: column; justify-content: flex-end; padding: 0 1rem calc(1.75rem + var(--safe-bottom)); gap: 0.75rem; }
   .mid { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; text-align: center; padding: 0 0.75rem; }
   .title { margin: 0; font-size: 1.25rem; font-weight: 700; }
   .big-title { font-size: 1.375rem; }
@@ -308,7 +312,7 @@
   }
 
   /* A3: check form */
-  .form { padding: 0 1rem 8.75rem; }
+  .form { padding: 0 1rem; position: relative; }
   .bar { padding: 0.75rem 0 0.5rem; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
   .bar-title { margin: 0; font-size: 1.0625rem; font-weight: 600; }
   .pillbtn { min-height: 2.75rem; padding: 0 1rem; border-radius: var(--r-pill); font-size: 0.9375rem; color: var(--fg); }
@@ -333,8 +337,11 @@
   .stepper button { width: 2.75rem; height: 2.75rem; border-radius: 50%; border: 0; background: var(--sep); font-size: 1.25rem; }
   .qty-n { font-size: 1.0625rem; font-weight: 600; min-width: 4.375rem; text-align: center; font-variant-numeric: tabular-nums; }
   .foot { margin: 0.875rem 0.25rem 0; font-size: 0.8125rem; }
-  .savebar { position: absolute; left: 1rem; right: 1rem; bottom: calc(1.75rem + var(--safe-bottom)); z-index: 6; }
-  .form { position: relative; }
+  /* Pinned to the bottom of the scrolling form so the primary action stays reachable; the safe area is counted here only. */
+  .savebar {
+    position: sticky; bottom: 0; z-index: 6; margin: 1rem -1rem 0; padding: 1.25rem 1rem calc(1.25rem + var(--safe-bottom));
+    background: linear-gradient(to bottom, transparent, var(--bg) 1.25rem);
+  }
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
     .pillbtn { color: var(--fg) !important; }
   }
