@@ -347,13 +347,13 @@ export async function runPairing(
 
     const show = toolCalls.find((b) => b.name === SHOW);
     if (show) {
-      const v = show.input;
-      if (
-        !isObj(v) || typeof v.answer !== "string" ||
-        !Array.isArray(v.proposals) || !Array.isArray(v.follow_ups)
-      ) throw new PairingError("input");
+      // The checks drop whatever is invalid; only an answer with nothing
+      // left to show fails.
       const live = await untilAborted(deps.live(), signal);
-      const clean = cleanProposals(v, live, byWineId);
+      const clean = cleanProposals(show.input, live, byWineId);
+      if (!clean.answer && !clean.cards.length) {
+        throw new PairingError("input");
+      }
       const rest = clean.answer.startsWith(shown)
         ? clean.answer.slice(shown.length)
         : "";
@@ -389,11 +389,13 @@ export async function runPairing(
       }
       history.push({ role: "assistant", content: message.content });
       history.push({ role: "user", content: results });
+      plainText = ""; // a preamble to a tool round is not the answer
       continue;
     }
 
     const text = cleanAnswer(plainText);
-    if (text) emit({ type: "text", delta: text });
+    if (!text) throw new PairingError("input");
+    emit({ type: "text", delta: text });
     emit({ type: "proposals", cards: [], follow_ups: [] });
     history.push({ role: "assistant", content: message.content });
     done();

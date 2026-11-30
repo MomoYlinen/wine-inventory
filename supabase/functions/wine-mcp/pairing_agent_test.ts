@@ -634,16 +634,133 @@ Deno.test("wines given as a string → PairingError input", async () => {
   assertEquals(s.detailCalls, []);
 });
 
-Deno.test("show_proposals with the wrong shape → PairingError input", async () => {
+Deno.test("show_proposals without follow_ups still shows the answer and cards", async () => {
+  const { follow_ups: _, ...input } = SHOW;
+  const { events, result } = run(
+    scripted([toolTurn("t2", "show_proposals", input)]).deps,
+  );
+  const out = await result;
+  assertEquals(texts(events).join(""), ANSWER);
+  const proposals = events.find((e) => e.type === "proposals");
+  assert(proposals?.type === "proposals");
+  assertEquals(proposals.cards.map((c) => c.wine_id), [A.wine_id, C.wine_id]);
+  assertEquals(proposals.follow_ups, []);
+  assertEquals(out.outcome, "proposals");
+  assertEquals(out.cards, 2);
+});
+
+Deno.test("show_proposals with proposals as a string shows the answer, no cards", async () => {
+  const input = { answer: ANSWER, proposals: "aaaaaaaa", follow_ups: [] };
+  const { events, result } = run(
+    scripted([toolTurn("t2", "show_proposals", input)]).deps,
+  );
+  const out = await result;
+  assertEquals(texts(events).join(""), ANSWER);
+  assertEquals(events.slice(-2), [
+    { type: "proposals", cards: [], follow_ups: [] },
+    { type: "status", phase: "done", total: 3, looked: 0 },
+  ]);
+  assertEquals(out.cards, 0);
+});
+
+Deno.test("show_proposals with neither an answer nor a valid card → PairingError input", async () => {
   await fails(
     [toolTurn("t2", "show_proposals", {
-      answer: "x",
-      proposals: "aaaaaaaa",
-      follow_ups: [],
+      answer: "  ",
+      proposals: [{ wine: "zzzzzzzz", label: "Varma valinta", reason: "x" }],
+      follow_ups: ["Jotain kevyempää?"],
     })],
     "input",
   );
+  await fails([toolTurn("t2", "show_proposals", { proposals: "x" })], "input");
   await fails([toolTurn("t2", "show_proposals", "not an object")], "input");
+});
+
+Deno.test("end_turn with no text → PairingError input", async () => {
+  await fails([{
+    events: [
+      startBlock(0, THINKING),
+      stopBlock(0),
+      startBlock(1, { type: "text", text: "" }),
+      textDelta(1, " \n "),
+      stopBlock(1),
+    ],
+    final: message(
+      [THINKING, { type: "text", text: " \n ", citations: null }],
+      "end_turn",
+    ),
+  }], "input");
+  await fails([{
+    events: [startBlock(0, THINKING), stopBlock(0)],
+    final: message([THINKING], "end_turn"),
+  }], "input");
+});
+
+Deno.test("text before a tool round is not part of a plain-text answer", async () => {
+  const first = toolTurn("t1", "get_wine_details", { wines: ["aaaaaaaa"] });
+  first.events.unshift(
+    startBlock(5, { type: "text", text: "" }),
+    textDelta(5, "Katsotaanpa tarkemmin."),
+    stopBlock(5),
+  );
+  const s = scripted([first, {
+    events: [
+      startBlock(0, { type: "text", text: "" }),
+      textDelta(0, "Kellarissa ei ole **sopivaa** viiniä."),
+      stopBlock(0),
+    ],
+    final: message([
+      {
+        type: "text",
+        text: "Kellarissa ei ole **sopivaa** viiniä.",
+        citations: null,
+      },
+    ], "end_turn"),
+  }]);
+  const { events, result } = run(s.deps);
+  const out = await result;
+  assertEquals(texts(events), ["Kellarissa ei ole sopivaa viiniä."]);
+  assertEquals(out.outcome, "text");
+});
+
+Deno.test("text before a pause_turn stays part of the plain-text answer", async () => {
+  const search = {
+    type: "server_tool_use",
+    id: "s1",
+    name: "web_search",
+    input: { query: "picanha" },
+    caller: { type: "direct" },
+  };
+  const s = scripted([
+    {
+      events: [
+        startBlock(0, { type: "text", text: "" }),
+        textDelta(0, "Picanha on naudan paisti. "),
+        stopBlock(0),
+        startBlock(1, search),
+        stopBlock(1),
+      ],
+      final: message([
+        { type: "text", text: "Picanha on naudan paisti. ", citations: null },
+        search,
+      ], "pause_turn"),
+    },
+    {
+      events: [
+        startBlock(0, { type: "text", text: "" }),
+        textDelta(0, "Sopivaa viiniä ei ole."),
+        stopBlock(0),
+      ],
+      final: message([
+        { type: "text", text: "Sopivaa viiniä ei ole.", citations: null },
+      ], "end_turn"),
+    },
+  ]);
+  const { events, result } = run(s.deps);
+  await result;
+  assertEquals(texts(events), [
+    "Picanha on naudan paisti. Sopivaa viiniä ei ole.",
+  ]);
 });
 
 Deno.test("five calls without an end → PairingError calls after four", async () => {
