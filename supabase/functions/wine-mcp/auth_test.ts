@@ -9,7 +9,6 @@ const env: Env = {
   serviceRoleKey: "service",
   functionUrl: "https://x.supabase.co/functions/v1/wine-mcp",
   uploadPageUrl: "https://u.example/upload/",
-  webOrigin: "https://u.example",
   webOrigins: ["https://u.example"],
 };
 

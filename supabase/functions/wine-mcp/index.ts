@@ -8,7 +8,7 @@ import {
 } from "./auth.ts";
 import { handleMcp } from "./server.ts";
 import { handleReadLabel } from "./read_label_route.ts";
-import { readLabel } from "./label_reader.ts";
+import { helsinkiDate, readLabel } from "./label_reader.ts";
 import { handleUpload } from "./upload.ts";
 import type { Db } from "./tools.ts";
 
@@ -63,7 +63,7 @@ Deno.serve(async (req) => {
           global: { headers: { Authorization: `Bearer ${token}` } },
         }) as unknown as Db,
       read: readLabel,
-      today: () => new Date().toISOString().slice(0, 10),
+      today: () => helsinkiDate(),
     });
   }
 

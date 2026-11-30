@@ -1,6 +1,6 @@
 begin;
 \ir _helpers.psql
-select plan(13);
+select plan(14);
 
 create temp table ids (a uuid, w uuid, w2 uuid, w3 uuid, w4 uuid);
 grant select, update on ids to anon, authenticated;
@@ -52,6 +52,11 @@ select tests.act_as((select a from ids));
 select is(public.add_bottles(3, (select w4 from ids))->>'status', 'added', 'add by id on a withdrawn wine works');
 select tests.act_as_postgres();
 select is(private.is_withdrawn((select w4 from ids)), false, 'no longer withdrawn after the add');
+
+-- A wine with no events at all is not withdrawn.
+insert into public.wines (producer, color, vintage) values ('Eventless Wine', 'red', 2017);
+select is(private.is_withdrawn((select id from public.wines where producer = 'Eventless Wine')), false,
+  'a wine with zero events is not withdrawn');
 
 select * from finish();
 rollback;

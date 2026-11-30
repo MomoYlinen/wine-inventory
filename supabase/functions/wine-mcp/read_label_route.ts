@@ -49,6 +49,12 @@ async function readBounded(req: Request): Promise<Uint8Array | null> {
   return out;
 }
 
+/** The database error code only (never the message, which can carry values). */
+const errCode = (e: unknown) =>
+  typeof e === "object" && e !== null && "code" in e && e.code
+    ? String(e.code)
+    : "unknown";
+
 export async function handleReadLabel(
   req: Request,
   env: Env,
@@ -91,6 +97,9 @@ export async function handleReadLabel(
     if (counted.error.message.includes("read_limit")) {
       return reply({ error: MSG.limit }, 429);
     }
+    console.error(
+      `read-label: count_label_read failed, code ${errCode(counted.error)}`,
+    );
     return reply({ error: MSG.failed }, 502);
   }
 
@@ -122,6 +131,11 @@ export async function handleReadLabel(
     color: string;
     in_stock: number;
   };
+  if (found.error) {
+    console.error(
+      `read-label: find_wines failed, code ${errCode(found.error)}`,
+    );
+  }
   const rows = found.error ? [] : (found.data as Row[] | null) ?? [];
   const candidates = rows
     .filter((r) =>

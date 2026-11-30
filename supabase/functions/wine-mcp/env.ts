@@ -8,8 +8,6 @@ export interface Env {
   /** Public URL of this function, e.g. https://<ref>.supabase.co/functions/v1/wine-mcp */
   functionUrl: string;
   uploadPageUrl: string;
-  /** First allowed web origin (kept for single-origin callers). */
-  webOrigin: string;
   /** All allowed web origins, from the comma-separated WEB_ORIGIN. */
   webOrigins: string[];
   /** Optional: label reading is off (503) without it. */
@@ -39,7 +37,6 @@ export function loadEnv(
     serviceRoleKey: need("SUPABASE_SERVICE_ROLE_KEY"),
     functionUrl: need("PUBLIC_FUNCTION_URL").replace(/\/+$/, ""),
     uploadPageUrl: need("UPLOAD_PAGE_URL"),
-    webOrigin: webOrigins[0] ?? "",
     webOrigins,
     anthropicApiKey: get("ANTHROPIC_API_KEY") || undefined,
   };

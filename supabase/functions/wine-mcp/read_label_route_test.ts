@@ -1,4 +1,4 @@
-import { assertEquals } from "@std/assert";
+import { assert, assertEquals } from "@std/assert";
 import { handleReadLabel } from "./read_label_route.ts";
 import type { Env } from "./env.ts";
 import type { Db } from "./tools.ts";
@@ -6,7 +6,6 @@ import type { LabelResult } from "./label_reader.ts";
 
 const env = {
   webOrigins: ["http://localhost:8080", "http://localhost:5173"],
-  webOrigin: "http://localhost:8080",
   anthropicApiKey: "k",
 } as Env;
 
@@ -34,6 +33,8 @@ const ROWS = [
 
 interface Opts {
   limit?: boolean;
+  countError?: boolean;
+  findError?: boolean;
   result?: LabelResult | "throw";
   verified?: boolean;
   key?: string | undefined;
@@ -49,9 +50,17 @@ function setup(o: Opts = {}) {
       if (fn === "count_label_read") {
         return Promise.resolve(
           o.limit
-            ? { data: null, error: { message: "read_limit" } }
+            ? { data: null, error: { message: "read_limit", code: "P0001" } }
+            : o.countError
+            ? { data: null, error: { message: "boom", code: "57014" } }
             : { data: 1, error: null },
         );
+      }
+      if (o.findError) {
+        return Promise.resolve({
+          data: null,
+          error: { message: "boom", code: "42883" },
+        });
       }
       return Promise.resolve({ data: ROWS, error: null });
     },
@@ -232,4 +241,72 @@ Deno.test("a non-POST method is 405 with a Finnish message and CORS", async () =
     r.headers.get("Access-Control-Allow-Origin"),
     "http://localhost:5173",
   );
+});
+
+/** Replaces console.error for the test and returns the lines it got. */
+function captureErrors(): { lines: string[]; restore: () => void } {
+  const original = console.error;
+  const lines: string[] = [];
+  console.error = (...args: unknown[]) => {
+    lines.push(args.map(String).join(" "));
+  };
+  return { lines, restore: () => (console.error = original) };
+}
+
+Deno.test("the counter is called before a reader 502", async () => {
+  const { call, calls } = setup({ result: "throw" });
+  const r = await call();
+  assertEquals(r.status, 502);
+  assertEquals(calls.rpc.map(([fn]) => fn), ["count_label_read"]);
+  assertEquals(calls.read, 1);
+});
+
+Deno.test("the counter is not called for 401, 400 or 413", async () => {
+  const inits: (RequestInit & { headers?: Record<string, string> })[] = [
+    { headers: { Authorization: "Bearer nope" } },
+    { headers: { "Content-Type": "text/plain" } },
+    { body: new Uint8Array() },
+    { headers: { "Content-Length": String(10 * 1024 * 1024 + 1) } },
+  ];
+  for (const init of inits) {
+    const { call, calls } = setup();
+    const r = await call(init);
+    assert([400, 401, 413].includes(r.status), String(r.status));
+    assertEquals(calls.rpc.length, 0, JSON.stringify(init.headers ?? {}));
+    assertEquals(calls.read, 0);
+  }
+});
+
+Deno.test("an unexpected counter failure is 502 and logs the database error code", async () => {
+  const { call, calls } = setup({ countError: true });
+  const cap = captureErrors();
+  let r: Response;
+  try {
+    r = await call();
+  } finally {
+    cap.restore();
+  }
+  assertEquals(r.status, 502);
+  assertEquals(calls.read, 0);
+  assertEquals(cap.lines.length, 1);
+  assert(cap.lines[0].includes("57014"), cap.lines[0]);
+  assert(!cap.lines[0].includes("tok"), cap.lines[0]);
+});
+
+Deno.test("a find_wines failure still answers read with no candidates and logs the code", async () => {
+  const { call } = setup({
+    findError: true,
+    result: { status: "read", wine: WINE, price: null },
+  });
+  const cap = captureErrors();
+  let r: Response;
+  try {
+    r = await call();
+  } finally {
+    cap.restore();
+  }
+  assertEquals(r.status, 200);
+  assertEquals((await r.json()).candidates, []);
+  assertEquals(cap.lines.length, 1);
+  assert(cap.lines[0].includes("42883"), cap.lines[0]);
 });

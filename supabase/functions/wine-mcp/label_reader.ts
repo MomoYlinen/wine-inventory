@@ -57,7 +57,19 @@ const num = (
   v: unknown,
 ) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 
-function cleanDraft(i: Obj): WineDraft | null {
+/** A whole number within [min, max], else undefined (out-of-range values are dropped, not clamped). */
+const wholeIn = (v: unknown, min: number, max: number) => {
+  const n = num(v);
+  return n !== undefined && Number.isInteger(n) && n >= min && n <= max
+    ? n
+    : undefined;
+};
+const within = (v: unknown, min: number, max: number) => {
+  const n = num(v);
+  return n !== undefined && n >= min && n <= max ? n : undefined;
+};
+
+function cleanDraft(i: Obj, today: string): WineDraft | null {
   const producer = str(i.producer);
   const color = COLORS.find((c) => c === i.color);
   if (!producer || !color) return null;
@@ -75,9 +87,15 @@ function cleanDraft(i: Obj): WineDraft | null {
     const v = str(i[k]);
     if (v !== undefined) wine[k] = v;
   }
-  for (const k of ["vintage", "abv", "drink_from", "drink_until"] as const) {
-    const v = num(i[k]);
-    if (v !== undefined) wine[k] = v;
+  const nextYear = Number(today.slice(0, 4)) + 1;
+  const numbers = {
+    vintage: wholeIn(i.vintage, 1900, nextYear),
+    abv: within(i.abv, 0, 25),
+    drink_from: wholeIn(i.drink_from, 1900, 2200),
+    drink_until: wholeIn(i.drink_until, 1900, 2200),
+  };
+  for (const [k, v] of Object.entries(numbers)) {
+    if (v !== undefined) wine[k as keyof typeof numbers] = v;
   }
   if (Array.isArray(i.pairings)) {
     const p = i.pairings.map(str).filter((s): s is string => s !== undefined);
@@ -88,7 +106,7 @@ function cleanDraft(i: Obj): WineDraft | null {
     for (const x of i.grapes) {
       const grape = isObj(x) ? str(x.grape) : undefined;
       if (!grape) continue;
-      const percent = num((x as Obj).percent);
+      const percent = within((x as Obj).percent, 0, 100);
       g.push(percent === undefined ? { grape } : { grape, percent });
     }
     if (g.length) wine.grapes = g;
@@ -101,10 +119,15 @@ const onDomain = (host: string, domain: string) =>
   host === domain || host.endsWith("." + domain);
 
 function cleanPrice(i: Obj, today: string): RefPriceFields | null {
-  const eur = num(i.price_eur);
-  if (eur === undefined || eur <= 0 || typeof i.price_url !== "string") {
+  const raw = num(i.price_eur);
+  if (
+    raw === undefined || raw <= 0 || raw > 100000 ||
+    typeof i.price_url !== "string"
+  ) {
     return null;
   }
+  const eur = Math.round(raw * 100) / 100;
+  if (eur <= 0) return null;
   let u: URL;
   try {
     u = new URL(i.price_url);
@@ -146,7 +169,7 @@ export function parseLabelResponse(body: unknown, today: string): LabelResult {
   if (confidence === undefined || confidence < CONFIDENCE_MIN) {
     return { status: "unreadable" };
   }
-  const wine = cleanDraft(input);
+  const wine = cleanDraft(input, today);
   if (!wine) return { status: "unreadable" };
   return { status: "read", wine, price: cleanPrice(input, today) };
 }
@@ -251,10 +274,16 @@ export async function readLabel(
       allowed_domains: PRICE_DOMAINS,
     },
   ];
+  const fail = (why: string): never => {
+    // One line per failure, for the function logs. Never the key, headers, image or member.
+    console.error(`label reader failed: ${why}`);
+    throw new Error("reader_failed");
+  };
+  let body: unknown;
   for (let round = 0; round <= MAX_CONTINUATIONS; round++) {
-    let body: unknown;
+    let res: Response;
     try {
-      const res = await deps.fetchFn(API_URL, {
+      res = await deps.fetchFn(API_URL, {
         method: "POST",
         signal,
         headers: {
@@ -270,13 +299,27 @@ export async function readLabel(
           messages,
         }),
       });
-      if (!res.ok) {
-        await res.body?.cancel();
-        throw new Error("status");
+    } catch (e) {
+      return fail(fetchFailure(e));
+    }
+    if (!res.ok) {
+      let detail = "";
+      try {
+        const err = (await res.json() as Obj).error;
+        if (isObj(err)) {
+          detail = ` ${String(err.type ?? "")}: ${String(err.message ?? "")}`;
+        }
+      } catch {
+        // Not JSON: the status alone.
       }
+      return fail(`HTTP ${res.status}${detail}`);
+    }
+    try {
       body = await res.json();
-    } catch {
-      throw new Error("reader_failed");
+    } catch (e) {
+      return fail(
+        e instanceof SyntaxError ? "response is not JSON" : fetchFailure(e),
+      );
     }
     if (findRecord(body)) return parseLabelResponse(body, deps.today);
     // The server-side search loop paused: resend the assistant turn so it resumes.
@@ -287,7 +330,29 @@ export async function readLabel(
       messages.push({ role: "assistant", content: body.content });
       continue;
     }
-    throw new Error("reader_failed");
+    break;
   }
-  throw new Error("reader_failed");
+  return fail(`no record_wine block, stop_reason ${stopReason(body)}`);
+}
+
+const stopReason = (body: unknown) =>
+  isObj(body) && typeof body.stop_reason === "string"
+    ? body.stop_reason
+    : "missing";
+
+/** "timeout" for an abort, else the error's name (never its full text, which could echo a request). */
+const fetchFailure = (e: unknown) =>
+  e instanceof DOMException &&
+    (e.name === "TimeoutError" || e.name === "AbortError")
+    ? "timeout"
+    : `network ${e instanceof Error ? e.name : "error"}`;
+
+/** The calendar date (YYYY-MM-DD) in Europe/Helsinki: the household's "today". */
+export function helsinkiDate(d: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Helsinki",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(d);
 }

@@ -1,6 +1,11 @@
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import { encodeBase64 } from "@std/encoding/base64";
-import { LABEL_MODEL, parseLabelResponse, readLabel } from "./label_reader.ts";
+import {
+  helsinkiDate,
+  LABEL_MODEL,
+  parseLabelResponse,
+  readLabel,
+} from "./label_reader.ts";
 
 const base = {
   is_wine_label: true,
@@ -48,6 +53,8 @@ Deno.test("parseLabelResponse rejects prices from other hosts, schemes or amount
       { price_url: "http://www.alko.fi/x" },
       { price_url: "not a url" },
       { price_eur: 0 },
+      { price_eur: -5 },
+      { price_eur: 100000.01 },
       { price_eur: "9" },
     ]
   ) {
@@ -189,11 +196,17 @@ Deno.test("readLabel throws reader_failed on non-2xx, missing block, bad JSON an
       },
     ]
   ) {
-    await assertRejects(
-      () => readLabel(img, "image/png", mk(f)),
-      Error,
-      "reader_failed",
-    );
+    const cap = captureErrors();
+    try {
+      await assertRejects(
+        () => readLabel(img, "image/png", mk(f)),
+        Error,
+        "reader_failed",
+      );
+    } finally {
+      cap.restore();
+    }
+    assertEquals(cap.lines.length, 1);
   }
 });
 
@@ -229,15 +242,197 @@ Deno.test("readLabel continues a pause_turn response, at most twice", async () =
     n++;
     return Promise.resolve(json(paused));
   }) as unknown as typeof fetch;
-  await assertRejects(
-    () =>
-      readLabel(new Uint8Array([1]), "image/png", {
-        apiKey: "k",
-        fetchFn: never,
-        today: TODAY,
-      }),
-    Error,
-    "reader_failed",
-  );
+  const cap = captureErrors();
+  try {
+    await assertRejects(
+      () =>
+        readLabel(new Uint8Array([1]), "image/png", {
+          apiKey: "k",
+          fetchFn: never,
+          today: TODAY,
+        }),
+      Error,
+      "reader_failed",
+    );
+  } finally {
+    cap.restore();
+  }
   assertEquals(n, 3);
+  assertEquals(cap.lines.length, 1);
+  assert(cap.lines[0].includes("pause_turn"), cap.lines[0]);
+});
+
+Deno.test("parseLabelResponse drops an out-of-range vintage (whole year 1900..next year)", () => {
+  // TODAY is in 2026, so the newest allowed vintage is 2027.
+  for (const vintage of [2019.5, 1899, 2028, -1]) {
+    const r = parseLabelResponse(reply({ ...base, vintage }), TODAY);
+    assert(r.status === "read", String(vintage));
+    assertEquals("vintage" in r.wine, false, String(vintage));
+  }
+  for (const vintage of [1900, 2027]) {
+    const r = parseLabelResponse(reply({ ...base, vintage }), TODAY);
+    assert(r.status === "read");
+    assertEquals(r.wine.vintage, vintage);
+  }
+});
+
+Deno.test("parseLabelResponse drops an abv outside 0-25", () => {
+  for (const abv of [135, 25.1, -0.5]) {
+    const r = parseLabelResponse(reply({ ...base, abv }), TODAY);
+    assert(r.status === "read");
+    assertEquals("abv" in r.wine, false, String(abv));
+  }
+  for (const abv of [0, 13.5, 25]) {
+    const r = parseLabelResponse(reply({ ...base, abv }), TODAY);
+    assert(r.status === "read");
+    assertEquals(r.wine.abv, abv);
+  }
+});
+
+Deno.test("parseLabelResponse drops a drinking year that is not a whole year 1900-2200", () => {
+  for (const k of ["drink_from", "drink_until"] as const) {
+    for (const v of [1500, 2201, 2024.5]) {
+      const r = parseLabelResponse(reply({ ...base, [k]: v }), TODAY);
+      assert(r.status === "read");
+      assertEquals(k in r.wine, false, `${k} ${v}`);
+    }
+    for (const v of [1900, 2030, 2200]) {
+      const r = parseLabelResponse(reply({ ...base, [k]: v }), TODAY);
+      assert(r.status === "read");
+      assertEquals(r.wine[k], v);
+    }
+  }
+});
+
+Deno.test("parseLabelResponse drops a grape percent outside 0-100 but keeps the grape", () => {
+  const r = parseLabelResponse(
+    reply({
+      ...base,
+      grapes: [
+        { grape: "Chenin Blanc", percent: 150 },
+        { grape: "Sauvignon", percent: -3 },
+        { grape: "Merlot", percent: 60 },
+        { grape: "Cabernet", percent: 0 },
+      ],
+    }),
+    TODAY,
+  );
+  assert(r.status === "read");
+  assertEquals(r.wine.grapes, [
+    { grape: "Chenin Blanc" },
+    { grape: "Sauvignon" },
+    { grape: "Merlot", percent: 60 },
+    { grape: "Cabernet", percent: 0 },
+  ]);
+});
+
+Deno.test("parseLabelResponse rounds the price to cents and allows up to 100000", () => {
+  const r = parseLabelResponse(reply({ ...base, price_eur: 32.999 }), TODAY);
+  assert(r.status === "read");
+  assertEquals(r.price?.ref_price, 33);
+  const r2 = parseLabelResponse(reply({ ...base, price_eur: 12.345 }), TODAY);
+  assert(r2.status === "read");
+  assertEquals(r2.price?.ref_price, 12.35);
+  const top = parseLabelResponse(reply({ ...base, price_eur: 100000 }), TODAY);
+  assert(top.status === "read");
+  assertEquals(top.price?.ref_price, 100000);
+});
+
+Deno.test("helsinkiDate is the calendar date in Europe/Helsinki, not UTC", () => {
+  assertEquals(helsinkiDate(new Date("2026-11-30T22:30:00Z")), "2026-12-01");
+  assertEquals(helsinkiDate(new Date("2026-11-30T21:59:00Z")), "2026-11-30");
+  assertEquals(helsinkiDate(new Date("2026-07-15T21:30:00Z")), "2026-07-16");
+});
+
+/** Replaces console.error for the test and returns the lines it got. */
+function captureErrors(): { lines: string[]; restore: () => void } {
+  const original = console.error;
+  const lines: string[] = [];
+  console.error = (...args: unknown[]) => {
+    lines.push(args.map(String).join(" "));
+  };
+  return { lines, restore: () => (console.error = original) };
+}
+
+const SECRET = "sk-ant-secret-test-key";
+const mkDeps = (f: () => Response | Promise<Response>) => ({
+  apiKey: SECRET,
+  today: TODAY,
+  fetchFn: (() => Promise.resolve().then(f)) as unknown as typeof fetch,
+});
+
+Deno.test("readLabel logs the status and API error type and message for a non-2xx", async () => {
+  const cap = captureErrors();
+  try {
+    await assertRejects(
+      () =>
+        readLabel(
+          new Uint8Array([1]),
+          "image/png",
+          mkDeps(() =>
+            json({
+              type: "error",
+              error: { type: "overloaded_error", message: "Overloaded" },
+            }, 529)
+          ),
+        ),
+      Error,
+      "reader_failed",
+    );
+  } finally {
+    cap.restore();
+  }
+  assertEquals(cap.lines.length, 1);
+  assert(cap.lines[0].includes("529"), cap.lines[0]);
+  assert(cap.lines[0].includes("overloaded_error"), cap.lines[0]);
+  assert(cap.lines[0].includes("Overloaded"), cap.lines[0]);
+  assert(!cap.lines[0].includes(SECRET));
+});
+
+Deno.test("readLabel logs the stop_reason when no record_wine block arrives", async () => {
+  const cap = captureErrors();
+  try {
+    await assertRejects(
+      () =>
+        readLabel(
+          new Uint8Array([1]),
+          "image/png",
+          mkDeps(() =>
+            json({
+              stop_reason: "max_tokens",
+              content: [{ type: "text", text: "no" }],
+            })
+          ),
+        ),
+      Error,
+      "reader_failed",
+    );
+  } finally {
+    cap.restore();
+  }
+  assertEquals(cap.lines.length, 1);
+  assert(cap.lines[0].includes("max_tokens"), cap.lines[0]);
+});
+
+Deno.test("readLabel logs timeout for an abort", async () => {
+  const cap = captureErrors();
+  try {
+    await assertRejects(
+      () =>
+        readLabel(
+          new Uint8Array([1]),
+          "image/png",
+          mkDeps(() => {
+            throw new DOMException("Signal timed out.", "TimeoutError");
+          }),
+        ),
+      Error,
+      "reader_failed",
+    );
+  } finally {
+    cap.restore();
+  }
+  assertEquals(cap.lines.length, 1);
+  assert(cap.lines[0].includes("timeout"), cap.lines[0]);
+  assert(!cap.lines[0].includes(SECRET));
 });
