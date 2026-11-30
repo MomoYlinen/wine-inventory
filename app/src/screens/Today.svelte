@@ -94,7 +94,9 @@
 </div>
 
 <style>
-  .screen { position: relative; padding: 0 1rem 8.125rem; }
+  /* flow-root: the bar's negative top margin must not collapse through, so the screen starts under the safe area and
+     the shelf (top: −safe-top) lines up with the screen's top edge. */
+  .screen { position: relative; display: flow-root; padding: 0 1rem 8.125rem; }
   /* The shelf spans the screen from its very top edge; it lies above the bar only while a bottle is lifted,
      so a lifted bottle's name can be tapped. */
   .hero-wrap { position: absolute; left: 0; right: 0; top: calc(-1 * var(--safe-top)); height: 25.625rem; z-index: 1; pointer-events: none; }
