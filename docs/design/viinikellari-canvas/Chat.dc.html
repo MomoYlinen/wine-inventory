@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<title>Viiniapuri</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.vc{--bg:#000;--card:#1C1C1E;--fg:#fff;--fg2:rgba(235,235,245,.72);--fg3:rgba(235,235,245,.5);--sep:rgba(84,84,88,.65);--on-bg:#fff;--on-fg:#000;--ok:#30D158;--g-fill:rgba(120,120,128,.24);--g-rim:rgba(255,255,255,.3);--chip:rgba(120,120,128,.28);--sk:rgba(120,120,128,.26);--sk2:rgba(120,120,128,.44);--studio-a:#EDEDF0;--studio-b:#CDCDD4;--eo:cubic-bezier(.23,1,.32,1)}
+.vc.light{--bg:#F2F2F7;--card:#fff;--fg:#000;--fg2:rgba(60,60,67,.78);--fg3:rgba(60,60,67,.55);--sep:rgba(60,60,67,.16);--on-bg:#000;--on-fg:#fff;--ok:#1E7B34;--g-fill:rgba(255,255,255,.6);--g-rim:rgba(255,255,255,.95);--chip:rgba(120,120,128,.16);--sk:rgba(120,120,128,.14);--sk2:rgba(120,120,128,.26);--studio-a:#FFFFFF;--studio-b:#E6E6EC}
+.vc{position:relative;width:390px;height:844px;overflow:hidden;border-radius:44px;background:var(--bg);color:var(--fg);font-family:-apple-system,"SF Pro Text",Inter,system-ui,sans-serif}
+.vc *{box-sizing:border-box}
+:where(.vc button){font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0;text-align:left}
+.glass{background:var(--g-fill);-webkit-backdrop-filter:blur(10px) saturate(190%);backdrop-filter:blur(10px) saturate(190%);box-shadow:inset 0 1px 0 var(--g-rim),0 6px 18px rgba(0,0,0,.14)}
+/* bar */
+.bar{position:absolute;left:16px;right:16px;top:54px;height:44px;display:flex;justify-content:space-between;align-items:center}
+.back{height:44px;padding:0 16px 0 12px;border-radius:999px;display:flex;align-items:center;gap:6px;font-size:15px;font-weight:600}
+.new{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+/* which blocks each state shows */
+.start,.talk,.follow{display:none}
+.st-start .start,.st-followup .follow{display:flex}
+.st-working .talk,.st-answer .talk,.st-live .talk,.st-error .talk,.st-limit .talk{display:flex}
+.st-start .new,.st-start .chips,.st-working .chips,.st-error .chips,.st-limit .chips{display:none}
+.st-working .la,.st-working .lc,.st-working .chk,.st-working .text,.st-working .cards{display:none}
+.st-working .skel{position:static}
+.st-answer .la,.st-answer .lb,.st-answer .dw,.st-answer .tsk,.st-answer .skel{display:none}
+.st-answer .slot{min-height:0}
+/* body */
+.body{position:absolute;left:16px;right:16px;top:110px;bottom:150px;flex-direction:column;gap:10px;overflow-x:hidden;overflow-y:auto;scrollbar-width:none;padding-bottom:20px;-webkit-mask-image:linear-gradient(#000 calc(100% - 20px),transparent);mask-image:linear-gradient(#000 calc(100% - 20px),transparent)}
+.body::-webkit-scrollbar{display:none}
+.body>*{flex-shrink:0}
+.me{align-self:flex-end;max-width:82%;padding:10px 14px;border-radius:20px 20px 6px 20px;background:var(--on-bg);color:var(--on-fg);font-size:16px;line-height:1.35;transform-origin:100% 100%}
+/* one status line: its text changes in place, nothing below it moves */
+.status{display:flex;align-items:center;gap:8px;width:100%;height:22px;font-size:13.5px;color:var(--fg2)}
+.ico{position:relative;width:16px;height:16px;flex-shrink:0}
+.dw,.chk{position:absolute;inset:0}
+.dw{display:flex;align-items:center;justify-content:center}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--fg);animation:pulse 1.2s ease-in-out infinite}
+.chk{width:16px;height:16px;color:var(--ok)}
+.labels{position:relative;flex:1 1 0;min-width:0;height:20px}
+.lab{position:absolute;left:0;right:0;top:0;line-height:20px;white-space:nowrap;display:flex;align-items:center;gap:6px}
+.lt{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.lab>svg,.mo{flex-shrink:0}
+/* the answer lands where its placeholder was */
+.slot{position:relative;min-height:70px}
+.tsk{position:absolute;left:2px;right:2px;top:0;display:flex;flex-direction:column}
+.tsk .sh{height:12px;margin:5.6px 0;border-radius:6px}
+.tsk .sh:nth-child(2){width:94%}
+.tsk .sh:nth-child(3){width:58%}
+.text{font-size:16px;line-height:1.45;margin:0;padding:0 2px}
+.text span{display:block}
+.st-live .text span{white-space:nowrap}
+.cardwrap{position:relative}
+.cards,.skel{display:flex;flex-direction:column;gap:8px}
+.skel{position:absolute;inset:0}
+.card{display:flex;align-items:flex-start;gap:12px;width:100%;min-height:120px;padding:10px;border-radius:20px;background:var(--card);box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.thumb{position:relative;width:56px;height:76px;border-radius:12px;flex-shrink:0;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.thumb.photo{background:linear-gradient(180deg,var(--studio-a),var(--studio-b))}
+.thumb.red{background:#8E1D3A;color:#ffd9e2}
+.thumb.white{background:#E8D9A0;color:#3d3208}
+.thumb.spark{background:#D9B25F;color:#3a2608}
+.thumb .wm{position:absolute;right:-6px;bottom:-8px;opacity:.18}
+.thumb b{position:absolute;left:7px;bottom:6px;font-size:15px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.cb{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:2px}
+.tag{align-self:flex-start;max-width:100%;height:22px;line-height:22px;padding:0 8px;border-radius:999px;background:var(--chip);font-size:12px;font-weight:600;margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nm{font-size:15px;font-weight:600;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.mt{display:flex;font-size:13px;color:var(--fg2);white-space:nowrap}
+.pl{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ct{flex-shrink:0;white-space:pre;font-variant-numeric:tabular-nums}
+.why{font-size:13.5px;line-height:1.35;overflow-wrap:anywhere}
+.go{flex-shrink:0;align-self:center;color:var(--fg3)}
+/* placeholders */
+.sk{display:flex;align-items:center;gap:12px;min-height:120px;padding:10px;border-radius:20px;background:var(--card)}
+.sh{display:block;border-radius:8px;background:linear-gradient(90deg,var(--sk) 0%,var(--sk2) 40%,var(--sk) 80%);background-size:300% 100%;animation:shimmer 1.4s linear infinite}
+.sk .t{width:56px;height:76px;border-radius:12px;flex-shrink:0}
+.sk .ls{flex:1;display:flex;flex-direction:column;gap:8px}
+.sk .l1{width:84px;height:18px;border-radius:999px}.sk .l2{width:72%;height:14px}.sk .l3{width:48%;height:11px}.sk .l4{width:90%;height:11px}
+/* failed / limit */
+.err{display:flex;flex-direction:column;gap:12px;padding:16px;border-radius:20px;background:var(--card);font-size:15px;line-height:1.4}
+.retry{align-self:flex-start;height:44px;padding:0 18px;border-radius:999px;background:var(--on-bg);color:var(--on-fg);font-size:15px;font-weight:600;display:flex;align-items:center}
+/* start */
+.start h1{margin:8px 4px 0;font-size:34px;line-height:1.1;font-weight:700;letter-spacing:-.02em}
+.start p{margin:0 4px 10px;font-size:16px;line-height:1.4;color:var(--fg2)}
+.idea{display:flex;align-items:center;justify-content:space-between;width:100%;height:52px;padding:0 14px 0 16px;border-radius:18px;background:var(--card);font-size:16px;font-weight:500}
+/* chips + composer */
+.chips{position:absolute;left:0;right:0;bottom:88px;display:flex;gap:8px;padding:4px 32px 6px 16px;overflow-x:auto;scrollbar-width:none;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 32px),transparent)}
+.chips::-webkit-scrollbar{display:none}
+.chip{height:44px;max-width:280px;padding:0 14px;border-radius:999px;font-size:14px;font-weight:500;line-height:44px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex-shrink:0}
+.chip.glass{box-shadow:inset 0 1px 0 var(--g-rim),0 1px 3px rgba(0,0,0,.1)}
+.composer{position:absolute;left:16px;right:16px;bottom:26px;height:56px;border-radius:28px;display:flex;align-items:center;gap:8px;padding:6px 6px 6px 18px}
+.composer input{flex:1;min-width:0;border:0;background:none;outline:none;font:inherit;font-size:16px;color:var(--fg)}
+.composer input::placeholder{color:var(--fg3)}
+.send{width:44px;height:44px;border-radius:50%;background:var(--on-bg);color:var(--on-fg);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+/* press feedback: on the press, 140 ms, transform only */
+.card,.idea,.chip,.send,.back,.new,.retry{transition:transform 140ms var(--eo)}
+.card:active,.idea:active{transform:scale(.98)}
+.chip:active,.send:active,.back:active,.new:active,.retry:active{transform:scale(.96)}
+/* constant motion: linear shimmer, a breathing dot */
+@keyframes pulse{0%,100%{opacity:.35;transform:scale(.8)}50%{opacity:1;transform:scale(1)}}
+@keyframes shimmer{from{background-position:100% 0}to{background-position:0 0}}
+/* the live board: one 14 s loop (1 % = 140 ms). Entrances are 200-250 ms, exits 150 ms. */
+@keyframes loop{0%,94%{opacity:1}98%,100%{opacity:0}}
+@keyframes bub{0%,.7%{opacity:0;transform:translateY(12px) scale(.96)}2.2%,100%{opacity:1;transform:none}}
+@keyframes fadein{0%,3.2%{opacity:0}4.6%,100%{opacity:1}}
+@keyframes la{0%,3.2%{opacity:0;transform:translateY(4px)}4.6%,11.4%{opacity:1;transform:none}12.5%,100%{opacity:0;transform:translateY(-4px)}}
+@keyframes lb{0%,12.1%{opacity:0;transform:translateY(4px)}13.6%,25%{opacity:1;transform:none}26.1%,100%{opacity:0;transform:translateY(-4px)}}
+@keyframes lc{0%,25.7%{opacity:0;transform:translateY(4px)}27.2%,100%{opacity:1;transform:none}}
+@keyframes dotout{0%,25.7%{opacity:1}26.6%,100%{opacity:0}}
+@keyframes tick{0%,25.9%{opacity:0;transform:scale(.8)}27.2%,100%{opacity:1;transform:none}}
+@keyframes tskv{0%,3.2%{opacity:0}4.6%,25%{opacity:1}26.1%,100%{opacity:0}}
+@keyframes l1{0%,26.4%{clip-path:inset(0 100% 0 0)}30.5%,100%{clip-path:inset(0 0 0 0)}}
+@keyframes l2{0%,30.5%{clip-path:inset(0 100% 0 0)}35%,100%{clip-path:inset(0 0 0 0)}}
+@keyframes l3{0%,35%{clip-path:inset(0 100% 0 0)}38%,100%{clip-path:inset(0 0 0 0)}}
+@keyframes sk1{0%,3.2%{opacity:0}4.6%,43.5%{opacity:1}44.6%,100%{opacity:0}}
+@keyframes sk2{0%,3.2%{opacity:0}4.6%,44%{opacity:1}45.1%,100%{opacity:0}}
+@keyframes sk3{0%,3.2%{opacity:0}4.6%,44.5%{opacity:1}45.6%,100%{opacity:0}}
+@keyframes k1{0%,43.9%{opacity:0;transform:translateY(8px) scale(.98)}45.7%,100%{opacity:1;transform:none}}
+@keyframes k2{0%,44.4%{opacity:0;transform:translateY(8px) scale(.98)}46.2%,100%{opacity:1;transform:none}}
+@keyframes k3{0%,44.9%{opacity:0;transform:translateY(8px) scale(.98)}46.7%,100%{opacity:1;transform:none}}
+@keyframes ch1{0%,50.7%{opacity:0;transform:translateY(6px)}52.1%,94%{opacity:1;transform:none}98%,100%{opacity:0;transform:none}}
+@keyframes ch2{0%,51%{opacity:0;transform:translateY(6px)}52.4%,94%{opacity:1;transform:none}98%,100%{opacity:0;transform:none}}
+@keyframes ch3{0%,51.3%{opacity:0;transform:translateY(6px)}52.7%,94%{opacity:1;transform:none}98%,100%{opacity:0;transform:none}}
+.st-live .talk{animation:loop 14s linear infinite}
+.st-live .me{animation:bub 14s var(--eo) infinite}
+.st-live .status{animation:fadein 14s var(--eo) infinite}
+.st-live .la{animation:la 14s var(--eo) infinite}
+.st-live .lb{animation:lb 14s var(--eo) infinite}
+.st-live .lc{animation:lc 14s var(--eo) infinite}
+.st-live .dw{animation:dotout 14s linear infinite}
+.st-live .chk{animation:tick 14s var(--eo) infinite}
+.st-live .tsk{animation:tskv 14s var(--eo) infinite}
+.st-live .text .a{animation:l1 14s linear infinite}
+.st-live .text .b{animation:l2 14s linear infinite}
+.st-live .text .c{animation:l3 14s linear infinite}
+.st-live .skel .sk:nth-child(1){animation:sk1 14s var(--eo) infinite}
+.st-live .skel .sk:nth-child(2){animation:sk2 14s var(--eo) infinite}
+.st-live .skel .sk:nth-child(3){animation:sk3 14s var(--eo) infinite}
+.st-live .k1{animation:k1 14s var(--eo) infinite}
+.st-live .k2{animation:k2 14s var(--eo) infinite}
+.st-live .k3{animation:k3 14s var(--eo) infinite}
+.st-live .ch1{animation:ch1 14s var(--eo) infinite}
+.st-live .ch2{animation:ch2 14s var(--eo) infinite}
+.st-live .ch3{animation:ch3 14s var(--eo) infinite}
+/* reduced motion: no movement, no shimmer; the finished answer is simply there */
+@media (prefers-reduced-motion:reduce){
+.st-live .talk,.st-live .talk *,.st-live .chip{animation:none!important}
+.st-live .la,.st-live .lb,.st-live .dw,.st-live .tsk,.st-live .skel{display:none}
+.sh,.dot{animation:none}
+.card,.idea,.chip,.send,.back,.new,.retry{transition:none}
+}
+</style>
+</helmet>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+<linearGradient id="cglass" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#0d1410"/><stop offset=".28" stop-color="#26382b"/><stop offset=".5" stop-color="#16211a"/><stop offset="1" stop-color="#080c09"/></linearGradient>
+<linearGradient id="cpaper" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#cfc5ad"/><stop offset=".16" stop-color="#f4eedf"/><stop offset=".8" stop-color="#f6f0e2"/><stop offset="1" stop-color="#c9bfa7"/></linearGradient>
+<symbol id="cbottle" viewBox="0 0 120 360">
+<path d="M48 16h24v84c0 22 26 28 26 62v176a10 10 0 0 1-10 10H32a10 10 0 0 1-10-10V162c0-34 26-40 26-62V16z" fill="url(#cglass)"/>
+<rect x="46" y="12" width="28" height="62" rx="3" fill="#6b1425"/><rect x="46" y="66" width="28" height="4" fill="#a8873a"/>
+<rect x="28" y="196" width="64" height="98" rx="2" fill="url(#cpaper)"/>
+<rect x="40" y="222" width="40" height="5" fill="#2a1c10"/><rect x="46" y="236" width="28" height="2" fill="#8a7a5a"/><rect x="48" y="262" width="24" height="7" fill="#6b1425"/>
+</symbol>
+<symbol id="cwm" viewBox="0 0 22 34"><path d="M8 1h6v7c0 2 4 3 4 8v15a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V16c0-5 4-6 4-8V1z"/></symbol>
+</defs>
+</svg>
+
+<div class="{{rootCls}}">
+
+<div class="bar">
+<button class="back glass"><svg width="10" height="16" viewBox="0 0 10 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2 2 8l6 6"></path></svg>Tänään</button>
+<button class="new glass" aria-label="Uusi keskustelu"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6"></path><path d="m18.5 3.5 2 2L12 14l-3 1 1-3z"></path></svg></button>
+</div>
+
+<!-- start: nothing asked yet -->
+<div class="body start">
+<h1>Mitä avataan tänään?</h1>
+<p>Kerro, mitä on ruokana tai millainen ilta on tulossa. Ehdotan pulloja omasta kellaristanne.</p>
+<button class="idea">Mitä grilliruoalle?<svg class="go" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1 1 6 6-6 6"></path></svg></button>
+<button class="idea">Mikä pitäisi juoda pian?<svg class="go" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1 1 6 6-6 6"></path></svg></button>
+<button class="idea">Kevyt viini alkuillaksi<svg class="go" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1 1 6 6-6 6"></path></svg></button>
+<button class="idea">Jotain juhlavaa lauantaille<svg class="go" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1 1 6 6-6 6"></path></svg></button>
+</div>
+
+<!-- a question: the wait, then the answer -->
+<div class="body talk">
+<div class="me">{{me}}</div>
+<sc-if value="{{showFlow}}" hint-placeholder-val="{{true}}">
+<div class="status" role="status">
+<span class="ico"><span class="dw"><span class="dot"></span></span><svg class="chk" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"></path></svg></span>
+<span class="labels"><span class="lab la"><span class="lt">{{la}}</span></span><span class="lab lb"><span class="lt">{{lb}}</span><span class="mo">{{lbMore}}</span></span><span class="lab lc"><span class="lt">{{lc}}</span></span></span>
+</div>
+<div class="slot">
+<div class="tsk" aria-hidden="true"><span class="sh"></span><span class="sh"></span><span class="sh"></span></div>
+<p class="text"><sc-for list="{{lines}}" as="ln" hint-placeholder-count="3"><span class="{{ln.cls}}">{{ln.t}}</span></sc-for></p>
+</div>
+<div class="cardwrap">
+<div class="skel" aria-hidden="true">
+<div class="sk"><span class="sh t"></span><span class="ls"><span class="sh l1"></span><span class="sh l2"></span><span class="sh l3"></span><span class="sh l4"></span></span></div>
+<div class="sk"><span class="sh t"></span><span class="ls"><span class="sh l1"></span><span class="sh l2"></span><span class="sh l3"></span><span class="sh l4"></span></span></div>
+<div class="sk"><span class="sh t"></span><span class="ls"><span class="sh l1"></span><span class="sh l2"></span><span class="sh l3"></span><span class="sh l4"></span></span></div>
+</div>
+<div class="cards">
+<sc-for list="{{cards}}" as="c" hint-placeholder-count="3">
+<button class="{{c.cls}}"><span class="{{c.thumbCls}}"><sc-if value="{{c.photo}}" hint-placeholder-val="{{true}}"><svg width="24" height="68" viewBox="0 0 120 360" aria-hidden="true"><use href="#cbottle" width="120" height="360"/></svg></sc-if><sc-if value="{{c.plain}}" hint-placeholder-val="{{false}}"><svg class="wm" width="30" height="46" viewBox="0 0 22 34" fill="currentColor" aria-hidden="true"><use href="#cwm" width="22" height="34"/></svg><b>{{c.vint}}</b></sc-if></span><span class="cb"><span class="tag">{{c.tag}}</span><span class="nm">{{c.name}}</span><span class="mt"><span class="pl">{{c.place}}</span><span class="ct">{{c.count}}</span></span><span class="why">{{c.why}}</span></span><svg class="go" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1 1 6 6-6 6"></path></svg></button>
+</sc-for>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{isError}}" hint-placeholder-val="{{false}}">
+<div class="err"><span>Yhteys katkesi kesken vastauksen.</span><button class="retry">Yritä uudelleen</button></div>
+</sc-if>
+<sc-if value="{{isLimit}}" hint-placeholder-val="{{false}}">
+<div class="err"><span>Tämän päivän kysymykset on käytetty. Uusia voi kysyä taas huomenna.</span></div>
+</sc-if>
+</div>
+
+<!-- follow-up: answered from what it already read -->
+<div class="body follow">
+<button class="card"><span class="thumb photo"><svg width="24" height="68" viewBox="0 0 120 360" aria-hidden="true"><use href="#cbottle" width="120" height="360"/></svg></span><span class="cb"><span class="tag">Juhlavampi</span><span class="nm">Château Mouton Rothschild</span><span class="mt"><span class="pl">2016 · Pauillac</span><span class="ct"> · viimeinen pullo</span></span><span class="why">Upea pari, jos illassa on aihetta juhlaan.</span></span><svg class="go" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1 1 6 6-6 6"></path></svg></button>
+<div class="me">Jotain kevyempää? Enna ei pidä raskaista punaisista.</div>
+<p class="text"><span>Silloin kevyempi ja hapokkaampi viini toimii</span><span>paremmin. Kaksi vaihtoehtoa:</span></p>
+<div class="cards">
+<button class="card"><span class="thumb red"><svg class="wm" width="30" height="46" viewBox="0 0 22 34" fill="currentColor" aria-hidden="true"><use href="#cwm" width="22" height="34"/></svg><b>2021</b></span><span class="cb"><span class="tag">Kevyempi</span><span class="nm">Domaine Faiveley Mercurey</span><span class="mt"><span class="pl">2021 · Bourgogne</span><span class="ct"> · 2 pulloa</span></span><span class="why">Pinot noir, jonka hapokkuus raikastaa rasvaista lihaa.</span></span><svg class="go" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1 1 6 6-6 6"></path></svg></button>
+<button class="card"><span class="thumb spark"><svg class="wm" width="30" height="46" viewBox="0 0 22 34" fill="currentColor" aria-hidden="true"><use href="#cwm" width="22" height="34"/></svg><b>NV</b></span><span class="cb"><span class="tag">Rohkeampi</span><span class="nm">Michel Schneider Crémant Blanc de Blancs</span><span class="mt"><span class="pl">Pfalz</span><span class="ct"> · 3 pulloa</span></span><span class="why">Kuohuva puhdistaa suun rasvan jälkeen. Hyvä aloitus grilli-iltaan.</span></span><svg class="go" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1 1 6 6-6 6"></path></svg></button>
+</div>
+</div>
+
+<div class="chips">
+<sc-for list="{{chips}}" as="ch" hint-placeholder-count="3"><button class="{{ch.cls}}">{{ch.t}}</button></sc-for>
+</div>
+<div class="composer glass">
+<input type="text" aria-label="Viesti" maxlength="500" placeholder="{{placeholder}}">
+<button class="send" aria-label="Lähetä"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg></button>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"state":{"editor":"enum","options":["live","start","working","answer","followup","error","limit"],"default":"live"},"data":{"editor":"enum","options":["demo","worst","one","none"],"default":"demo"},"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const state = this.props.state ?? 'live';
+    const theme = this.props.theme ?? 'light';
+    const D = {
+      demo: {
+        me: 'Teen tänään picanhaa, mitä avataan?',
+        total: 62, looked: 4, looking: 'Beaucastel, Riscal',
+        lines: ['Picanhan rasvainen, grillattu pinta kaipaa', 'tanniinia ja kypsää hedelmää. Kellarista', 'löytyy kolme hyvää suuntaa:'],
+        cards: [
+          { tag: 'Varma valinta', name: 'Château de Beaucastel Rouge', vintage: '2019', place: 'Châteauneuf-du-Pape', count: '3 pulloa', why: 'Tanniinit leikkaavat rasvaa. Enna antoi tälle viimeksi viisi tähteä.', photo: true },
+          { tag: 'Juo pian', name: 'Marqués de Riscal Reserva', vintage: '2016', place: 'Rioja', count: '2 pulloa', why: 'Kypsä ja pehmeä, sopii grilliin. Juomaikkuna päättyy 2027.', tone: 'red' },
+          { tag: 'Juhlavampi', name: 'Château Mouton Rothschild', vintage: '2016', place: 'Pauillac', count: 'viimeinen pullo', why: 'Upea pari, jos illassa on aihetta juhlaan.', photo: true },
+        ],
+        chips: ['Jotain kevyempää', 'Entä valkoinen?', 'Sopiiko kuohuva?'],
+      },
+      worst: {
+        me: 'Meille tulee lauantaina kahdeksan hengen illallinen: alkuun savulohta ja mätiä, pääruoaksi karitsanpaistia rosmariinilla ja valkosipulilla, lisäksi uunijuureksia ja jälkiruoaksi suklaakakkua. Mitä näistä kannattaisi avata ja missä järjestyksessä?',
+        total: 1284, looked: 13, looking: 'Château Mouton Rothschild Pauillac Premier Grand Cru Classé, Weingut Dönnhoff Niederhäuser Hermannshöhle Riesling Großes Gewächs',
+        lines: ['Illallisessa on neljä hyvin erilaista ruokaa, joten yksi viini ei riitä kaikkeen. Savulohi ja mäti kaipaavat hapokasta ja kuivaa, karitsa tanniinista ja yrttistä, ja suklaakakku makeaa viiniä, joka on kakkua makeampi. Kahdeksalle hengelle kannattaa varata vähintään kaksi pulloa pääruoan viiniä. Tässä järjestys alusta loppuun:'],
+        cards: [
+          { tag: 'Juo tämän vuoden aikana', name: 'Weingut Dönnhoff Niederhäuser Hermannshöhle Riesling Großes Gewächs', vintage: '2019', place: 'Niederhäuser Hermannshöhle, Nahe, Saksa', count: '1 284 pulloa', why: 'Savulohen ja mädin kanssa: korkea hapokkuus ja mineraalisuus leikkaavat rasvaa ja suolaa. Juomaikkuna päättyy tänä vuonna. Momo antoi tälle neljä tähteä ja kirjoitti, että viini oli parhaimmillaan tunnin dekantoinnin jälkeen.', tone: 'white' },
+          { tag: 'Pääruoalle', name: 'Château Mouton Rothschild Pauillac Premier Grand Cru Classé', vintage: '', place: '', count: '1 pullo', why: 'Karitsalle klassinen pari.', tone: 'red' },
+          { tag: 'J', name: 'Jo', vintage: '2023', place: 'Željko & Šime Müller-Thurgau »Östliche Lage« №7', count: '24 pulloa', why: 'Kevyt.', photo: true },
+        ],
+        chips: ['Mikä sopii savulohen kanssa?', 'Entä jälkiruoka?', 'Riittääkö kaksi pulloa?'],
+      },
+      one: {
+        me: 'Sushia',
+        total: 1, looked: 1, looking: 'Jo',
+        lines: ['Kellarissa on yksi viini, ja se sopii sushille kohtalaisesti:'],
+        cards: [{ tag: 'Ainoa vaihtoehto', name: 'Jo', vintage: '', place: '', count: '1 pullo', why: 'Kevyt ja kuiva.', tone: 'white' }],
+        chips: ['Miksi?'],
+      },
+      none: {
+        me: 'Mitä avataan jälkiruoalle, kun tarjolla on crème brûlée?',
+        total: 62, looked: 2, looking: 'Sauternes, Tokaji',
+        lines: ['Kellarissa ei ole juuri nyt makeaa viiniä, joka kestäisi crème brûléen. Molemmat jälkiruokaviininne on juotu. Kuiva kuohuva toimisi raikastajana, mutta en ehdota sitä pariksi.'],
+        cards: [],
+        chips: ['Näytä kuohuvat', 'Mitä kannattaisi ostaa?'],
+      },
+    };
+    const d = D[this.props.data ?? 'demo'] || D.demo;
+    const off = state === 'error' || state === 'limit';
+    // One place for the wording of counts: "1 viinin" but "62 viiniä", thousands with a space.
+    const num = (n) => n.toLocaleString('fi-FI');
+    const wines = (n) => (n === 1 ? '1 viinin' : num(n) + ' viiniä');
+    const rest = d.looked - Math.min(d.looked, 2);
+    return {
+      rootCls: 'vc ' + (theme === 'light' ? 'light ' : '') + 'st-' + state,
+      placeholder: state === 'start' ? 'Mitä on ruokana?' : 'Kysy lisää',
+      me: d.me,
+      la: 'Käyn läpi kellarin ' + wines(d.total),
+      lb: 'Katson tarkemmin: ' + d.looking,
+      lbMore: rest > 0 ? '+' + num(rest) : '',
+      lc: d.total === 1 ? 'Kävin läpi kellarin ainoan viinin' : 'Kävin läpi ' + wines(d.total) + ', joista ' + num(d.looked) + ' tarkemmin',
+      lines: d.lines.map((t, i) => ({ t: t, cls: 'abc'.charAt(i) })),
+      cards: d.cards.map((c, i) => ({
+        tag: c.tag, name: c.name, why: c.why,
+        cls: 'card k' + (i + 1),
+        thumbCls: 'thumb ' + (c.photo ? 'photo' : c.tone),
+        photo: !!c.photo, plain: !c.photo,
+        vint: c.vintage || 'NV',
+        place: [c.vintage, c.place].filter(Boolean).join(' · '),
+        count: (c.vintage || c.place ? ' · ' : '') + c.count,
+      })),
+      chips: d.chips.map((t, i) => ({ t: t, cls: 'chip glass ch' + (i + 1) })),
+      showFlow: !off, isError: state === 'error', isLimit: state === 'limit',
+    };
+  }
+}
+</script>
+</body>
+</html>
