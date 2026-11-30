@@ -68,6 +68,10 @@ Look: **B "studio"** (user's choice over A "framed on the colour"): a light pane
   in the wine-type colour along its bottom edge. Back button and stock pill use light glass with dark text.
 - `web` photo: shown whole (contain), about 300 px tall, blended into the panel (`mix-blend-mode: multiply`,
   so a white background disappears), no drop shadow (it would outline the photo's rectangle).
+  As the page scrolls, the `web` photo sinks a little behind the page (3rem by the time half the hero is
+  gone), grows to 1.04 and tips 2° around its base: a CSS scroll-driven animation (`view-timeline` on the
+  hero), transform only. Without support (iOS < 26) or with reduced motion it stays still. `own` photos and
+  the colour hero do not move.
 - `own` photo: a 204 × 252 card (radius 14, cover) with a shadow.
 - A round **"Vaihda kuva"** button (camera icon, 44 px) bottom right of the hero, also on wines without a
   photo (there labelled "Lisää kuva"). It opens a small sheet: "Ota uusi kuva" (viewfinder with the frame

@@ -387,6 +387,26 @@
   /* A product shot: shown whole; multiply lets its white background melt into the panel.
      No drop shadow: a real photo has no transparency, so the shadow would outline its rectangle. */
   .hero img.web { height: 18.75rem; max-width: 80%; object-fit: contain; mix-blend-mode: multiply; }
+  /* Scroll: as the hero scrolls away, the product shot sinks a little behind the page (parallax), grows a
+     touch and tips, pivoting near its base; its baked-in shadow moves with it. Scroll-driven, so it runs on the
+     compositor with no script. Without support (iOS < 26) or with reduced motion it stays still.
+     Multiply stays: studio cut-outs are transparent, but photos fetched later by URL still have a white
+     background, which the blend hides even while the photo turns. */
+  @supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) {
+      .hero.studio { view-timeline: --hero block; }
+      .hero img.web {
+        transform-origin: 50% 85%;
+        animation: bottle-drift linear both;
+        animation-timeline: --hero;
+        /* done by the time half the hero has scrolled away: short pages scroll only ~120 px */
+        animation-range: exit 0% exit 50%;
+      }
+    }
+  }
+  @keyframes bottle-drift {
+    to { transform: translateY(3rem) scale(1.04) rotate(-2deg); }
+  }
   /* the member's own (cropped) picture: a card */
   .hero img.own { width: 12.75rem; height: 15.75rem; object-fit: cover; border-radius: 0.875rem; box-shadow: 0 0.875rem 1.875rem rgba(0, 0, 0, 0.22); transform: translateY(0.25rem); }
   .stock {
