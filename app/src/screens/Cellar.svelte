@@ -105,10 +105,10 @@
 
     {#if view.empty}
       <div class="card note">
-        {#if !hasWines}
+        {#if view.empty === 'cellar'}
           <p class="note-title">Kellari on tyhjä</p>
           <p class="muted note-body">Lisää ensimmäinen viini kertomalla Claudelle esimerkiksi: ”Ostimme 2 pulloa tätä.”</p>
-        {:else if query.trim()}
+        {:else if view.empty === 'search'}
           <p class="note-title">Ei osumia haulle ”{query.trim()}”</p>
           <p class="muted note-body">Sinulla ei ole tätä viiniä. Kokeile tuottajan nimeä tai poista suodatin.</p>
           <button class="glass pill" onclick={reset}>Tyhjennä haku</button>
@@ -160,6 +160,7 @@
     padding: 0 1rem;
   }
   .search svg { color: var(--fg3); flex-shrink: 0; }
+  .search:focus-within { outline: 0.125rem solid var(--fg2); outline-offset: 0.0625rem; }
   .search input {
     all: unset;
     flex: 1;
@@ -184,8 +185,8 @@
   .chips {
     display: flex;
     gap: 0.5rem;
-    margin: 0.75rem -1rem 0;
-    padding: 0.125rem 1rem 0.375rem;
+    margin: 0.625rem -1rem 0;
+    padding: 0.25rem 1rem 0.25rem;
     overflow-x: auto;
     scrollbar-width: none;
   }
