@@ -392,10 +392,11 @@
 
   h1 {
     margin: 0.5rem 0.25rem 0;
+    font-family: var(--font-display);
     font-size: 2.125rem;
-    line-height: 1.1;
-    font-weight: 700;
-    letter-spacing: -0.02em;
+    line-height: 1.15;
+    font-weight: 400;
+    letter-spacing: 0;
     outline: none;
   }
   .help { margin: 0 0.25rem 0.625rem; font-size: 1rem; line-height: 1.4; color: var(--fg2); }

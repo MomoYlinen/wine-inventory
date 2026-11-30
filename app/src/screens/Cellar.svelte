@@ -139,7 +139,7 @@
     mask-image: linear-gradient(#000 55%, transparent);
   }
   .top { display: flex; align-items: center; justify-content: space-between; margin: 0 0.25rem 0.75rem; }
-  h1 { margin: 0; font-size: 2.125rem; font-weight: 700; letter-spacing: -0.02em; }
+  h1 { margin: 0; font-family: var(--font-display); font-size: 2.625rem; font-weight: 400; letter-spacing: 0; line-height: 1.15; }
   .search {
     display: flex;
     align-items: center;

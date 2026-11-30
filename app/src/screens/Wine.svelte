@@ -464,9 +464,10 @@
     font-weight: 500;
   }
   h1 {
-    font-size: 1.75rem;
-    font-weight: 700;
-    letter-spacing: -0.02em;
+    font-family: var(--font-display);
+    font-size: 2.125rem;
+    font-weight: 400;
+    letter-spacing: 0;
     margin: 1.125rem 0.25rem 0.125rem;
     line-height: 1.15;
     overflow-wrap: anywhere;

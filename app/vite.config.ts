@@ -27,6 +27,7 @@ export default defineConfig(({ mode }) => ({
         ],
       },
       workbox: {
+        globPatterns: ['**/*.{js,css,html,png,svg,webp,woff2}'],
         navigateFallbackDenylist: [/^\/wine-inventory\/oauth\//, /^\/wine-inventory\/upload\//],
       },
     }),

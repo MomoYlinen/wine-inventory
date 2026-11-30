@@ -3,6 +3,9 @@
 :root {
   color-scheme: light dark;
 
+  /* Type: titles and wine names */
+  --font-display: 'Instrument Serif', 'Instrument Serif Fallback', Georgia, serif;
+
   /* Colour */
   --bg: #f2f2f7;
   --card: #fff;
