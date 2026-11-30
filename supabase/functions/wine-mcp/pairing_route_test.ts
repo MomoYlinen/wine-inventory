@@ -28,6 +28,9 @@ const env = {
 const CHAT = "99999999-8888-4777-8666-555555555555";
 const MEMBER = "11111111-2222-4333-8444-555555555555";
 const MESSAGE = "Mitä avataan lammaspaistin kanssa?";
+
+/** A JPEG-start base64 string that decodes to `bytes` bytes (a multiple of three). */
+const jpegOf = (bytes: number) => "/9j/" + "A".repeat((bytes / 3) * 4 - 4);
 const BAD = { error: "Vastausta ei saatu. Yritä uudelleen." };
 
 function row(o: Partial<CellarRow> & { wine_id: string }): CellarRow {
@@ -340,15 +343,119 @@ test("a bad body is 400, and nothing is counted", async () => {
   }
 });
 
-test("a body over 4 kB is 400 even when the message alone would fit", async () => {
+test("a body over 700,000 bytes is refused", async () => {
   const { call, calls } = setup();
-  const r = await call({ message: "a", padding: "x".repeat(4200) });
+  const r = await call({ message: "a", padding: "x".repeat(700_000) });
   assertEquals(r.status, 400);
   assertEquals(await r.json(), BAD);
   assertEquals(calls.rpc, []);
 });
 
+test("a body of a 480 kB photo is read", async () => {
+  const { call } = setup();
+  const r = await call({ message: MESSAGE, photo: jpegOf(480_000) });
+  assertEquals(r.status, 200);
+  assertEquals((await events(r)).at(-1)?.event, "done");
+});
+
+test("an empty message without a photo is refused", async () => {
+  const { call, calls } = setup();
+  for (const body of [{ message: "" }, { message: "  ", photo: null }]) {
+    const r = await call(body);
+    assertEquals(r.status, 400);
+    assertEquals(await r.json(), BAD);
+  }
+  assertEquals(calls.rpc, []);
+});
+
+test("a refused photo is a plain 400 before anything is counted", async () => {
+  const { call, calls } = setup();
+  for (const photo of ["iVBORw0KGgo=", 42, "", jpegOf(500_001)]) {
+    const r = await call({ message: MESSAGE, photo });
+    assertEquals(r.status, 400);
+    assertEquals(await r.json(), BAD);
+  }
+  assertEquals(calls.rpc, []);
+  assertEquals(calls.runs, []);
+});
+
 // ---------------------------------------------------------------- the stream
+
+test("a photo with text reaches the run and both rpcs", async () => {
+  const photo = jpegOf(3000);
+  const { call, calls } = setup();
+  const r = await call({ message: MESSAGE, photo });
+  assertEquals((await events(r)).at(-1)?.event, "done");
+  assertEquals(calls.runs[0].input.photo, photo);
+  assertEquals(calls.runs[0].input.userText, MESSAGE);
+  assertEquals(calls.rpc[0], [
+    "pairing_chat_open",
+    { p_id: null, p_photo: true },
+  ]);
+  assertEquals(calls.admin[0][0], "pairing_chat_save");
+  assertEquals((calls.admin[0][1] as Record<string, unknown>).p_photo, true);
+});
+
+test("a photo alone is a message", async () => {
+  const { call, calls } = setup();
+  const r = await call({ message: "", photo: jpegOf(3000) });
+  assertEquals(r.status, 200);
+  assertEquals((await events(r)).at(-1)?.event, "done");
+  assertEquals(calls.runs[0].input.userText, "");
+});
+
+test("a photo alone after a cellar change sends the note only", async () => {
+  const stored = freeze(ROWS, shortIds(ROWS.map((r) => r.wine_id)));
+  const { call, calls, state } = setup({ open: { cellar: stored } });
+  state.rows = [{ ...A, in_stock: 2 }, C, D];
+  await (await call({
+    message: "",
+    photo: jpegOf(3000),
+    conversation_id: CHAT,
+  })).text();
+  const { userText } = calls.runs[0].input;
+  assert(
+    userText.startsWith("Cellar changes since this conversation started:\n"),
+  );
+  assertEquals(userText, userText.trimEnd());
+});
+
+test("no photo: both rpcs get p_photo false and the run gets no photo", async () => {
+  const { call, calls } = setup();
+  await (await call()).text();
+  assertEquals((calls.rpc[0][1] as Record<string, unknown>).p_photo, false);
+  assertEquals((calls.admin[0][1] as Record<string, unknown>).p_photo, false);
+  assertEquals(calls.runs[0].input.photo ?? null, null);
+});
+
+test("four photos already: too_long, no model call", async () => {
+  const { call, calls } = setup({ openError: "chat_too_long" });
+  const r = await call({
+    message: MESSAGE,
+    photo: jpegOf(3000),
+    conversation_id: CHAT,
+  });
+  assertEquals(await events(r), [{
+    event: "error",
+    data: { code: "too_long" },
+  }]);
+  assertEquals(calls.runs, []);
+  assertEquals(calls.admin, []);
+});
+
+test("the log line ends with photo=1 or photo=0 and carries nothing of the photo", async (lines) => {
+  for (const photo of [true, false]) {
+    lines.length = 0;
+    const { call } = setup();
+    await (await call(
+      photo ? { message: MESSAGE, photo: jpegOf(3000) } : { message: MESSAGE },
+    )).text();
+    assertEquals(lines.length, 1);
+    assertMatch(lines[0], LOG);
+    assertMatch(lines[0], photo ? / photo=1$/ : / photo=0$/);
+    assertEquals(lines[0].includes("/9j/"), false);
+  }
+});
 
 test("a first message streams status scan, status done, text, proposals, done, and stores the cellar it froze", async () => {
   const { call, calls } = setup();
@@ -383,7 +490,7 @@ test("a first message streams status scan, status done, text, proposals, done, a
     "pairing_chat_open",
     "pairing_cellar",
   ]);
-  assertEquals(calls.rpc[0][1], { p_id: null });
+  assertEquals(calls.rpc[0][1], { p_id: null, p_photo: false });
 
   const ids = shortIds(ROWS.map((r) => r.wine_id));
   const frozen = freeze(ROWS, ids);
@@ -403,6 +510,7 @@ test("a first message streams status scan, status done, text, proposals, done, a
       p_member_id: MEMBER,
       p_cellar: frozen,
       p_history: HISTORY_OUT,
+      p_photo: false,
     },
   ]]);
   assertEquals(calls.streamed, 0, "the fake run calls no model");
@@ -458,7 +566,10 @@ test("the daily limit and a too long conversation end the stream without a model
     const r = await call({ message: MESSAGE, conversation_id: CHAT });
     assertEquals(r.status, 200);
     assertEquals(await events(r), [{ event: "error", data: { code } }]);
-    assertEquals(calls.rpc, [["pairing_chat_open", { p_id: CHAT }]]);
+    assertEquals(calls.rpc, [[
+      "pairing_chat_open",
+      { p_id: CHAT, p_photo: false },
+    ]]);
     assertEquals(calls.runs, []);
     assertEquals(calls.admin, []);
   }
@@ -699,7 +810,7 @@ test("the client going away aborts the run and nothing is stored", async (lines)
 // ---------------------------------------------------------------- the log line
 
 const LOG =
-  /^pairing: (ok|failed) why=[A-Za-z0-9_]+ calls=\d+ ms=\d+ first_text_ms=-?\d+ in=\d+ out=\d+ cache=\d+ cache_write=\d+ cards=\d+$/;
+  /^pairing: (ok|failed) why=[A-Za-z0-9_]+ calls=\d+ ms=\d+ first_text_ms=-?\d+ in=\d+ out=\d+ cache=\d+ cache_write=\d+ cards=\d+ photo=[01]$/;
 
 test("one log line per message, with counts and timings only", async (lines) => {
   const { call } = setup();
@@ -707,7 +818,10 @@ test("one log line per message, with counts and timings only", async (lines) => 
   assertEquals(lines.length, 1);
   assertMatch(lines[0], LOG);
   assertMatch(lines[0], /^pairing: ok why=proposals /);
-  assertMatch(lines[0], / in=1200 out=340 cache=900 cache_write=4100 cards=1$/);
+  assertMatch(
+    lines[0],
+    / in=1200 out=340 cache=900 cache_write=4100 cards=1 photo=0$/,
+  );
   assertMatch(lines[0], / first_text_ms=\d+ /);
   assertEquals(lines[0].includes(MESSAGE), false, "no message text");
   for (const name of WINE_NAMES) {
@@ -785,7 +899,7 @@ test("a failed run still logs the model calls and tokens it used", async (lines)
   assertEquals(calls.streamed, 2);
   assertMatch(
     lines[0],
-    /^pairing: failed why=refusal calls=2 .* in=1400 out=100 cache=1200 cache_write=600 cards=0$/,
+    /^pairing: failed why=refusal calls=2 .* in=1400 out=100 cache=1200 cache_write=600 cards=0 photo=0$/,
   );
 });
 

@@ -20,9 +20,10 @@ import {
   shortIds,
   stockNote,
 } from "./pairing_cellar.ts";
+import { checkPhoto } from "./pairing_photo.ts";
 import type { Db } from "./tools.ts";
 
-const MAX_BODY = 4096;
+const MAX_BODY = 700_000;
 const MAX_MESSAGE = 500;
 const TIMEOUT_MS = 60_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -87,10 +88,15 @@ async function readSmall(req: Request): Promise<string | null> {
   return new TextDecoder().decode(all);
 }
 
-/** The trimmed message and the conversation id, or null when the body is not what we expect. */
+/**
+ * The trimmed message, the conversation id and the photo (null when none), or null when the body is not
+ * what we expect. The message may be empty only when a photo came with it.
+ */
 function parseBody(
   text: string | null,
-): { message: string; conversationId: string | null } | null {
+):
+  | { message: string; conversationId: string | null; photo: string | null }
+  | null {
   if (!text) return null;
   let v: unknown;
   try {
@@ -99,18 +105,23 @@ function parseBody(
     return null;
   }
   if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
-  const { message, conversation_id } = v as Record<string, unknown>;
+  const { message, conversation_id, photo: rawPhoto } = v as Record<
+    string,
+    unknown
+  >;
   if (typeof message !== "string") return null;
+  const photo = checkPhoto(rawPhoto);
+  if (photo === undefined) return null;
   const trimmed = message.trim();
   const length = [...trimmed].length;
-  if (length < 1 || length > MAX_MESSAGE) return null;
+  if (length < (photo ? 0 : 1) || length > MAX_MESSAGE) return null;
   if (conversation_id == null) {
-    return { message: trimmed, conversationId: null };
+    return { message: trimmed, conversationId: null, photo };
   }
   if (typeof conversation_id !== "string" || !UUID.test(conversation_id)) {
     return null;
   }
-  return { message: trimmed, conversationId: conversation_id };
+  return { message: trimmed, conversationId: conversation_id, photo };
 }
 
 interface Chat {
@@ -170,7 +181,7 @@ export async function handlePairing(
 
   const input = parseBody(await readSmall(req));
   if (!input) return reply({ error: MSG.bad }, 400);
-  const { message, conversationId } = input;
+  const { message, conversationId, photo } = input;
 
   const db = deps.dbFor(auth.token);
   const ctrl = new AbortController();
@@ -236,7 +247,10 @@ export async function handlePairing(
     let hadHistory = false;
     try {
       const open = await within(
-        db.rpc("pairing_chat_open", { p_id: conversationId }),
+        db.rpc("pairing_chat_open", {
+          p_id: conversationId,
+          p_photo: photo !== null,
+        }),
       );
       if (open.error) {
         const m = open.error.message ?? "";
@@ -281,7 +295,8 @@ export async function handlePairing(
         {
           system: buildSystem(chat.member, chat.others, frozen.text),
           history: chat.history,
-          userText: note ? `${note}\n\n${message}` : message,
+          photo,
+          userText: [note, message].filter(Boolean).join("\n\n"),
           ids,
           names,
           total: rows.length,
@@ -306,6 +321,7 @@ export async function handlePairing(
         p_member_id: chat.memberId,
         p_cellar: frozen,
         p_history: result.history,
+        p_photo: photo !== null,
       });
       if (saved.error) {
         // The conversation outgrew the save cap: a retry would fail the same way after another paid run.
@@ -340,7 +356,9 @@ export async function handlePairing(
       clearTimeout(timer);
       const line = `pairing: ${outcome} why=${why} calls=${tally.calls} ms=${
         deps.now() - start
-      } first_text_ms=${firstText} in=${tally.input} out=${tally.output} cache=${tally.cache} cache_write=${tally.cacheWrite} cards=${cards}`;
+      } first_text_ms=${firstText} in=${tally.input} out=${tally.output} cache=${tally.cache} cache_write=${tally.cacheWrite} cards=${cards} photo=${
+        photo ? 1 : 0
+      }`;
       if (outcome === "ok") console.log(line);
       else console.error(line);
       close();
