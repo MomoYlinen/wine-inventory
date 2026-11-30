@@ -88,7 +88,7 @@ async function seededAnswer(): Promise<{ events: SseEvent[]; text: string }> {
 }
 
 const openChat = async (page: Page) => {
-  await page.locator('button.cta').click();
+  await page.getByRole('button', { name: 'Kysy Viiniapurilta' }).click();
   await expect(page.getByRole('heading', { name: 'Mitä avataan tänään?' })).toBeVisible();
 };
 
@@ -110,7 +110,7 @@ test.describe('signed in', () => {
   test.beforeEach(async ({ page }) => login(page));
 
   test('(b) Tänään shows the main card; Kellari groups the seeded wines by type', async ({ page }) => {
-    await expect(page.locator('button.cta')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Kysy Viiniapurilta' })).toBeVisible();
     await tab(page, 'Kellari').click();
     await expect(page.getByRole('heading', { name: 'Kellari', level: 1 })).toBeVisible();
     await expect(tile(page, env('E2E_RED'))).toBeVisible();
@@ -383,6 +383,32 @@ test.describe('signed in', () => {
     await t.click();
     await expect(page.getByRole('heading', { level: 1, name: /Rouge/ })).toBeVisible();
     expect(await page.locator('.layer').evaluate((el) => el.getAnimations().map((a) => (a.effect as KeyframeEffect).getKeyframes().some((k) => 'transform' in k)))).not.toContain(true);
+  });
+
+  test('(u) Tänään stands the bottles on a shelf; a tapped bottle lifts and its name opens the wine', async ({ page }) => {
+    const bottles = page.locator('[data-shelf-bottle]');
+    await expect(bottles.first()).toBeVisible();
+    const red = page.getByRole('button', { name: new RegExp(env('E2E_RED')) }).and(bottles);
+    await red.click();
+    await expect(page.locator('.slot.lifted')).toHaveCount(1);
+    await page.getByRole('button', { name: new RegExp(`^Avaa .*${env('E2E_RED')}`) }).click();
+    await expect(page.getByRole('heading', { level: 1, name: /Rouge/ })).toBeVisible();
+    await page.locator('.back').click();
+    await expect(page.locator('.layer')).toHaveCount(0);
+  });
+
+  test('(v) the Viiniapuri field opens the chat with the cursor in its composer; reduced motion only fades', async ({ page }) => {
+    await page.getByRole('button', { name: 'Kysy Viiniapurilta' }).click();
+    await expect(page.getByRole('heading', { name: 'Mitä avataan tänään?' })).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Viesti' })).toBeFocused();
+    await expect(page.locator('.ask-ring')).toHaveCount(0, { timeout: 3000 });
+    await page.getByRole('button', { name: 'Tänään' }).first().click();
+    await expect(page.locator('.layer.chat')).toHaveCount(0);
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.getByRole('button', { name: 'Kysy Viiniapurilta' }).click();
+    await expect(page.getByRole('heading', { name: 'Mitä avataan tänään?' })).toBeVisible();
+    expect(await page.locator('.layer.chat').evaluate((el) => el.getAnimations().map((a) => (a.effect as KeyframeEffect).getKeyframes().some((k) => 'clipPath' in k || 'transform' in k)))).not.toContain(true);
   });
 
   test('(f) an unreadable label offers the manual form', async ({ page }) => {
