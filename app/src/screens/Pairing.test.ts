@@ -29,7 +29,8 @@ vi.mock('../stores/nav', () => ({ back: h.back, openWine: h.openWine }));
 
 import Pairing, { shouldFollow } from './Pairing.svelte';
 
-const QUESTIONS = ['Mitä grilliruoalle?', 'Mikä pitäisi juoda pian?', 'Kevyt viini alkuillaksi', 'Jotain juhlavaa lauantaille'];
+import { QUESTIONS } from '../lib/pairingWords';
+import { startAsk, takeAskOrigin } from '../lib/askOpen';
 
 let nextId = 1;
 function turn(over: Partial<Turn> = {}): Turn {
@@ -98,6 +99,20 @@ describe('Pairing screen', () => {
   });
 
   describe('the message field', () => {
+    it('takes the focus over when it was opened from the Tänään field', async () => {
+      startAsk(document.createElement('button'), { focus: true });
+      takeAskOrigin();
+      render(Pairing);
+      await tick();
+      expect(document.activeElement).toBe(field());
+    });
+
+    it('leaves the focus alone when opened another way', async () => {
+      render(Pairing);
+      await tick();
+      expect(document.activeElement).not.toBe(field());
+    });
+
     it('takes at most 500 characters and sends nothing while empty', async () => {
       render(Pairing);
       expect(field().maxLength).toBe(500);

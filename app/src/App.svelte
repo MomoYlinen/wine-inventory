@@ -4,6 +4,8 @@
   import { shrinkBack, swipeBack, swipeDown } from './lib/gestures';
   import { fade, push, rise, skipNextLeave } from './lib/transitions';
   import { dragFrame, zoomIn, zoomOut } from './lib/zoom';
+  import { flood, floodOpen } from './lib/askOpen';
+  import { get } from 'svelte/store';
   import Login from './screens/Login.svelte';
   import NoAccess from './screens/NoAccess.svelte';
   import Today from './screens/Today.svelte';
@@ -22,7 +24,7 @@
 
   // While a pushed page is dragged, the screen under it follows from −25 % to 0.
   function follow(under: HTMLElement | undefined, p: number) {
-    if (!under) return;
+    if (!under || get(floodOpen)) return; // a chat that flooded in from the Tänään field left the screen below in place
     under.style.transition = 'none';
     under.style.transform = `translateX(${-25 * (1 - p)}%)`;
   }
@@ -46,6 +48,11 @@
       onCancel: () => release(below()),
       canStart: () => !el.querySelector('[aria-modal="true"]'), // not while the review sheet is up
     });
+
+  // The chat has closed: the next one decides again whether it floods in (from the field) or slides in.
+  $effect(() => {
+    if (!$nav.chat) floodOpen.set(false);
+  });
 
   let addView = $state<ReturnType<typeof AddWine>>();
 
@@ -92,13 +99,13 @@
   <NoAccess />
 {:else if $session.status === 'ready'}
   <div class="app">
-    <div class="base" class:under={$nav.chat} inert={covered} bind:this={base}>
+    <div class="base" class:under={$nav.chat && !$floodOpen} inert={covered} bind:this={base}>
       {#if $nav.tab === 'cellar'}<Cellar />{:else}<Today />{/if}
     </div>
     <!-- The tab bar fades with the zoom instead of popping out and back in. -->
     {#if !covered}<div class="tabs" in:fade={{ duration: 400 }} out:fade={{ duration: 200 }}><TabBar /></div>{/if}
     {#if $nav.chat}
-      <div class="layer push chat" inert={!!$nav.wineId} in:push out:push {@attach pushSwipe(() => base)}>
+      <div class="layer push chat" inert={!!$nav.wineId} in:flood out:push {@attach pushSwipe(() => base)}>
         <Pairing />
       </div>
     {/if}
@@ -133,6 +140,18 @@
     padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
   }
   /* Vertical scrolling and pinch zoom stay with the browser; a sideways drag from the edge shrinks the page back. */
+  /* While the chat floods out of the Tänään field, its background carries the wine glow (home shelf design). */
+  .chat::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: radial-gradient(ellipse 110% 55% at 50% 100%, rgba(142, 29, 58, 0.38), transparent 62%);
+    opacity: 0;
+    transition: opacity 0.6s ease-out;
+  }
+  .chat:global(.flooding)::before { opacity: 1; transition: none; }
   .push {
     z-index: 5;
     box-shadow: -0.625rem 0 1.875rem rgba(0, 0, 0, 0.14);
