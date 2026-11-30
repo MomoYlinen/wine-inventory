@@ -1,7 +1,7 @@
 # Viinikellari: bottle photos (follow-up to the PWA): Design
 
 Date: 2026-11-30
-Status: proposed, waiting for the user's approval
+Status: approved by the user 2026-11-30
 Builds on: [PWA design](2026-11-30-wine-pwa-design.md). Visual source: canvas "Viinikellari PWA", bottom row
 "Kuvan tyyli viinin sivulla" (boards PB1–PB4 = the chosen look; component `PhotoLooks.dc.html`).
 
@@ -57,8 +57,9 @@ Look: **B "studio"** (user's choice over A "framed on the colour"): a light pane
 - New column `wines.label_photo_kind text` (`web` | `own`, nullable; existing photos stay null and are shown
   as `own`). `set_label_photo` gets the kind; the chat tool `set_photo_from_url` stores `web`, the upload
   page and the app's own uploads store `own`. `list_wines` and `get_wine` return it.
-- New RPC `clear_label_photo(p_wine_id)` (member only, logged in `wine_edits`; the stored file stays, nothing
-  is hard-deleted).
+- New RPCs `clear_label_photo(p_wine_id)` and `restore_label_photo(p_wine_id, p_path, p_kind)` (member only,
+  logged in `wine_edits`; restore accepts only a file that belongs to that wine). Every upload gets its own
+  file name, so a replaced or removed photo stays in storage and nothing is hard-deleted.
 - `photo-from-url` has its own limit: 30 calls per member per day (a second counter column in the same
   table as the label reads). It only accepts a wine that exists and fetches one URL per call. My call.
 
@@ -80,9 +81,9 @@ Look: **B "studio"** (user's choice over A "framed on the colour"): a light pane
 - Tänään "Viimeksi lisätyt": the small thumbnail shows the photo on the light panel when there is one.
 
 ### Copy (Finnish)
-"Vaihda kuva", "Lisää kuva", "Ota uusi kuva", "Valitse kuvista", "Poista kuva", toast "Kuva vaihdettu",
-"Kuva poistettu" with Kumoa (restores the previous photo path), error "Kuvaa ei voitu tallentaa. Yritä
-uudelleen."
+"Vaihda kuva", "Lisää kuva", "Ota uusi kuva", "Valitse kuvista", "Poista kuva"; toast "Kuva vaihdettu"
+(no Kumoa); toast "Kuva poistettu" with Kumoa, which puts the removed photo back; error "Kuvaa ei voitu
+tallentaa. Yritä uudelleen."
 
 ### Testing
 - Deno: reader parses `photo_page_url` (https only, no credentials) and `label_box` (four numbers 0–1, w and
