@@ -625,6 +625,54 @@ describe('Pairing screen', () => {
     });
   });
 
+  describe('with the on-screen keyboard up', () => {
+    const tight = (c: HTMLElement) => c.querySelector('.chat')!.classList.contains('keyboard');
+    /** A visible area that can shrink, as it does on a phone when the keyboard opens. */
+    function withViewport() {
+      const vv = Object.assign(new EventTarget(), { height: window.innerHeight });
+      Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
+      return { resize: (h: number) => { vv.height = h; vv.dispatchEvent(new Event('resize')); } };
+    }
+    function touchDevice(coarse: boolean) {
+      const real = window.matchMedia;
+      window.matchMedia = vi.fn((q: string) => ({ matches: coarse && q.includes('coarse'), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+      return () => { window.matchMedia = real; };
+    }
+    afterEach(() => { Object.defineProperty(window, 'visualViewport', { value: undefined, configurable: true }); });
+
+    it('the message field sits close above the keyboard, and goes back when the keyboard leaves', async () => {
+      const vv = withViewport();
+      const { container } = render(Pairing);
+      expect(tight(container)).toBe(false);
+      vv.resize(window.innerHeight - 336);
+      await tick();
+      expect(tight(container)).toBe(true);
+      vv.resize(window.innerHeight);
+      await tick();
+      expect(tight(container)).toBe(false);
+    });
+
+    it('on a touch screen it tightens as soon as the field is tapped, before the keyboard has finished rising', async () => {
+      const restore = touchDevice(true);
+      try {
+        const { container } = render(Pairing);
+        await fireEvent.focus(field());
+        expect(tight(container)).toBe(true);
+        await fireEvent.blur(field());
+        expect(tight(container)).toBe(false);
+      } finally { restore(); }
+    });
+
+    it('with a mouse, focusing the field changes nothing', async () => {
+      const restore = touchDevice(false);
+      try {
+        const { container } = render(Pairing);
+        await fireEvent.focus(field());
+        expect(tight(container)).toBe(false);
+      } finally { restore(); }
+    });
+  });
+
   describe('offline', () => {
     it('disables the field and the questions and says the chat needs a connection', async () => {
       h.offline.set(true);
