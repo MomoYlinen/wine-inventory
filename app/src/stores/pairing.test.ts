@@ -13,23 +13,28 @@ const card = (id: string): PairingCard => ({
 });
 
 type On = (e: PairingEvent) => void;
-interface Call { message: string; conversationId: string | null; on: On; signal?: AbortSignal; resolve(): void; reject(e: unknown): void }
+interface Call { message: string; conversationId: string | null; on: On; signal?: AbortSignal; photo?: Blob | null; resolve(): void; reject(e: unknown): void }
 
 /** A fake pairing the test drives: each call is recorded and stays open until the test settles it. */
 function setup() {
   const calls: Call[] = [];
-  const pairing = vi.fn((message: string, conversationId: string | null, on: On, signal?: AbortSignal) =>
-    new Promise<void>((resolve, reject) => { calls.push({ message, conversationId, on, signal, resolve, reject }); }));
-  const store = createPairing({ pairing });
+  const pairing = vi.fn((message: string, conversationId: string | null, on: On, signal?: AbortSignal, photo?: Blob | null) =>
+    new Promise<void>((resolve, reject) => { calls.push({ message, conversationId, on, signal, photo, resolve, reject }); }));
+  const created: string[] = [];
+  const revoked: string[] = [];
+  const urls = { create: vi.fn(() => { const u = `blob:${created.length + 1}`; created.push(u); return u; }), revoke: (u: string) => { revoked.push(u); } };
+  const store = createPairing({ pairing }, urls);
   const turns = () => get(store.chat).turns;
   const last = () => turns()[turns().length - 1];
-  return { ...store, calls, pairing, turns, last, busy: () => get(store.chat).busy };
+  return { ...store, calls, pairing, urls, created, revoked, turns, last, busy: () => get(store.chat).busy };
 }
+
+const jpeg = () => new Blob(['x'], { type: 'image/jpeg' });
 
 describe('pairing store', () => {
   it('starts empty and idle', () => {
     const s = setup();
-    expect(get(s.chat)).toEqual({ turns: [], busy: false });
+    expect(get(s.chat)).toEqual({ turns: [], busy: false, photosLeft: 4 });
   });
 
   describe('send', () => {
@@ -208,10 +213,10 @@ describe('pairing store', () => {
       expect(signal.aborted).toBe(false);
       s.reset();
       expect(signal.aborted).toBe(true);
-      expect(get(s.chat)).toEqual({ turns: [], busy: false });
+      expect(get(s.chat)).toEqual({ turns: [], busy: false, photosLeft: 4 });
       s.calls[1].reject(signal.reason ?? new Error('aborted'));
       await p;
-      expect(get(s.chat)).toEqual({ turns: [], busy: false });
+      expect(get(s.chat)).toEqual({ turns: [], busy: false, photosLeft: 4 });
 
       void s.send('uusi');
       expect(s.calls[2].conversationId).toBeNull();
@@ -233,6 +238,112 @@ describe('pairing store', () => {
       await vi.waitFor(() => expect(s.busy()).toBe(false));
       void s.send('kolmas');
       expect(s.calls[2].conversationId).toBe('fresh');
+    });
+  });
+  describe('photos', () => {
+    it('send with only a photo adds a busy turn with a url and sends the blob', () => {
+      const s = setup();
+      const photo = jpeg();
+      void s.send('', photo);
+      expect(s.calls).toHaveLength(1);
+      expect(s.calls[0].message).toBe('');
+      expect(s.calls[0].photo).toBe(photo);
+      expect(s.last()).toMatchObject({ question: '', busy: true, photo: { blob: photo, url: 'blob:1' }, status: { text: 'Lähetän kuvaa', more: '', done: false } });
+    });
+    it('a turn without a photo has photo null and no api photo', () => {
+      const s = setup();
+      void s.send('q');
+      expect(s.last().photo).toBeNull();
+      expect(s.calls[0].photo).toBeNull();
+    });
+    it('still ignores blank text without a photo, and over-long text with one (no url created)', async () => {
+      const s = setup();
+      await s.send('  ');
+      await s.send('x'.repeat(501), jpeg());
+      expect(s.pairing).not.toHaveBeenCalled();
+      expect(s.urls.create).not.toHaveBeenCalled();
+      expect(s.turns()).toEqual([]);
+    });
+    it('scan says Katson kuvaa on a photo turn only; the other phases are unchanged', () => {
+      const s = setup();
+      void s.send('q', jpeg());
+      const on = s.calls[0].on;
+      on({ type: 'status', phase: 'scan', total: 42 });
+      expect(s.last().status).toEqual({ text: 'Katson kuvaa', more: '', done: false });
+      on({ type: 'status', phase: 'details', names: ['A', 'B'], more: 3 });
+      expect(s.last().status).toEqual({ text: 'Katson tarkemmin: A, B', more: '+3', done: false });
+      on({ type: 'status', phase: 'web' });
+      expect(s.last().status).toEqual({ text: 'Etsin tietoa ruokalajista', more: '', done: false });
+      on({ type: 'status', phase: 'done', total: 42, looked: 2 });
+      expect(s.last().status).toEqual({ text: 'Kävin läpi 42 viiniä, joista 2 tarkemmin', more: '', done: true });
+    });
+    it('retry sends the same blob, keeps the url and shows Lähetän kuvaa again', async () => {
+      const s = setup();
+      const photo = jpeg();
+      const p = s.send('q', photo);
+      s.calls[0].on({ type: 'status', phase: 'scan', total: 3 });
+      s.calls[0].reject(new AppError('network'));
+      await p;
+      expect(s.last().status).toEqual({ text: 'Katson kuvaa', more: '', done: false });
+      void s.retry();
+      expect(s.calls[1].photo).toBe(photo);
+      expect(s.last().photo).toEqual({ blob: photo, url: 'blob:1' });
+      expect(s.last().status).toEqual({ text: 'Lähetän kuvaa', more: '', done: false });
+      expect(s.created).toEqual(['blob:1']);
+      expect(s.revoked).toEqual([]);
+    });
+    it('photosLeft: a busy or finished photo turn takes one, a failed one does not, a successful retry does', async () => {
+      const s = setup();
+      const left = () => get(s.chat).photosLeft;
+      expect(left()).toBe(4);
+      const p = s.send('q', jpeg());
+      expect(left()).toBe(3);
+      s.calls[0].reject(new AppError('network'));
+      await p;
+      expect(left()).toBe(4);
+      const r = s.retry();
+      expect(left()).toBe(3);
+      s.calls[1].on({ type: 'done', conversationId: 'c' });
+      s.calls[1].resolve();
+      await r;
+      expect(left()).toBe(3);
+      const t = s.send('ilman kuvaa');
+      s.calls[2].on({ type: 'done', conversationId: 'c' });
+      s.calls[2].resolve();
+      await t;
+      expect(left()).toBe(3);
+    });
+    it('with no photos left, a photo send does nothing but a text send goes through', async () => {
+      const s = setup();
+      for (let i = 0; i < 4; i++) {
+        const p = s.send(`q${i}`, jpeg());
+        s.calls[i].on({ type: 'done', conversationId: 'c' });
+        s.calls[i].resolve();
+        await p;
+      }
+      expect(get(s.chat).photosLeft).toBe(0);
+      await s.send('teksti', jpeg());
+      expect(s.pairing).toHaveBeenCalledTimes(4);
+      expect(s.created).toHaveLength(4);
+      void s.send('teksti');
+      expect(s.pairing).toHaveBeenCalledTimes(5);
+      expect(s.calls[4].photo).toBeNull();
+    });
+    it('reset revokes every url once and gives the photos back', async () => {
+      const s = setup();
+      let p = s.send('a', jpeg());
+      s.calls[0].on({ type: 'done', conversationId: 'c' });
+      s.calls[0].resolve();
+      await p;
+      p = s.send('b', jpeg());
+      s.calls[1].reject(new AppError('network'));
+      await p;
+      void s.send('c');
+      s.reset();
+      expect(s.revoked.sort()).toEqual(['blob:1', 'blob:2']);
+      expect(get(s.chat).photosLeft).toBe(4);
+      s.reset();
+      expect(s.revoked).toHaveLength(2);
     });
   });
 });

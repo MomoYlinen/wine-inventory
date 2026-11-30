@@ -7,7 +7,7 @@ import { cardName } from '../lib/pairingWords';
 import type { Turn, TurnError } from '../stores/pairing';
 
 const h = vi.hoisted(() => ({
-  chat: null as unknown as Writable<{ turns: Turn[]; busy: boolean }>,
+  chat: null as unknown as Writable<{ turns: Turn[]; busy: boolean; photosLeft: number }>,
   offline: null as unknown as Writable<boolean>,
   send: vi.fn(),
   retry: vi.fn(),
@@ -17,7 +17,7 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock('../stores/pairing', async () => {
   const { writable } = await import('svelte/store');
-  h.chat = writable({ turns: [], busy: false });
+  h.chat = writable({ turns: [], busy: false, photosLeft: 4 });
   return { MAX_QUESTION: 500, pairing: { chat: { subscribe: h.chat.subscribe }, send: h.send, retry: h.retry, reset: h.reset } };
 });
 vi.mock('../stores/wines', async () => {
@@ -34,7 +34,7 @@ const QUESTIONS = ['Mitä grilliruoalle?', 'Mikä pitäisi juoda pian?', 'Kevyt 
 let nextId = 1;
 function turn(over: Partial<Turn> = {}): Turn {
   return {
-    id: nextId++, question: demo.question, status: null, text: '', cards: null, followUps: [], error: null, busy: false,
+    id: nextId++, question: demo.question, photo: null, status: null, text: '', cards: null, followUps: [], error: null, busy: false,
     ...over,
   };
 }
@@ -44,7 +44,7 @@ const finished = (set = demo, over: Partial<Turn> = {}) => turn({
 });
 const failed = (error: TurnError, over: Partial<Turn> = {}) => turn({ error, ...over });
 function setTurns(turns: Turn[]) {
-  h.chat.set({ turns, busy: turns.some((t) => t.busy) });
+  h.chat.set({ turns, busy: turns.some((t) => t.busy), photosLeft: 4 });
 }
 const field = () => screen.getByRole('textbox', { name: 'Viesti' }) as HTMLTextAreaElement;
 const sendButton = () => screen.getByRole('button', { name: 'Lähetä' }) as HTMLButtonElement;
