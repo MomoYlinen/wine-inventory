@@ -68,8 +68,8 @@ Look: **B "studio"** (user's choice over A "framed on the colour"): a light pane
   in the wine-type colour along its bottom edge. Back button and stock pill use light glass with dark text.
 - `web` photo: shown whole (contain), about 300 px tall, blended into the panel (`mix-blend-mode: multiply`,
   so a white background disappears), no drop shadow (it would outline the photo's rectangle).
-  As the page scrolls, the `web` photo sinks a little behind the page (3rem by the time half the hero is
-  gone), grows to 1.04 and tips 2° around its base: a CSS scroll-driven animation (`view-timeline` on the
+  As the page scrolls, the `web` photo sinks a little behind the page (2rem by the time half the hero is
+  gone), grows to 1.04 and tips 2° around its floor line: a CSS scroll-driven animation (`view-timeline` on the
   hero), transform only. Without support (iOS < 26) or with reduced motion it stays still. `own` photos and
   the colour hero do not move.
 - `own` photo: a 204 × 252 card (radius 14, cover) with a shadow.
@@ -83,6 +83,8 @@ Look: **B "studio"** (user's choice over A "framed on the colour"): a light pane
   the stock pill stays; the vintage moves from the large numerals into the line under the name
   ("2019 · Saint-Émilion Grand Cru"). Tiles without a photo are unchanged (colour + numerals).
 - Tänään "Viimeksi lisätyt": the small thumbnail shows the photo on the light panel when there is one.
+- In both, a `web` photo takes the full height of its panel (contained, never cropped): the studio cut-outs
+  carry their own margin (bottle 900 of 1100 px), so the bottle fills the tile without touching its edges.
 
 ### Copy (Finnish)
 "Vaihda kuva", "Lisää kuva", "Ota uusi kuva", "Valitse kuvista", "Poista kuva"; toast "Kuva vaihdettu"

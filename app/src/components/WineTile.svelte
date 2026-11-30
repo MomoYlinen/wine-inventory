@@ -66,8 +66,10 @@
   /* A wine with a photo: the light studio panel instead of the type colour. */
   .art.studio { background: linear-gradient(180deg, var(--studio-a), var(--studio-b)); display: flex; align-items: center; justify-content: center; }
   .art img { display: block; }
-  /* a product shot: shown whole; multiply lets its white background melt into the panel */
-  .art img.web { height: 9.375rem; max-width: 86%; object-fit: contain; mix-blend-mode: multiply; }
+  /* A product shot: shown whole; multiply lets its white background melt into the panel. It takes the full
+     height of the block: a studio cut-out has its own margin (the bottle is 900 of 1100 px, with the shadow
+     and reflection below it), so the bottle still clears the edges, and a photo fetched by URL is never cropped. */
+  .art img.web { height: 100%; max-width: 100%; object-fit: contain; mix-blend-mode: multiply; }
   /* the member's own (cropped) picture: fills the block */
   .art img.own { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .wm { position: absolute; right: -1rem; bottom: -1.875rem; opacity: 0.16; }

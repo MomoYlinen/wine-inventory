@@ -388,15 +388,19 @@
      No drop shadow: a real photo has no transparency, so the shadow would outline its rectangle. */
   .hero img.web { height: 18.75rem; max-width: 80%; object-fit: contain; mix-blend-mode: multiply; }
   /* Scroll: as the hero scrolls away, the product shot sinks a little behind the page (parallax), grows a
-     touch and tips, pivoting near its base; its baked-in shadow moves with it. Scroll-driven, so it runs on the
-     compositor with no script. Without support (iOS < 26) or with reduced motion it stays still.
+     touch and tips, pivoting on its floor line; its baked-in shadow moves with it. Scroll-driven, so it runs on
+     the compositor with no script. Without support (iOS < 26) or with reduced motion it stays still.
+     Studio shots stand on a floor line at 91 % of the canvas (y 1000 of 1100), about 2.6rem above the hero's
+     bottom edge: the 2rem sink keeps the bottle above the stripe and only the faint reflection goes behind it.
+     The timeline is named on the hero because the hero's overflow: hidden makes it a scroll container, so a
+     plain view() on the photo would follow the hero instead of the page (.scroll in App.svelte).
      Multiply stays: studio cut-outs are transparent, but photos fetched later by URL still have a white
      background, which the blend hides even while the photo turns. */
   @supports (animation-timeline: view()) {
     @media (prefers-reduced-motion: no-preference) {
       .hero.studio { view-timeline: --hero block; }
       .hero img.web {
-        transform-origin: 50% 85%;
+        transform-origin: 50% 91%;
         animation: bottle-drift linear both;
         animation-timeline: --hero;
         /* done by the time half the hero has scrolled away: short pages scroll only ~120 px */
@@ -405,7 +409,7 @@
     }
   }
   @keyframes bottle-drift {
-    to { transform: translateY(3rem) scale(1.04) rotate(-2deg); }
+    to { transform: translateY(2rem) scale(1.04) rotate(-2deg); }
   }
   /* the member's own (cropped) picture: a card */
   .hero img.own { width: 12.75rem; height: 15.75rem; object-fit: cover; border-radius: 0.875rem; box-shadow: 0 0.875rem 1.875rem rgba(0, 0, 0, 0.22); transform: translateY(0.25rem); }
