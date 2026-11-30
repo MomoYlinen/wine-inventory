@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { REST, ZOOM, bottleFrom, dragFrame, onScreen, riseIn, startFrame, zoomIn, zoomOut } from './zoom';
+import { REST, ZOOM, bottleFrom, dragFrame, onScreen, preferSource, riseIn, startFrame, zoomIn, zoomOut } from './zoom';
 
 const view = { w: 390, h: 844 };
 const nums = (s: string) => (s.match(/-?\d+(\.\d+)?(e[-+]?\d+)?/gi) ?? []).map(Number);
@@ -174,6 +174,22 @@ describe('zoom open and close', () => {
     expect(art.style.visibility).toBe('hidden');
     layerRuns(layer).at(-1)!.anim.done();
     expect(art.style.visibility).toBe('');
+  });
+
+  it('opens from the element that was tapped when the wine is on screen twice, and closes back into it', () => {
+    const { layer } = scene();
+    const base = document.querySelector('.base')!;
+    base.insertAdjacentHTML('beforeend', '<div class="shelf" data-zoom-id="w1"><img></div>');
+    const [first, second] = [...document.querySelectorAll<HTMLElement>('[data-zoom-id="w1"]')];
+    rect(second, 200, 500, 104, 136);
+    preferSource(first);
+    zoomIn(layer, { id: 'w1' });
+    layerRuns(layer)[0].anim.done();
+    expect(first.style.visibility).toBe('hidden');
+    expect(second.style.visibility).toBe('');
+    zoomOut(layer);
+    layerRuns(layer).at(-1)!.anim.done();
+    expect(first.style.visibility).toBe('');
   });
 
   // ---- Opened from a Viiniapuri card: the chat is the screen below ----
