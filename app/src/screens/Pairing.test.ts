@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import type { Writable } from 'svelte/store';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { demo, none, worst } from '../fixtures/pairing';
 import { cardName } from '../lib/pairingWords';
 import type { Turn, TurnError } from '../stores/pairing';
@@ -48,6 +48,22 @@ function setTurns(turns: Turn[]) {
 }
 const field = () => screen.getByRole('textbox', { name: 'Viesti' }) as HTMLTextAreaElement;
 const sendButton = () => screen.getByRole('button', { name: 'Lähetä' }) as HTMLButtonElement;
+/** Lets every queued microtask (and so every stand-in animation) finish. */
+const settle = () => new Promise((r) => setTimeout(r));
+/** Calls to Element.prototype.animate made while `run` goes on: the element and its keyframes and options. */
+async function animations(run: () => Promise<void>) {
+  const animate = vi.spyOn(Element.prototype, 'animate');
+  try {
+    await run();
+    return animate.mock.calls.map((call, n) => ({
+      el: animate.mock.contexts[n] as Element,
+      frames: call[0] as Keyframe[],
+      options: call[1] as KeyframeAnimationOptions,
+    }));
+  } finally {
+    animate.mockRestore();
+  }
+}
 
 describe('Pairing screen', () => {
   beforeEach(() => {
@@ -317,7 +333,7 @@ describe('Pairing screen', () => {
     it('"Uusi keskustelu" while waiting removes the placeholders at once, without their fade', async () => {
       setTurns([busy()]);
       const { container } = render(Pairing);
-      await new Promise((r) => setTimeout(r)); // let the placeholders' fade-in finish first
+      await settle(); // let the placeholders' fade-in finish first
       const animate = vi.spyOn(Element.prototype, 'animate');
       setTurns([]);
       await tick();
@@ -340,6 +356,136 @@ describe('Pairing screen', () => {
       expect(old?.textContent).toBe('Käyn läpi kellarin 62 viiniä');
       await vi.waitFor(() => expect(screen.getByRole('status').textContent).not.toContain('Käyn läpi'));
       expect(screen.getByRole('status').textContent).toContain('Katson tarkemmin: Beaucastel, Riscal');
+    });
+  });
+
+  describe('a wait that ends in an error', () => {
+    it('puts the error box under the status line while the placeholders fade out of the flow, then nothing else', async () => {
+      const t = turn({ busy: true, status: { text: 'Käyn läpi kellarin 62 viiniä', more: '', done: false } });
+      setTurns([t]);
+      const { container } = render(Pairing);
+      setTurns([{ ...t, busy: false, error: 'chat_failed' }]);
+      await tick();
+      expect(container.querySelector('.err')).toBeTruthy();
+      const leaving = [...container.querySelectorAll('.slot, .cards')] as HTMLElement[];
+      expect(leaving).toHaveLength(2);
+      for (const el of leaving) expect(el.style.position).toBe('absolute');
+      await vi.waitFor(() => expect(container.querySelectorAll('.slot, .cards, .ph-card, .ph-line')).toHaveLength(0));
+      expect(container.querySelector('.status')!.nextElementSibling!.classList.contains('err')).toBe(true);
+    });
+
+    it('a retry while they still fade brings them back into the flow', async () => {
+      const t = turn({ busy: true, status: { text: 'Käyn läpi kellarin 62 viiniä', more: '', done: false } });
+      setTurns([t]);
+      const { container } = render(Pairing);
+      await settle();
+      // Animations that never end, so the fading blocks are still there to be taken back.
+      const held = { cancel() {}, finish() {}, playState: 'running', currentTime: 0, onfinish: null, effect: null };
+      const animate = vi.spyOn(Element.prototype, 'animate').mockImplementation(() => held as unknown as Animation);
+      try {
+        setTurns([{ ...t, busy: false, error: 'chat_failed' }]);
+        await settle();
+        const slot = container.querySelector('.slot') as HTMLElement;
+        expect(slot.style.position).toBe('absolute');
+        setTurns([{ ...t, status: null }]);
+        await settle();
+        expect(container.querySelector('.slot')).toBe(slot);
+        expect(slot.style.position).toBe('');
+        expect((container.querySelector('.cards') as HTMLElement).style.position).toBe('');
+      } finally {
+        animate.mockRestore();
+      }
+    });
+
+    it('a turn that ends without cards and without an error lets them fade in the flow', async () => {
+      const t = turn({ busy: true, text: none.answer });
+      setTurns([t]);
+      const { container } = render(Pairing);
+      setTurns([{ ...t, cards: [], busy: false }]);
+      await tick();
+      expect((container.querySelector('.cards') as HTMLElement).style.position).toBe('');
+    });
+  });
+
+  describe('entrances', () => {
+    it('reopening the chat does not replay what is already there', async () => {
+      setTurns([failed('chat_cut', { text: 'Picanhan rasvainen' }), finished(demo), finished(worst)]);
+      const calls = await animations(async () => {
+        render(Pairing);
+        await settle();
+      });
+      const replayed = calls.filter((c) => c.el.closest('.me, .status, .slot, .cards, .err, .chips'));
+      expect(replayed).toEqual([]);
+    });
+
+    it('a new turn and its answer still enter', async () => {
+      setTurns([finished()]);
+      const { container } = render(Pairing);
+      await settle();
+      const t = turn({ busy: true, status: { text: 'Käyn läpi kellarin 62 viiniä', more: '', done: false } });
+      const calls = await animations(async () => {
+        setTurns([finished(), t]);
+        await settle();
+        setTurns([finished(), { ...t, text: 'Picanhan', cards: demo.cards, followUps: demo.followUps, busy: false }]);
+        await settle();
+      });
+      const moved = (sel: string) => calls.some((c) => c.el.matches(sel));
+      expect(container.querySelectorAll('.me')).toHaveLength(2);
+      for (const sel of ['.me', '.status', '.ph-card', '.land', '.chip', '.text']) expect(moved(sel), sel).toBe(true);
+    });
+
+    it('the first words show only after the text placeholder has faded (opacity only)', async () => {
+      const t = turn({ busy: true });
+      setTurns([t]);
+      render(Pairing);
+      await settle();
+      const calls = await animations(async () => {
+        setTurns([{ ...t, text: 'Picanhan' }]);
+        await settle();
+      });
+      const text = calls.filter((c) => c.el.matches('.text'));
+      // Svelte waits out a delay with an animation of that length before the fade itself.
+      expect(text[0].options.duration).toBe(150);
+      expect(text.flatMap((c) => c.frames).some((f) => 'transform' in f)).toBe(false);
+      expect(text.flatMap((c) => c.frames).some((f) => Number(f.opacity) < 1)).toBe(true);
+    });
+
+    describe('with reduced motion', () => {
+      const realMatchMedia = window.matchMedia;
+      beforeEach(() => {
+        window.matchMedia = vi.fn((q: string) => ({
+          matches: q.includes('prefers-reduced-motion: reduce'),
+          media: q,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        })) as unknown as typeof window.matchMedia;
+      });
+      afterEach(() => {
+        window.matchMedia = realMatchMedia;
+      });
+
+      it('everything only fades: no keyframe moves or scales anything', async () => {
+        setTurns([finished()]);
+        render(Pairing);
+        await settle();
+        const t = turn({ busy: true, status: { text: 'Käyn läpi kellarin 62 viiniä', more: '', done: false } });
+        const calls = await animations(async () => {
+          setTurns([finished(), t]);
+          await settle();
+          setTurns([finished(), { ...t, status: { text: 'Katson tarkemmin: Beaucastel', more: '', done: false } }]);
+          await settle();
+          setTurns([finished(), { ...t, status: { text: 'Kävin läpi 62 viiniä', more: '', done: true }, text: 'Picanhan' }]);
+          await settle();
+          setTurns([finished(), { ...t, status: { text: 'Kävin läpi 62 viiniä', more: '', done: true }, text: 'Picanhan', cards: demo.cards, followUps: demo.followUps, busy: false }]);
+          await settle();
+        });
+        expect(calls.some((c) => c.el.matches('.me'))).toBe(true);
+        expect(calls.some((c) => c.el.matches('.land'))).toBe(true);
+        const moving = calls.filter((c) => c.frames.some((f) => 'transform' in f));
+        expect(moving.map((c) => c.el.className)).toEqual([]);
+        // and no delay before the first words: they are there with the text
+        expect(calls.some((c) => c.el.matches('.text'))).toBe(false);
+      });
     });
   });
 
@@ -436,6 +582,16 @@ describe('Pairing screen', () => {
       await fireEvent.input(field(), { target: { value: 'Entä huomenna?' } });
       await fireEvent.click(sendButton());
       await tick();
+      expect(s.top).toBe(1000);
+    });
+
+    it('"Yritä uudelleen" goes to the end too', async () => {
+      setTurns([finished(), failed('chat_cut')]);
+      const { container } = render(Pairing);
+      const s = sizes(container, { top: 100, client: 500 });
+      await fireEvent.click(screen.getByRole('button', { name: 'Yritä uudelleen' }));
+      await tick();
+      expect(h.retry).toHaveBeenCalledTimes(1);
       expect(s.top).toBe(1000);
     });
 

@@ -7,7 +7,7 @@
 
 <script lang="ts">
   import { cubicBezier } from 'motion';
-  import { tick } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import type { TransitionConfig } from 'svelte/transition';
   import PairingCard from '../components/PairingCard.svelte';
@@ -45,6 +45,11 @@
     void tick().then(toEnd); // sending always goes to the end, wherever the member had scrolled
   }
 
+  function retry(): void {
+    void pairing.retry();
+    void tick().then(toEnd); // like a send
+  }
+
   function submit(): void {
     if (!canSend) return;
     const text = draft;
@@ -73,9 +78,18 @@
   /** Placeholders for this many cards are shown while the answer is on its way. */
   const PLACEHOLDERS = 3;
 
+  // The chat layer is created each time the chat opens, with the conversation still there: what was already
+  // on screen does not enter again. Entrances count from the first update after the screen has rendered.
+  let opened = false;
+  onMount(() => void tick().then(() => (opened = true)));
+  type Direction = { direction?: 'in' | 'out' | 'both' };
+  const NONE: TransitionConfig = { duration: 0 };
+  const alreadyThere = (dir?: Direction) => dir?.direction === 'in' && !opened;
+
   type Drift = { y?: string; scale?: number; duration?: number; delay?: number };
   /** Fades while moving from `y` below (or above, when negative) and growing from `scale`. */
-  function drift(_node: Element, { y = '0rem', scale = 1, duration = 200, delay = 0 }: Drift = {}): TransitionConfig {
+  function drift(_node: Element, { y = '0rem', scale = 1, duration = 200, delay = 0 }: Drift = {}, dir?: Direction): TransitionConfig {
+    if (alreadyThere(dir)) return NONE;
     const still = prefersReducedMotion();
     return {
       duration, delay, easing: easeOut,
@@ -83,8 +97,39 @@
     };
   }
   /** The app's plain fade, optionally after a delay. */
-  function fadeAfter(node: Element, { duration = 150, delay = 0 }: { duration?: number; delay?: number } = {}): TransitionConfig {
+  function fadeAfter(node: Element, { duration = 150, delay = 0 }: { duration?: number; delay?: number } = {}, dir?: Direction): TransitionConfig {
+    if (alreadyThere(dir)) return NONE;
     return { ...fade(node, { duration }), delay };
+  }
+  /** The first words wait for the text placeholder's 150 ms fade, then show (linear, opacity only). */
+  function reveal(_node: Element, _p: unknown = {}, dir?: Direction): TransitionConfig {
+    if (alreadyThere(dir) || prefersReducedMotion()) return NONE;
+    return { delay: 150, duration: 150, css: (t) => `opacity: ${t}` };
+  }
+  /**
+   * Placeholders a failed wait leaves behind: they step out of the flow where they are and fade there, so the
+   * error box takes their place at once under the status line and nothing moves. Otherwise a plain fade in place.
+   */
+  function fadeAside(node: Element, { aside = false }: { aside?: boolean } = {}): TransitionConfig {
+    if (aside && node instanceof HTMLElement) {
+      // Measured now, placed once every block leaving in this update has been measured: the text slot stepping
+      // out first must not move the cards before they are measured. Still before the next paint.
+      const { offsetTop, offsetLeft, offsetWidth, offsetHeight } = node;
+      queueMicrotask(() => {
+        if (!node.inert) return; // taken back (a quick retry) before it was placed
+        Object.assign(node.style, {
+          position: 'absolute', margin: '0',
+          top: `${offsetTop}px`, left: `${offsetLeft}px`, width: `${offsetWidth}px`, height: `${offsetHeight}px`,
+        });
+      });
+    }
+    return fade(node, { duration: 150 });
+  }
+  const ASIDE = ['position', 'margin', 'top', 'left', 'width', 'height'];
+  /** A block taken back while it fades aside (a quick retry) returns to the flow. Nothing to animate. */
+  function backInFlow(node: Element): TransitionConfig {
+    if (node instanceof HTMLElement) for (const p of ASIDE) node.style.removeProperty(p);
+    return NONE;
   }
   /** The status text that is being replaced rises out; screen readers stop hearing it at once. */
   function statusOut(node: Element): TransitionConfig {
@@ -194,18 +239,18 @@
           </div>
         {/if}
         {#if turn.text || turn.busy}
-          <div class="slot" class:hold={turn.busy || held.has(turn.id)}>
+          <div class="slot" class:hold={turn.busy || held.has(turn.id)} in:backInFlow out:fadeAside={{ aside: !!turn.error }}>
             {#if turn.busy && !turn.text}
               <div class="ph-text" aria-hidden="true" in:fadeAfter|global={{ duration: 200, delay: AFTER_BUBBLE }} out:fadeAfter>
                 <span class="sh ph-line"></span><span class="sh ph-line"></span><span class="sh ph-line"></span>
               </div>
             {/if}
-            {#if turn.text}<p class="text">{turn.text}</p>{/if}
+            {#if turn.text}<p class="text" in:reveal>{turn.text}</p>{/if}
           </div>
         {/if}
         <!-- Each card lands in its placeholder's place; placeholders no card needs fade, then their space closes. -->
         {#if waiting(turn) || (turn.cards && turn.cards.length > 0)}
-          <div class="cards">
+          <div class="cards" in:backInFlow out:fadeAside={{ aside: !!turn.error }}>
             {#each slots(turn) as i (i)}
               {#if turn.cards?.[i] || waiting(turn)}
                 <div class="cell">
@@ -228,10 +273,10 @@
           </div>
         {/if}
         {#if turn.error}
-          <div class="err">
+          <div class="err" in:fadeAfter={{ duration: 200 }}>
             <span>{errorText(turn.error)}</span>
             {#if turn === last && RETRYABLE.has(turn.error)}
-              <button class="retry" disabled={blocked} onclick={() => void pairing.retry()}>Yritä uudelleen</button>
+              <button class="retry" disabled={blocked} onclick={retry}>Yritä uudelleen</button>
             {/if}
           </div>
         {/if}
@@ -310,8 +355,10 @@
     color: var(--fg);
   }
 
-  /* The conversation scrolls under a soft bottom edge; nothing in it shrinks. */
+  /* The conversation scrolls under a soft bottom edge; nothing in it shrinks. It is the positioning parent of
+     placeholders that step out of the flow (fadeAside). */
   .body {
+    position: relative;
     flex: 1 1 0;
     min-height: 0;
     display: flex;
@@ -440,7 +487,9 @@
     from { transform: translateX(-66.6667%); }
     to { transform: none; }
   }
+  /* Positioned, so it is drawn over placeholders that fade beside the flow. */
   .err {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
