@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tiedot card – break test (dev only)</title>
+<style>
+:root{--bg:#F2F2F7;--card:#fff;--fg:#000;--fg2:rgba(60,60,67,.72);--fg3:rgba(60,60,67,.5);--sep:rgba(60,60,67,.16);--ok:#1E7B34}
+:root.dark{--bg:#000;--card:#1C1C1E;--fg:#fff;--fg2:rgba(235,235,245,.72);--fg3:rgba(235,235,245,.5);--sep:rgba(84,84,88,.65);--ok:#30D158}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-system,"SF Pro Text",Inter,system-ui,sans-serif;padding:16px 0 90px}
+.col{margin:0 auto;padding:0 16px}
+.wname{font-size:13px;color:var(--fg3);margin:22px 4px 8px}
+/* ---- the component under test: Tiedot card (after the break-ui fixes) ---- */
+.tcard{background:var(--card);border-radius:18px;padding:14px 16px}
+.tlabel{margin:0 0 6px;font-size:12px;font-weight:600;color:var(--fg3)}
+.blend{display:flex;gap:3px;height:6px;border-radius:999px;overflow:hidden;margin-bottom:8px}
+.grow{display:flex;align-items:baseline;gap:8px;font-size:15px;margin-top:3px}
+.grow .gname{flex:1;min-width:0;overflow-wrap:anywhere}
+.grow .pct{color:var(--fg2);white-space:nowrap;flex-shrink:0;font-variant-numeric:tabular-nums}
+.gsw{width:8px;height:8px;border-radius:50%;flex-shrink:0;align-self:flex-start;margin-top:6px}
+.gsw.none{background:none}
+.more{font:inherit;font-size:15px;font-weight:600;color:var(--fg);background:none;border:0;padding:0;min-height:44px}
+.tnone{margin:0;font-size:14px;color:var(--fg2)}
+.tfoot .done{font-size:13px;color:var(--ok);font-weight:600}
+.tsep{border-top:1px solid var(--sep);margin:12px 0 10px}
+.tval{margin:0;font-size:15px}
+.pchips{display:flex;flex-wrap:wrap;gap:6px}
+.pchip{font-size:13px;padding:4px 10px;border-radius:14px;background:var(--sep);overflow-wrap:anywhere}
+.tfoot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 4px 0;min-height:54px}
+.tfoot .note{font-size:12px;color:var(--fg2);min-width:0}
+.tfoot button{font:inherit;font-size:14px;font-weight:600;color:var(--fg);background:none;border:0;min-height:44px;white-space:nowrap}
+/* ---- test chrome, not part of the design ---- */
+.toggle{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:2px;padding:3px;border-radius:10px;background:#d9d9de;font:13px system-ui;z-index:9}
+.toggle a{padding:6px 10px;border-radius:8px;color:#333;text-decoration:none;white-space:nowrap}
+.toggle a.on{background:#fff;color:#000}
+</style>
+</head>
+<body>
+<div class="col" id="col"></div>
+<nav class="toggle" id="toggle"></nav>
+<script>
+const q = new URLSearchParams(location.search);
+const data = q.get('data') || 'demo';
+const width = +(q.get('w') || 390);
+if (q.get('theme') === 'dark') document.documentElement.classList.add('dark');
+if (q.get('zoom')) document.documentElement.style.fontSize = q.get('zoom') + '%';
+document.getElementById('col').style.width = width + 'px';
+
+const TYPE = { red: '#8E1D3A', white: '#D2DB8E', spark: '#D9B25F', rose: '#F09A8A', orange: '#D9773A', sweet: '#C98A1E' };
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// Segment colours: the type colour, mixed step by step toward a neutral grey.
+// Grey stays visible on both the white and the dark card, and smaller shares recede.
+const GREY = [142, 142, 147];
+function shade(hex, i) {
+  const n = parseInt(hex.slice(1), 16), t = [0, 0.22, 0.44, 0.66][i];
+  const ch = (v, g) => Math.round(v + (g - v) * t);
+  return 'rgb(' + ch(n >> 16, GREY[0]) + ',' + ch((n >> 8) & 255, GREY[1]) + ',' + ch(n & 255, GREY[2]) + ')';
+}
+const fiPct = new Intl.NumberFormat('fi-FI', { maximumFractionDigits: 1 });
+const hasShare = (g) => typeof g.percent === 'number' && isFinite(g.percent) && g.percent > 0;
+const blank = (v) => v == null || String(v).trim() === '';
+const MAX_BAR = 4, MAX_ROWS = 6;
+
+// View model: every guard lives here, so the markup below only prints what exists.
+function tiedotModel(w, showAll) {
+  const grapes = (w.grapes || []).filter((g) => g && !blank(g.grape))
+    .map((g) => ({ name: String(g.grape).trim(), percent: hasShare(g) ? g.percent : null }))
+    .sort((a, b) => (b.percent || 0) - (a.percent || 0));
+  const known = grapes.filter((g) => g.percent != null);
+  const sum = known.reduce((t, g) => t + g.percent, 0);
+  const top = known.slice(0, MAX_BAR);
+  const rest = known.slice(MAX_BAR).reduce((t, g) => t + g.percent, 0) + (sum < 97 ? 100 - sum : 0);
+  const bar = known.length === 0 ? [] : top.map((g, i) => ({ flex: g.percent, color: shade(TYPE[w.cat], i) }))
+    .concat(rest > 0 ? [{ flex: rest, color: 'var(--sep)' }] : []);
+  const rows = grapes.map((g) => {
+    const i = top.indexOf(g);
+    return { name: g.name, pct: g.percent == null ? '' : fiPct.format(g.percent) + ' %', color: bar.length && i >= 0 ? shade(TYPE[w.cat], i) : null };
+  });
+  const seen = new Set();
+  const pairings = (w.pairings || []).map((p) => String(p == null ? '' : p).trim()).filter((p) => {
+    const k = p.toLocaleLowerCase('fi');
+    if (!p || seen.has(k)) return false;
+    seen.add(k); return true;
+  }).map((p) => p.charAt(0).toLocaleUpperCase('fi') + p.slice(1));
+  const style = blank(w.style) ? null : String(w.style).trim();
+  const hasAny = grapes.length > 0 || !!style || pairings.length > 0;
+  const date = blank(w.priceChecked) ? '' : ' · hinta tarkistettu ' + w.priceChecked;
+  return {
+    bar, style, pairings, hasAny, hasGrapes: grapes.length > 0, showSwatches: bar.length > 0,
+    rows: showAll ? rows : rows.slice(0, MAX_ROWS), moreCount: !showAll && rows.length > MAX_ROWS ? rows.length : 0,
+    barLabel: known.map((g) => g.name + ' ' + fiPct.format(g.percent) + ' %').join(', '),
+    foot: !hasAny ? null : w.verified ? { done: '✓ Tarkistettu' + date } : { note: 'Clauden täydentämä' + date }
+  };
+}
+
+function tiedot(w, idx) {
+  const m = tiedotModel(w, !!expanded[idx]);
+  if (!m.hasAny) return '<div class="tcard"><p class="tnone">Tarkempia tietoja ei vielä ole. Pyydä Claudea täydentämään ne.</p></div>';
+  const parts = [];
+  if (m.hasGrapes) {
+    let h = '<p class="tlabel">Rypäleet</p>';
+    if (m.bar.length) h += '<div class="blend" role="img" aria-label="' + esc(m.barLabel) + '">' + m.bar.map((b) => '<span style="flex:' + b.flex + ';background:' + b.color + '"></span>').join('') + '</div>';
+    h += m.rows.map((g) => '<div class="grow">' + (m.showSwatches ? '<span class="gsw' + (g.color ? '' : ' none') + '"' + (g.color ? ' style="background:' + g.color + '"' : '') + '></span>' : '') +
+      '<span class="gname">' + esc(g.name) + '</span>' + (g.pct ? '<span class="pct">' + g.pct + '</span>' : '') + '</div>').join('');
+    if (m.moreCount) h += '<button class="more" data-more="' + idx + '">Näytä kaikki (' + m.moreCount + ')</button>';
+    parts.push(h);
+  }
+  if (m.style) parts.push('<p class="tlabel">Tyyli</p><p class="tval">' + esc(m.style) + '</p>');
+  if (m.pairings.length) parts.push('<p class="tlabel">Sopii ruoalle</p><div class="pchips">' + m.pairings.map((p) => '<span class="pchip">' + esc(p) + '</span>').join('') + '</div>');
+  let h = '<div class="tcard">' + parts.join('<div class="tsep"></div>') + '</div>';
+  if (m.foot) h += '<div class="tfoot">' + (m.foot.done ? '<span class="done">' + esc(m.foot.done) + '</span>' : '<span class="note">' + esc(m.foot.note) + '</span><button>✓ Tiedot oikein</button>') + '</div>';
+  return h;
+}
+const expanded = {};
+
+const demo = [
+  { name: 'Château Laroque 2019', cat: 'red', grapes: [{ grape: 'Merlot', percent: 87 }, { grape: 'Cabernet Franc', percent: 13 }],
+    style: 'Täyteläinen, kuiva, napakat tanniinit', pairings: ['Lammas', 'Ankka', 'Sienet', 'Kovat juustot'], priceChecked: '30.11.2026', verified: false }
+];
+const worst = [
+  { name: '1 · 13 rypälettä, pitkä tyyli, 9 ruokaa (Beaucastel)', cat: 'red',
+    grapes: [['Mourvèdre', 30], ['Grenache', 30], ['Syrah', 10], ['Counoise', 10], ['Cinsault', 5], ['Vaccarèse', 3], ['Terret noir', 3], ['Muscardin', 3], ['Clairette', 2], ['Picpoul', 1], ['Picardan', 1], ['Roussanne', 1], ['Bourboulenc', 1]].map(([grape, percent]) => ({ grape, percent })),
+    style: 'Täyteläinen, mausteinen, maanläheinen, kypsiä tummia marjoja, nahkaa ja garriguea, pitkä jälkimaku',
+    pairings: ['Lammas', 'Villisika', 'Hirvi', 'Haudutetut ruoat', 'Cassoulet', 'Ratatouille', 'Kypsytetyt juustot', 'Tryffelipasta', 'Grillattu munakoiso'], priceChecked: '30.11.2026', verified: false },
+  { name: '2 · vain päärypäle 60 %, tyyli puuttuu, ruoat englanniksi pienellä', cat: 'red',
+    grapes: [{ grape: 'Sangiovese', percent: 60 }], style: null, pairings: ['lamb', 'mushrooms', 'hard cheese'], priceChecked: '30.11.2026', verified: false },
+  { name: '3 · rypäleet ilman prosentteja (oma Crémant)', cat: 'spark',
+    grapes: [{ grape: 'Chardonnay' }, { grape: 'Pinot blanc' }], style: 'Kuiva, raikas', pairings: ['Sushi'], priceChecked: null, verified: false },
+  { name: '4 · osa prosenteista puuttuu, tyhjä ja toistuva ruoka', cat: 'red',
+    grapes: [{ grape: 'Grenache', percent: 60 }, { grape: 'Syrah' }, { grape: 'Mourvèdre' }], style: 'Mausteinen', pairings: ['', 'Grilliruoka', 'Grilliruoka'], priceChecked: '30.11.2026', verified: false },
+  { name: '5 · desimaalit, pitkät nimet, pitkä ruoka, valkoviini', cat: 'white',
+    grapes: [{ grape: 'Riesling', percent: 87.5 }, { grape: 'Muscat Blanc à Petits Grains (myöhäinen sadonkorjuu, osin jalohomeinen)', percent: 12.5 }],
+    style: 'Puolikuiva', pairings: ['Kypsytetyt kovat juustot, kuten Comté ja Gruyère, sekä paahdetut pähkinät', 'Thairuoka'], priceChecked: '30.11.2026', verified: false },
+  { name: '6 · summa 104 %, yksi 0 %', cat: 'red',
+    grapes: [{ grape: 'Merlot', percent: 70 }, { grape: 'Cabernet Franc', percent: 34 }, { grape: 'Petit Verdot', percent: 0 }], style: 'Keskitäyteläinen', pairings: ['Pasta'], priceChecked: '30.11.2026', verified: false },
+  { name: '7 · kaikki tiedot puuttuvat (Pax 2021)', cat: 'orange', grapes: [], style: null, pairings: [], priceChecked: null, verified: false },
+  { name: '8 · jo tarkistettu, hinta on ostohinta', cat: 'rose',
+    grapes: [{ grape: 'Grenache', percent: 70 }, { grape: 'Cinsault', percent: 30 }], style: 'Kuiva, kevyt', pairings: ['Salaatit', 'Tapakset'], priceChecked: null, verified: true }
+];
+const sets = {
+  demo, worst,
+  empty: [{ name: 'tyhjä: ei rypäleitä, ei tyyliä, ei ruokia', cat: 'red', grapes: [], style: '', pairings: [], priceChecked: null, verified: false }],
+  one: [{ name: 'yksi: 100 % yhtä rypälettä, yksi ruoka', cat: 'white', grapes: [{ grape: 'Chardonnay', percent: 100 }], style: 'Kuiva', pairings: ['Kala'], priceChecked: '30.11.2026', verified: false }]
+};
+function draw() { document.getElementById('col').innerHTML = sets[data].map((w, i) => '<p class="wname">' + esc(w.name) + '</p>' + tiedot(w, i)).join(''); }
+draw();
+document.getElementById('col').addEventListener('click', (e) => { const b = e.target.closest('[data-more]'); if (b) { expanded[b.dataset.more] = true; draw(); } });
+document.getElementById('toggle').innerHTML = [['demo', 'Demo data'], ['worst', 'Worst case'], ['empty', 'Empty'], ['one', 'One']].map(([k, l]) => {
+  const p = new URLSearchParams(q); p.set('data', k);
+  return '<a class="' + (k === data ? 'on' : '') + '" href="?' + p + '">' + l + '</a>';
+}).join('');
+</script>
+</body>
+</html>

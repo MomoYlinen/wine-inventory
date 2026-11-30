@@ -1,0 +1,876 @@
+<!doctype html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<title>Viinikellari – prototyyppi</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#1C1C1E}a:hover{color:#000}
+.vk{--bg:#F2F2F7;--card:#fff;--fg:#000;--fg2:rgba(60,60,67,.72);--fg3:rgba(60,60,67,.5);--sep:rgba(60,60,67,.16);--on-bg:#000;--on-fg:#fff;--ok:#1E7B34;--warn:#9A4B00;--star:#B7790F;--scrim:rgba(0,0,0,.2);
+--g-fill:rgba(255,255,255,.42);--g-rim-a:rgba(255,255,255,.95);--g-rim-b:rgba(255,255,255,.25);--g-inner-lo:rgba(0,0,0,.05);--g-shadow:0 8px 28px rgba(0,0,0,.10),0 1px 3px rgba(0,0,0,.06)}
+.vk.dark{--bg:#000;--card:#1C1C1E;--fg:#fff;--fg2:rgba(235,235,245,.72);--fg3:rgba(235,235,245,.5);--sep:rgba(84,84,88,.65);--on-bg:#fff;--on-fg:#000;--ok:#30D158;--warn:#FF9F0A;--star:#FFD60A;--scrim:rgba(0,0,0,.45);
+--g-fill:rgba(120,120,128,.18);--g-rim-a:rgba(255,255,255,.45);--g-rim-b:rgba(255,255,255,.06);--g-inner-lo:rgba(0,0,0,.35);--g-shadow:0 8px 28px rgba(0,0,0,.45),0 1px 3px rgba(0,0,0,.3)}
+@media (prefers-color-scheme: dark){.vk.auto{--bg:#000;--card:#1C1C1E;--fg:#fff;--fg2:rgba(235,235,245,.72);--fg3:rgba(235,235,245,.5);--sep:rgba(84,84,88,.65);--on-bg:#fff;--on-fg:#000;--ok:#30D158;--warn:#FF9F0A;--star:#FFD60A;--scrim:rgba(0,0,0,.45);
+--g-fill:rgba(120,120,128,.18);--g-rim-a:rgba(255,255,255,.45);--g-rim-b:rgba(255,255,255,.06);--g-inner-lo:rgba(0,0,0,.35);--g-shadow:0 8px 28px rgba(0,0,0,.45),0 1px 3px rgba(0,0,0,.3)}}
+.vk{position:relative;width:390px;height:844px;overflow:hidden;border-radius:44px;background:var(--bg);color:var(--fg);font-family:-apple-system,"SF Pro Text",Inter,system-ui,sans-serif;isolation:isolate}
+.vk *{box-sizing:border-box}
+:where(.vk button){font:inherit;color:inherit;cursor:pointer}
+.glass{position:relative;background:var(--g-fill);-webkit-backdrop-filter:blur(10px) saturate(190%) brightness(1.06);backdrop-filter:blur(10px) saturate(190%) brightness(1.06);border:0;box-shadow:inset 0 -1px 1px var(--g-inner-lo),var(--g-shadow)}
+.glass::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;background:linear-gradient(140deg,var(--g-rim-a),var(--g-rim-b) 38%,var(--g-rim-b) 62%,var(--g-rim-a));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+.card{background:var(--card);border-radius:18px}
+.scroll{position:absolute;inset:0;overflow-y:auto;padding:0 16px 40px;scrollbar-width:none}
+.scroll::-webkit-scrollbar{display:none}
+.bar{position:sticky;top:0;z-index:4;margin:0 -16px;padding:54px 16px 12px}
+.bar::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(var(--bg) 30%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);-webkit-mask-image:linear-gradient(#000 55%,transparent);mask-image:linear-gradient(#000 55%,transparent)}
+.chip{border-radius:999px;height:36px;display:inline-flex;align-items:center;gap:7px;padding:0 14px 0 12px;font-size:14px;letter-spacing:-.01em;white-space:nowrap;font-weight:500;color:var(--fg);box-shadow:inset 0 -1px 1px var(--g-inner-lo),0 2px 8px rgba(0,0,0,.08)}
+.chip::after{content:"";position:absolute;inset:-4px 0}
+.cdot{width:9px;height:9px;border-radius:50%;flex-shrink:0;box-shadow:inset 0 0 0 1px rgba(255,255,255,.3)}
+.chip.on{background:var(--on-bg);color:var(--on-fg);font-weight:600;box-shadow:0 3px 10px rgba(0,0,0,.18)}
+.chip.nodot{padding:0 16px}
+.chip.on::before{display:none}
+.list{overflow:hidden}
+.row{width:100%;display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 14px;text-align:left;background:transparent;border:0;position:relative;content-visibility:auto;contain-intrinsic-size:auto 78px}
+.row+.row::after{content:"";position:absolute;top:0;left:70px;right:0;height:1px;background:var(--sep);transform:scaleY(.5)}
+.row:active{background:var(--sep)}
+.row.done{opacity:.5}
+.name{font-size:16px;font-weight:600;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.thumb{width:44px;height:58px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex-shrink:0;box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
+.t-red{background:#8E1D3A;color:#ffd9e2}
+.t-white{background:#D2DB8E;color:#2c3210}
+.art.t-spark,.hero.t-spark,.scard .thumb.t-spark{background-image:radial-gradient(circle at 22% 70%,transparent 4px,rgba(255,255,255,.55) 4.5px,rgba(255,255,255,.55) 6px,transparent 6.5px),radial-gradient(circle at 78% 58%,transparent 6px,rgba(255,255,255,.5) 6.5px,rgba(255,255,255,.5) 8px,transparent 8.5px),radial-gradient(circle at 68% 22%,transparent 3px,rgba(255,255,255,.5) 3.5px,rgba(255,255,255,.5) 5px,transparent 5.5px),radial-gradient(circle at 30% 26%,transparent 2px,rgba(255,255,255,.45) 2.5px,rgba(255,255,255,.45) 3.5px,transparent 4px),radial-gradient(circle at 86% 84%,transparent 2.5px,rgba(255,255,255,.45) 3px,rgba(255,255,255,.45) 4px,transparent 4.5px)}
+.t-spark{background:#D9B25F;color:#3a2608}
+.t-rose{background:#F09A8A;color:#4a1b14}
+.t-orange{background:#D9773A;color:#3a1806}
+.t-sweet{background:#C98A1E;color:#2e1d03}
+.toggle{width:51px;height:31px;border-radius:999px;background:var(--sep);position:relative;border:0;padding:0;flex-shrink:0}
+.toggle span{position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.2);transition:transform 200ms var(--ease-out)}
+.toggle.on{background:#34C759}
+.toggle.on span{transform:translateX(20px)}
+.vk{--ease-out:cubic-bezier(0.23,1,0.32,1);--ease-drawer:cubic-bezier(0.32,0.72,0,1)}
+.vk button:not(.row){transition:transform 160ms var(--ease-out),background-color 150ms ease,color 150ms ease}
+.vk button:not(.row):active{transform:scale(.97)}
+.layer{position:absolute;inset:0;background:var(--bg);transition:transform 380ms var(--ease-drawer),opacity 200ms ease}
+.layer.under{transform:translateX(-25%)}
+.layer.push{z-index:5;box-shadow:-10px 0 30px rgba(0,0,0,.14)}
+@starting-style{.layer.push{transform:translateX(100%)}}
+.layer.push.out{transform:translateX(100%)}
+.layer.modal{z-index:7;transition:transform 500ms var(--ease-drawer),opacity 200ms ease}
+@starting-style{.layer.modal{transform:translateY(100%)}}
+.layer.modal.out{transform:translateY(100%)}
+.step{transition:opacity 200ms var(--ease-out)}
+@starting-style{.step{opacity:0}}
+.reading-photo{position:relative;overflow:hidden}
+.reading-photo::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.38) 50%,transparent 70%);transform:translateX(-100%);animation:vk-sweep 1.4s linear infinite}
+@keyframes vk-sweep{to{transform:translateX(100%)}}
+.toast{position:absolute;left:16px;right:16px;top:54px;z-index:9;border-radius:18px;padding:13px 16px;font-size:15px;font-weight:500;display:flex;gap:10px;align-items:center;--g-fill:var(--card);opacity:0;transform:translateY(-140%);pointer-events:none;transition:opacity 400ms ease,transform 400ms ease}
+.toast.show{opacity:1;transform:translateY(0);pointer-events:auto}
+.scrim{opacity:0;pointer-events:none;transition:opacity 300ms var(--ease-out);z-index:8}
+.scrim.show{opacity:1;pointer-events:auto}
+.menu{position:absolute;top:104px;right:16px;width:232px;z-index:9;border-radius:22px;padding:6px;--g-fill:var(--card);transform-origin:top right;opacity:0;transform:scale(.95);pointer-events:none;transition:opacity 200ms var(--ease-out),transform 200ms var(--ease-out)}
+.menu.open{opacity:1;transform:none;pointer-events:auto}
+.menu-item{width:100%;min-height:44px;display:flex;align-items:center;padding:0 14px;border:0;border-radius:16px;background:transparent;font-size:16px;text-align:left}
+.menu-item:active{background:var(--sep)}
+.catcher{position:absolute;inset:0;z-index:8;display:none}
+.catcher.show{display:block}
+@media (prefers-reduced-motion: reduce){
+.layer,.layer.modal,.menu{transition:opacity 200ms ease}
+.layer.under,.layer.push,.layer.modal,.layer.push.out,.layer.modal.out{transform:none}
+.layer.push.out,.layer.modal.out{opacity:0}
+.menu,.menu.open{transform:none}
+.toast,.toast.show{transform:none}
+.reading-photo::after{animation:none;opacity:0}
+.vk button:not(.row):active{transform:none}
+}
+@media (prefers-reduced-transparency: reduce){.glass.floating,.hero .glass{background:rgba(22,22,24,.88);color:#fff!important}.glass,.bar::before{-webkit-backdrop-filter:none;backdrop-filter:none}.glass{background:var(--card);color:var(--fg)!important}.glass::before{opacity:.4}.chip.on{background:var(--on-bg);color:var(--on-fg)!important}}
+@media (prefers-contrast: more){.glass.floating,.hero .glass{background:#000;color:#fff!important;box-shadow:0 0 0 1.5px #fff}.glass,.bar::before{-webkit-backdrop-filter:none;backdrop-filter:none}.glass{background:var(--card);color:var(--fg)!important;box-shadow:0 0 0 1.5px var(--fg)}.glass::before{display:none}.chip.on{background:var(--on-bg);color:var(--on-fg)!important}.muted{color:var(--fg)}}
+@media (prefers-reduced-motion: reduce){@starting-style{.layer.push,.layer.modal{transform:none;opacity:0}}}
+.field{width:100%;border-radius:12px;padding:13px 14px;font-size:16px;color:var(--fg);background:var(--bg);border:1px solid var(--sep);outline:none}
+.field::placeholder{color:var(--fg3)}
+.field:focus{border-color:var(--fg)}
+.primary{width:100%;border:0;border-radius:14px;padding:15px;font-size:17px;font-weight:600;background:var(--on-bg);color:var(--on-fg)}
+.pill{border-radius:999px;padding:6px 12px;font-size:13px;background:var(--card)}
+.b-ok{color:var(--ok)}
+.b-warn{color:var(--warn)}
+.sec{padding:14px 16px;margin-bottom:12px}
+.sec h2{margin:0 0 8px;font-size:13px;font-weight:600;color:var(--fg3)}
+.ev{display:flex;justify-content:space-between;gap:12px;padding:8px 0;font-size:15px;border-top:1px solid var(--sep)}
+.ev:first-of-type{border-top:0}
+.scrim{position:absolute;inset:0;background:var(--scrim)}
+.muted{color:var(--fg2)}
+.drinkbar{position:absolute;left:16px;right:16px;bottom:28px;z-index:6;padding:6px;border-radius:24px}
+.rsheet{position:absolute;left:12px;right:12px;bottom:16px;z-index:9;border-radius:32px;padding:20px;display:flex;flex-direction:column;gap:12px;--g-fill:var(--card);transform:translateY(120%);transition:transform 500ms var(--ease-drawer)}
+.rsheet.open{transform:none}
+.dim{position:absolute;inset:0;z-index:8;background:var(--scrim);opacity:0;pointer-events:none;transition:opacity 300ms var(--ease-out)}
+.dim.show{opacity:1;pointer-events:auto}
+.star{width:48px;height:48px;border:0;background:none;font-size:30px;line-height:1;color:var(--sep);padding:0}
+.star.on{color:var(--star)}
+@media (prefers-reduced-motion: reduce){.rsheet{transform:none;opacity:0;pointer-events:none;transition:opacity 200ms ease}.rsheet.open{opacity:1;pointer-events:auto}}
+.gdot{width:10px;height:10px;border-radius:50%;flex-shrink:0}
+.meter{display:flex;height:6px;border-radius:999px;overflow:hidden}
+.meter span{flex:1}
+.meter span.first{margin-left:3px}
+.meter span.first:first-child{margin-left:0}
+.tile{display:flex;flex-direction:column;gap:3px;padding:0 0 6px;border-radius:22px;background:none;border:0;text-align:left;min-width:0;content-visibility:auto;contain-intrinsic-size:auto 240px}
+.tile.done{opacity:.5}
+.tile .name{font-size:15px;padding:0 4px;margin-top:7px}
+.art{height:172px;border-radius:22px;position:relative;overflow:hidden;box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 0 0 1px rgba(255,255,255,.08),0 6px 16px rgba(0,0,0,.14)}
+.art .wm{position:absolute;right:-16px;bottom:-30px;opacity:.16}
+.vint{position:absolute;left:14px;bottom:12px;font-size:34px;font-weight:700;letter-spacing:-.03em;line-height:1;font-variant-numeric:tabular-nums}
+.count{position:absolute;top:10px;left:10px;height:28px;padding:0 10px;border-radius:999px;background:rgba(22,22,24,.42);color:#fff;font-size:13px;font-weight:600;display:flex;align-items:center;box-shadow:inset 0 1px 0 rgba(255,255,255,.3);font-variant-numeric:tabular-nums}
+.facts{display:flex;margin:16px 0 18px;padding:12px 0;border-top:1px solid var(--sep);border-bottom:1px solid var(--sep)}
+.facts.tight{margin-bottom:0}
+.wrow{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 4px;margin-bottom:18px;border-bottom:1px solid var(--sep);font-size:14px}
+.wstat{font-weight:600}
+.wstat.ok{color:var(--ok)}
+.wstat.warn{color:var(--warn)}
+.fact{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px;padding:0 4px;text-align:center}
+.fact+.fact{border-left:1px solid var(--sep)}
+.flabel{font-size:11px;font-weight:600;color:var(--fg3)}
+.fval{font-size:14px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+.fsub{font-size:11px;min-height:14px;color:var(--fg2);white-space:nowrap}
+.fsub.ok{color:var(--ok)}
+.fsub.warn{color:var(--warn)}
+.bl-red{--base:#8E1D3A}.bl-white{--base:#D2DB8E}.bl-spark{--base:#D9B25F}.bl-rose{--base:#F09A8A}.bl-orange{--base:#D9773A}.bl-sweet{--base:#C98A1E}
+.sg0{background:var(--base)}.sg1{background:color-mix(in srgb,var(--base) 78%,#8E8E93)}.sg2{background:color-mix(in srgb,var(--base) 56%,#8E8E93)}.sg3{background:color-mix(in srgb,var(--base) 34%,#8E8E93)}.sgm{background:var(--sep)}
+.blend{display:flex;height:6px;border-radius:999px;overflow:hidden;margin-bottom:8px}
+.blend span{flex:1}
+.blend span.first{margin-left:3px}
+.blend span.first:first-child{margin-left:0}
+.grow{display:flex;align-items:baseline;gap:8px;font-size:15px;margin-top:3px}
+.gname{flex:1;min-width:0;overflow-wrap:anywhere}
+.pct{color:var(--fg2);white-space:nowrap;flex-shrink:0;font-variant-numeric:tabular-nums}
+.gsw{width:8px;height:8px;border-radius:50%;flex-shrink:0;align-self:flex-start;margin-top:6px}
+.gsw.none{background:none}
+.tsep{border-top:1px solid var(--sep);margin:12px 0 10px}
+.pchips{display:flex;flex-wrap:wrap;gap:6px}
+.pchip{font-size:13px;padding:4px 10px;border-radius:14px;background:var(--sep);overflow-wrap:anywhere}
+.tfoot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:-4px 4px 14px;min-height:44px}
+.lfield{display:block;width:100%;height:54px;padding:0 16px;font:inherit;font-size:17px;color:var(--fg);background:transparent;border:0;outline:none}
+.lfield::placeholder{color:var(--fg3)}
+.lfield:focus{background:var(--sep)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.clamp4{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.hero{margin:0 -16px;height:380px;border-radius:0 0 32px 32px;display:flex;align-items:center;justify-content:center;position:relative;padding-top:40px}
+.floating{position:absolute;top:54px;left:16px;z-index:5;min-height:44px}
+.glass.floating,.hero .glass{background:linear-gradient(180deg,rgba(255,255,255,.2),rgba(255,255,255,0) 58%),rgba(22,22,24,.34);-webkit-backdrop-filter:blur(14px) saturate(140%);backdrop-filter:blur(14px) saturate(140%);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),inset 0 -1px 0 rgba(0,0,0,.22),0 6px 18px rgba(0,0,0,.28);color:#fff;--g-rim-a:rgba(255,255,255,.7);--g-rim-b:rgba(255,255,255,.1)}
+.tabbar{position:absolute;left:50%;bottom:28px;transform:translateX(-50%);display:flex;gap:4px;padding:5px;border-radius:999px;z-index:6}
+.tab{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:92px;padding:7px 18px;border-radius:999px;font-size:11px;font-weight:600;color:var(--fg2);background:transparent;border:0}
+.tab.on{background:var(--sep);color:var(--fg)}
+.cta{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:20px;border-radius:24px;border:0;text-align:left;background:var(--on-bg);color:var(--on-fg);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 12px 30px rgba(0,0,0,.18)}
+.quick{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:16px;border:0;text-align:left;border-radius:20px}
+.qicon{width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;background:var(--sep)}
+.shelf{display:flex;gap:12px;overflow-x:auto;margin:0 -16px;padding:2px 16px 4px;scrollbar-width:none;scroll-snap-type:x mandatory}
+.shelf::-webkit-scrollbar{display:none}
+.scard{flex:0 0 132px;scroll-snap-align:start;padding:12px;border:0;text-align:left;display:flex;flex-direction:column;gap:8px}
+.scard .thumb{width:100%;height:96px;border-radius:12px}
+.sname{font-size:14px;font-weight:600;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.shead{display:flex;align-items:baseline;justify-content:space-between;margin:24px 4px 10px}
+.shead h2{margin:0;font-size:20px;font-weight:700;letter-spacing:-.01em}
+.link{background:none;border:0;padding:0;font-size:15px;color:var(--fg);font-weight:600}
+</style>
+</helmet>
+<div class="{{rootCls}}">
+
+<sc-if value="{{isLogin}}" hint-placeholder-val="{{true}}">
+<div style="position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;gap:32px;padding:0 24px 90px">
+<div style="display:flex;flex-direction:column;align-items:center;gap:14px">
+<div style="width:84px;height:84px;border-radius:22px;background:#1C1C1E;display:flex;align-items:center;justify-content:center;color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 0 0 1px rgba(255,255,255,.12),0 12px 30px rgba(0,0,0,.25)">
+<svg width="30" height="46" viewBox="0 0 22 34" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M8 1h6v7c0 2 4 3 4 8v15a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V16c0-5 4-6 4-8V1z"></path><path d="M4 20h14"></path></svg>
+</div>
+<h1 style="margin:4px 0 0;font-size:34px;font-weight:700;letter-spacing:-.02em;line-height:1.1">Viinikellari</h1>
+</div>
+<div style="display:flex;flex-direction:column;gap:14px">
+<div class="card" style="overflow:hidden;border-radius:16px">
+<label for="vk-email" class="sr">Sähköposti</label>
+<input id="vk-email" class="lfield" type="email" placeholder="Sähköposti" autocomplete="username" onChange="{{onEmail}}">
+<div style="height:1px;background:var(--sep);margin-left:16px"></div>
+<label for="vk-pass" class="sr">Salasana</label>
+<input id="vk-pass" class="lfield" type="password" placeholder="Salasana" autocomplete="current-password" onChange="{{onPass}}">
+</div>
+<sc-if value="{{loginError}}" hint-placeholder-val="{{false}}"><p role="alert" style="margin:-4px 4px 0;font-size:14px;color:#D70015">{{loginError}}</p></sc-if>
+<button class="primary" onClick="{{login}}">Kirjaudu</button>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{isHome}}" hint-placeholder-val="{{false}}">
+<div class="{{homeLayer}}">
+<div class="scroll" style="padding-bottom:130px">
+<div class="bar" style="padding-bottom:6px">
+<div style="display:flex;align-items:center;justify-content:space-between;margin:0 4px">
+<div>
+<p class="muted" style="margin:0;font-size:15px">Hyvää iltaa, Momo</p>
+<h1 style="margin:0;font-size:34px;font-weight:700;letter-spacing:-.02em">Tänään</h1>
+</div>
+<button class="glass" onClick="{{openMenu}}" aria-label="Profiili ja uloskirjautuminen" style="width:44px;height:44px;border-radius:50%;font-size:15px;font-weight:600">M</button>
+</div>
+</div>
+<button class="cta" onClick="{{home.cta.go}}" style="margin-top:6px">
+<span style="min-width:0">
+<span style="display:block;font-size:21px;font-weight:700;letter-spacing:-.01em">{{home.cta.title}}</span>
+<span style="display:block;font-size:15px;opacity:.85;margin-top:4px">{{home.cta.body}}</span>
+</span>
+<span class="glass" style="width:40px;height:40px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;--g-fill:rgba(127,127,127,.22);--g-rim-a:rgba(255,255,255,.55);--g-rim-b:rgba(127,127,127,.12)">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg>
+</span>
+</button>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px">
+<button class="card quick" onClick="{{openAdd}}">
+<span class="qicon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></span>
+<span><span style="display:block;font-size:16px;font-weight:600">Lisää viini</span><span class="muted" style="display:block;font-size:13px">Kuvaa etiketti Claudelle</span></span>
+</button>
+<button class="card quick" onClick="{{goSearch}}">
+<span class="qicon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></span>
+<span><span style="display:block;font-size:16px;font-weight:600">Onko meillä?</span><span class="muted" style="display:block;font-size:13px">Hae kellarista</span></span>
+</button>
+</div>
+<sc-if value="{{home.hasRecent}}" hint-placeholder-val="{{true}}">
+<div class="shead"><h2>Viimeksi lisätyt</h2></div>
+<div class="card list">
+<sc-for list="{{home.recent}}" as="w" hint-placeholder-count="3">
+<button class="row" onClick="{{w.open}}">
+<div class="{{w.thumbCls}}"><svg width="16" height="26" viewBox="0 0 22 34" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M8 1h6v7c0 2 4 3 4 8v15a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V16c0-5 4-6 4-8V1z"></path><path d="M4 20h14"></path></svg></div>
+<div style="min-width:0"><div class="name">{{w.title}}</div><div class="muted" style="font-size:13px;margin-top:2px">{{w.meta}}</div></div>
+<div style="text-align:right;flex-shrink:0"><div style="font-size:20px;font-weight:600;font-variant-numeric:tabular-nums">{{w.n}}</div><div style="font-size:11px;color:var(--fg3)">{{w.unit}}</div></div>
+</button>
+</sc-for>
+</div>
+</sc-if>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{isList}}" hint-placeholder-val="{{false}}">
+<div class="{{listLayer}}">
+<div class="scroll" style="padding-bottom:130px">
+<div class="bar">
+<div style="display:flex;align-items:center;justify-content:space-between;margin:0 4px 12px">
+<h1 style="margin:0;font-size:34px;font-weight:700;letter-spacing:-.02em">Kellari</h1>
+<button class="glass" onClick="{{openMenu}}" aria-label="Profiili ja uloskirjautuminen" style="width:44px;height:44px;border-radius:50%;font-size:15px;font-weight:600">M</button>
+</div>
+<label class="glass" style="display:flex;align-items:center;gap:8px;border-radius:999px;padding:11px 16px">
+<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="color:var(--fg3);flex-shrink:0"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+<span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Hae viiniä</span>
+<input type="search" value="{{q}}" onChange="{{onSearch}}" placeholder="Hae viiniä" style="all:unset;flex:1;min-width:0;font-size:16px;color:var(--fg)">
+</label>
+<div style="display:flex;gap:8px;margin:12px -16px 0;padding:2px 16px 6px;overflow-x:auto;scrollbar-width:none">
+<sc-for list="{{filters}}" as="f" hint-placeholder-count="5">
+<button class="{{f.cls}}" onClick="{{f.pick}}" aria-pressed="{{f.pressed}}"><sc-if value="{{f.hasDot}}" hint-placeholder-val="{{true}}"><span class="{{f.dotCls}}"></span></sc-if>{{f.label}}</button>
+</sc-for>
+</div>
+</div>
+<sc-if value="{{hasWines}}" hint-placeholder-val="{{true}}">
+<div style="margin:2px 4px 14px">
+<p class="muted" style="margin:0 0 6px;font-size:14px">{{stats.bottles}} {{stats.bottlesLabel}} · {{stats.wines}} {{stats.winesLabel}}</p>
+<div class="meter" role="img" aria-label="{{meterLabel}}">
+<sc-for list="{{meter}}" as="m" hint-placeholder-count="10"><span class="{{m.cls}}"></span></sc-for>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{hasRows}}" hint-placeholder-val="{{true}}">
+<sc-for list="{{groups}}" as="g" hint-placeholder-count="2">
+<div style="display:flex;align-items:center;gap:8px;margin:18px 4px 10px">
+<span class="{{g.dotCls}}"></span>
+<h2 style="margin:0;font-size:19px;font-weight:700;flex:1">{{g.title}}</h2>
+<span class="muted" style="font-size:14px;font-variant-numeric:tabular-nums">{{g.total}}</span>
+</div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">
+<sc-for list="{{g.wines}}" as="w" hint-placeholder-count="2">
+<button class="{{w.tileCls}}" onClick="{{w.open}}">
+<div class="{{w.artCls}}">
+<svg class="wm" width="104" height="176" viewBox="0 0 22 34" fill="currentColor" aria-hidden="true"><path d="M8 1h6v7c0 2 4 3 4 8v15a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V16c0-5 4-6 4-8V1z"></path></svg>
+<span class="count">{{w.countText}}</span>
+<span class="vint">{{w.vintage}}</span>
+</div>
+<span class="name">{{w.title}}</span>
+<span class="muted" style="font-size:13px;padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%">{{w.place}}</span>
+</button>
+</sc-for>
+</div>
+</sc-for>
+</sc-if>
+<sc-if value="{{empty.show}}" hint-placeholder-val="{{false}}">
+<div class="card" style="padding:24px 20px;text-align:center">
+<p style="margin:0 0 6px;font-size:17px;font-weight:600;overflow-wrap:anywhere">{{empty.title}}</p>
+<p class="muted" style="margin:0;font-size:14px">{{empty.body}}</p>
+<sc-if value="{{empty.hasAction}}" hint-placeholder-val="{{true}}">
+<button class="glass" onClick="{{empty.action}}" style="border-radius:999px;padding:9px 16px;font-size:14px;margin-top:14px">{{empty.actionLabel}}</button>
+</sc-if>
+</div>
+</sc-if>
+<sc-if value="{{hasWines}}" hint-placeholder-val="{{true}}">
+<div style="display:flex;align-items:center;justify-content:space-between;margin-top:14px;padding:0 4px">
+<span id="vk-finished-label" class="muted" style="font-size:15px">Näytä loppuneet</span>
+<button class="{{toggleCls}}" onClick="{{toggleFinished}}" role="switch" aria-checked="{{finishedStr}}" aria-labelledby="vk-finished-label"><span></span></button>
+</div>
+</sc-if>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{isWine}}" hint-placeholder-val="{{false}}">
+<div class="{{wineLayer}}">
+<div class="scroll" style="padding-bottom:120px">
+<div class="{{wine.heroCls}}">
+<svg width="74" height="124" viewBox="0 0 22 34" fill="rgba(255,255,255,.16)" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round" aria-hidden="true"><path d="M8 1h6v7c0 2 4 3 4 8v15a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V16c0-5 4-6 4-8V1z"></path><path d="M4 20h14"></path></svg>
+<span class="glass" style="position:absolute;left:16px;bottom:16px;border-radius:999px;padding:7px 13px;font-size:14px;font-weight:600;color:#fff;--g-fill:rgba(255,255,255,.18);--g-rim-a:rgba(255,255,255,.7);--g-rim-b:rgba(255,255,255,.12)">{{wine.stockText}}</span>
+</div>
+<h1 style="font-size:28px;font-weight:700;letter-spacing:-.02em;margin:18px 4px 2px;line-height:1.15">{{wine.name}}</h1>
+<sc-if value="{{wine.hasOrigin}}" hint-placeholder-val="{{true}}"><p class="muted" style="font-size:14px;margin:0 4px">{{wine.origin}}</p></sc-if>
+<div class="{{wine.factsCls}}">
+<sc-for list="{{wine.facts}}" as="f" hint-placeholder-count="3">
+<div class="fact"><span class="flabel">{{f.label}}</span><span class="fval">{{f.value}}</span><span class="{{f.subCls}}">{{f.sub}}</span></div>
+</sc-for>
+</div>
+<sc-if value="{{wine.hasWindow}}" hint-placeholder-val="{{true}}">
+<div class="wrow"><span class="muted">Juomaikkuna</span><span><span class="fval">{{wine.window.value}}</span><span class="muted"> · </span><span class="{{wine.window.statCls}}">{{wine.window.sub}}</span></span></div>
+</sc-if>
+<sc-if value="{{wine.hasDescription}}" hint-placeholder-val="{{true}}">
+<section aria-label="Kuvaus" style="margin:4px 4px 20px">
+<p class="{{wine.descCls}}" style="margin:0;font-size:17px;line-height:1.5">{{wine.description}}</p>
+<sc-if value="{{wine.descLong}}" hint-placeholder-val="{{false}}"><button class="link" onClick="{{wine.toggleDesc}}" style="min-height:44px">{{wine.descToggleLabel}}</button></sc-if>
+</section>
+</sc-if>
+<sc-if value="{{wine.t.hasAny}}" hint-placeholder-val="{{true}}">
+<section class="{{wine.t.cardCls}}">
+<sc-if value="{{wine.t.hasGrapes}}" hint-placeholder-val="{{true}}">
+<h2>Rypäleet</h2>
+<sc-if value="{{wine.t.hasBar}}" hint-placeholder-val="{{true}}">
+<div class="blend" role="img" aria-label="{{wine.t.barLabel}}"><sc-for list="{{wine.t.bar}}" as="u" hint-placeholder-count="20"><span class="{{u.cls}}"></span></sc-for></div>
+</sc-if>
+<sc-for list="{{wine.t.rows}}" as="g" hint-placeholder-count="2">
+<div class="grow"><sc-if value="{{g.hasSw}}" hint-placeholder-val="{{true}}"><span class="{{g.swCls}}"></span></sc-if><span class="gname">{{g.name}}</span><span class="pct">{{g.pct}}</span></div>
+</sc-for>
+<sc-if value="{{wine.t.hasMore}}" hint-placeholder-val="{{false}}"><button class="link" onClick="{{wine.t.showAll}}" style="min-height:44px">{{wine.t.moreLabel}}</button></sc-if>
+</sc-if>
+<sc-if value="{{wine.t.hasStyle}}" hint-placeholder-val="{{true}}">
+<sc-if value="{{wine.t.sepStyle}}" hint-placeholder-val="{{true}}"><div class="tsep"></div></sc-if>
+<h2>Tyyli</h2>
+<p style="margin:0;font-size:15px">{{wine.t.style}}</p>
+</sc-if>
+<sc-if value="{{wine.t.hasPairs}}" hint-placeholder-val="{{true}}">
+<sc-if value="{{wine.t.sepPairs}}" hint-placeholder-val="{{true}}"><div class="tsep"></div></sc-if>
+<h2>Sopii ruoalle</h2>
+<div class="pchips"><sc-for list="{{wine.t.pairs}}" as="pp" hint-placeholder-count="3"><span class="pchip">{{pp.text}}</span></sc-for></div>
+</sc-if>
+</section>
+</sc-if>
+<sc-if value="{{wine.t.none}}" hint-placeholder-val="{{false}}">
+<section class="card sec"><p class="muted" style="margin:0;font-size:14px">Tarkempia tietoja ei vielä ole. Pyydä Claudea täydentämään ne.</p></section>
+</sc-if>
+<sc-if value="{{wine.t.showFoot}}" hint-placeholder-val="{{true}}">
+<div class="tfoot">
+<sc-if value="{{wine.unverified}}" hint-placeholder-val="{{true}}"><span class="muted" style="font-size:12px;min-width:0">{{wine.t.footNote}}</span><button class="link" onClick="{{wine.markVerified}}" style="min-height:44px;white-space:nowrap">✓ Tiedot oikein</button></sc-if>
+<sc-if value="{{wine.verified}}" hint-placeholder-val="{{false}}"><span style="font-size:13px;font-weight:600;color:var(--ok)">{{wine.t.footNote}}</span></sc-if>
+</div>
+</sc-if>
+<section class="card sec">
+<h2>Arviot</h2>
+<sc-for list="{{wine.reviews}}" as="r" hint-placeholder-count="2">
+<div style="display:flex;gap:10px;align-items:flex-start;padding:6px 0;font-size:15px">
+<div style="width:30px;height:30px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;background:var(--sep)">{{r.initial}}</div>
+<div style="min-width:0">
+<div style="font-size:13px;font-weight:600">{{r.name}}</div>
+<sc-if value="{{r.hasStars}}" hint-placeholder-val="{{true}}"><div style="color:var(--star);letter-spacing:1px;font-size:13px">{{r.stars}}</div></sc-if>
+<sc-if value="{{r.hasNote}}" hint-placeholder-val="{{true}}"><div>{{r.note}}</div></sc-if>
+</div>
+</div>
+</sc-for>
+<sc-if value="{{wine.noReviews}}" hint-placeholder-val="{{false}}"><p class="muted" style="margin:0;font-size:14px">Ei vielä arvioita. Kerro Claudelle, miltä viini maistui.</p></sc-if>
+</section>
+<section class="card sec">
+<h2>Historia</h2>
+<sc-for list="{{wine.events}}" as="e" hint-placeholder-count="2">
+<div class="ev"><span style="min-width:0">{{e.text}}</span><span style="color:var(--fg3);white-space:nowrap">{{e.date}}</span></div>
+</sc-for>
+<sc-if value="{{wine.moreEvents}}" hint-placeholder-val="{{false}}">
+<button onClick="{{showAllEvents}}" style="background:none;border:0;padding:8px 0 0;font-size:15px;color:var(--fg);font-weight:600">{{wine.moreLabel}}</button>
+</sc-if>
+</section>
+</div>
+<button class="glass floating" onClick="{{back}}" style="display:inline-flex;align-items:center;gap:4px;padding:9px 15px 9px 11px;border-radius:999px;font-size:15px;font-weight:500;color:#fff;--g-fill:rgba(255,255,255,.18);--g-rim-a:rgba(255,255,255,.75);--g-rim-b:rgba(255,255,255,.12)">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg>{{backLabel}}
+</button>
+<sc-if value="{{wine.canDrink}}" hint-placeholder-val="{{true}}">
+<div class="glass drinkbar"><button class="primary" onClick="{{wine.drink}}">Merkitse juoduksi</button></div>
+</sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{showTabs}}" hint-placeholder-val="{{false}}">
+<nav class="glass tabbar" aria-label="Päävalikko">
+<sc-for list="{{tabs}}" as="t" hint-placeholder-count="2">
+<button class="{{t.cls}}" onClick="{{t.go}}" aria-current="{{t.current}}">
+<sc-if value="{{t.isHome}}" hint-placeholder-val="{{true}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"></path></svg></sc-if>
+<sc-if value="{{t.isList}}" hint-placeholder-val="{{false}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"></path></svg></sc-if>
+{{t.label}}
+</button>
+</sc-for>
+</nav>
+</sc-if>
+
+<sc-if value="{{isAdd}}" hint-placeholder-val="{{false}}">
+<div class="{{addLayer}}">
+<sc-if value="{{add.isCapture}}" hint-placeholder-val="{{true}}">
+<div class="step" style="position:absolute;inset:0;background:#0b0b0c;color:#fff;display:flex;flex-direction:column">
+<div style="flex:1;margin:100px 24px 0;border-radius:28px;background:radial-gradient(70% 60% at 50% 45%,#2a2a2e,#121214);position:relative;display:flex;align-items:center;justify-content:center">
+<div style="width:62%;height:70%;border-radius:18px;border:2px solid rgba(255,255,255,.85);box-shadow:0 0 0 999px rgba(0,0,0,.25)"></div>
+<p style="position:absolute;bottom:18px;left:0;right:0;text-align:center;margin:0;font-size:14px;color:rgba(255,255,255,.8)">Rajaa etiketti kehykseen</p>
+</div>
+<div style="height:200px;display:flex;align-items:center;justify-content:space-around;padding:0 24px">
+<button class="glass" onClick="{{add.shoot}}" style="width:52px;height:52px;border-radius:14px;color:#fff;--g-fill:rgba(255,255,255,.12);--g-rim-a:rgba(255,255,255,.6);--g-rim-b:rgba(255,255,255,.1)" aria-label="Valitse kuva kuvista">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="m3 16 5-5 5 5 3-3 5 5"></path></svg>
+</button>
+<button onClick="{{add.shoot}}" aria-label="Ota kuva" style="width:78px;height:78px;border-radius:50%;border:4px solid #fff;background:transparent;padding:4px"><span style="display:block;width:100%;height:100%;border-radius:50%;background:#fff"></span></button>
+<span style="width:52px"></span>
+</div>
+</div>
+<button class="glass floating" onClick="{{add.cancel}}" style="padding:9px 16px;border-radius:999px;font-size:15px;font-weight:500;color:#fff;--g-fill:rgba(255,255,255,.14);--g-rim-a:rgba(255,255,255,.7);--g-rim-b:rgba(255,255,255,.1)">Peruuta</button>
+</sc-if>
+
+<sc-if value="{{add.isReading}}" hint-placeholder-val="{{false}}">
+<div class="step" style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;padding:0 32px;text-align:center">
+<div class="{{add.readingCls}}" style="width:150px;height:210px;border-radius:22px;box-shadow:0 20px 40px rgba(0,0,0,.25)">
+<svg width="54" height="90" viewBox="0 0 22 34" fill="rgba(255,255,255,.16)" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round" aria-hidden="true"><path d="M8 1h6v7c0 2 4 3 4 8v15a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V16c0-5 4-6 4-8V1z"></path><path d="M4 20h14"></path></svg>
+</div>
+<div>
+<p style="margin:0;font-size:20px;font-weight:700">Claude lukee etikettiä…</p>
+<p class="muted" style="margin:6px 0 0;font-size:15px">Tunnistetaan viini ja haetaan tiedot. Tämä kestää muutaman sekunnin.</p>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{add.isFailed}}" hint-placeholder-val="{{false}}">
+<div class="step" style="position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;padding:0 16px 28px;gap:12px">
+<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:0 12px">
+<div style="width:64px;height:64px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--sep);color:var(--warn)"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v6M12 16.5v.5"></path></svg></div>
+<p style="margin:0;font-size:22px;font-weight:700">Etikettiä ei tunnistettu</p>
+<p class="muted" style="margin:0;font-size:15px">Kuva voi olla epätarkka tai etiketti heijastaa valoa. Kokeile toisesta kulmasta.</p>
+</div>
+<button class="primary" onClick="{{add.retry}}">Ota uusi kuva</button>
+<button onClick="{{add.fillManually}}" style="border-radius:14px;padding:14px;min-height:44px;font-size:16px;border:0;background:var(--sep)">Täytä tiedot itse</button>
+<button onClick="{{add.cancel}}" style="background:none;border:0;font-size:15px;color:var(--fg2);min-height:44px">Peruuta</button>
+</div>
+</sc-if>
+
+<sc-if value="{{add.isConfirm}}" hint-placeholder-val="{{false}}">
+<div class="scroll step" style="padding-bottom:140px">
+<div class="bar" style="padding-bottom:8px;display:flex;align-items:center;justify-content:space-between">
+<button class="glass" onClick="{{add.cancel}}" style="padding:9px 16px;border-radius:999px;font-size:15px">Peruuta</button>
+<span style="font-size:17px;font-weight:600">Uusi viini</span>
+<button class="glass" onClick="{{add.retake}}" style="padding:9px 16px;border-radius:999px;font-size:15px">Uusi kuva</button>
+</div>
+<div style="display:flex;gap:14px;align-items:center;margin:6px 0 16px">
+<div class="{{add.photoCls}}" style="width:64px;height:88px;border-radius:14px;flex-shrink:0"><svg width="22" height="36" viewBox="0 0 22 34" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M8 1h6v7c0 2 4 3 4 8v15a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V16c0-5 4-6 4-8V1z"></path><path d="M4 20h14"></path></svg></div>
+<div style="min-width:0">
+<sc-if value="{{add.recognized}}" hint-placeholder-val="{{true}}"><span class="pill b-ok" style="display:inline-block;margin-bottom:6px">Claude tunnisti etiketin</span>
+<p class="muted" style="margin:0;font-size:14px">Tarkista tiedot ja korjaa tarvittaessa.</p></sc-if>
+<sc-if value="{{add.manual}}" hint-placeholder-val="{{false}}"><p style="margin:0;font-size:15px;font-weight:600">Täytä tiedot itse</p><p class="muted" style="margin:2px 0 0;font-size:14px">Claude täydentää loput tallennuksen jälkeen.</p></sc-if>
+</div>
+</div>
+<div class="card" style="padding:4px 16px">
+<label style="display:block;padding:10px 0;border-bottom:1px solid var(--sep)"><span class="muted" style="display:block;font-size:12px">Tuottaja</span><input defaultValue="{{add.scanned.producer}}" style="all:unset;width:100%;font-size:16px;color:var(--fg)"></label>
+<label style="display:block;padding:10px 0;border-bottom:1px solid var(--sep)"><span class="muted" style="display:block;font-size:12px">Viinin nimi</span><input defaultValue="{{add.scanned.name}}" placeholder="Ei erillistä nimeä" style="all:unset;width:100%;font-size:16px;color:var(--fg)"></label>
+<label style="display:block;padding:10px 0;border-bottom:1px solid var(--sep)"><span class="muted" style="display:block;font-size:12px">Vuosikerta</span><input defaultValue="{{add.scanned.vintage}}" inputmode="numeric" placeholder="Ei vuosikertaa" style="all:unset;width:100%;font-size:16px;color:var(--fg)"></label>
+<label style="display:block;padding:10px 0"><span class="muted" style="display:block;font-size:12px">Alue</span><input defaultValue="{{add.scanned.region}}" style="all:unset;width:100%;font-size:16px;color:var(--fg)"></label>
+</div>
+<p class="muted" style="margin:18px 4px 8px;font-size:13px;font-weight:600">Tyyppi</p>
+<div style="display:flex;flex-wrap:wrap;gap:8px">
+<sc-for list="{{add.typeChips}}" as="c" hint-placeholder-count="6"><button class="{{c.cls}}" onClick="{{c.pick}}"><span class="{{c.dotCls}}"></span>{{c.label}}</button></sc-for>
+</div>
+<div class="card" style="margin-top:18px;padding:12px 16px;display:flex;align-items:center;justify-content:space-between">
+<span style="font-size:16px">Määrä</span>
+<span style="display:flex;align-items:center;gap:14px">
+<button onClick="{{add.minus}}" aria-label="Vähemmän" style="width:44px;height:44px;border-radius:50%;border:0;background:var(--sep);font-size:20px">−</button>
+<span style="font-size:17px;font-weight:600;min-width:70px;text-align:center;font-variant-numeric:tabular-nums">{{add.qtyLabel}}</span>
+<button onClick="{{add.plus}}" aria-label="Enemmän" style="width:44px;height:44px;border-radius:50%;border:0;background:var(--sep);font-size:20px">+</button>
+</span>
+</div>
+<p class="muted" style="margin:14px 4px 0;font-size:13px">Rypäleet, tyyli, juomaikkuna ja ruokasuositukset täydennetään automaattisesti tallennuksen jälkeen.</p>
+</div>
+<div style="position:absolute;left:16px;right:16px;bottom:28px;z-index:6">
+<button class="primary" onClick="{{add.save}}">Lisää {{add.qtyLabel}} kellariin</button>
+</div>
+</sc-if>
+
+<sc-if value="{{add.isDuplicate}}" hint-placeholder-val="{{false}}">
+<div class="step" style="position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;padding:0 16px 28px;gap:14px">
+<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center">
+<div class="{{add.photoCls}}" style="width:120px;height:168px;border-radius:20px"><svg width="44" height="72" viewBox="0 0 22 34" fill="rgba(255,255,255,.16)" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" aria-hidden="true"><path d="M8 1h6v7c0 2 4 3 4 8v15a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V16c0-5 4-6 4-8V1z"></path><path d="M4 20h14"></path></svg></div>
+<div>
+<p style="margin:0;font-size:22px;font-weight:700">Tämä viini on jo kellarissa</p>
+<p class="muted" style="margin:6px 0 0;font-size:15px">Château Laroque 2019 · nyt {{add.existingN}} pulloa</p>
+</div>
+</div>
+<button class="primary" onClick="{{add.addToExisting}}">Lisää 1 pullo samaan viiniin</button>
+<button onClick="{{add.notSame}}" style="border-radius:14px;padding:14px;font-size:16px;border:0;background:var(--sep)">Se on eri viini</button>
+<button onClick="{{add.cancel}}" style="background:none;border:0;font-size:15px;color:var(--fg2);padding:6px">Peruuta</button>
+</div>
+</sc-if>
+</div>
+</sc-if>
+
+<div class="{{dimCls}}" onClick="{{skipReview}}"></div>
+<div class="{{rsheetCls}}" role="dialog" aria-label="Arvio" aria-hidden="{{rsheetHidden}}">
+<p style="margin:0;font-size:20px;font-weight:700">Miltä viini maistui?</p>
+<p class="muted" style="margin:0;font-size:14px">{{review.wineName}}</p>
+<div style="display:flex;justify-content:center;gap:4px" role="radiogroup" aria-label="Tähdet">
+<sc-for list="{{review.stars}}" as="st" hint-placeholder-count="5"><button class="{{st.cls}}" onClick="{{st.pick}}" role="radio" aria-checked="{{st.checked}}" aria-label="{{st.label}}">★</button></sc-for>
+</div>
+<label for="vk-note" class="muted" style="font-size:13px">Muistiinpano (valinnainen)</label>
+<textarea id="vk-note" class="field" rows="2" placeholder="Esim. erinomainen lampaan kanssa" onChange="{{review.onNote}}" style="resize:none"></textarea>
+<button class="primary" onClick="{{review.save}}">Tallenna arvio</button>
+<button onClick="{{skipReview}}" style="min-height:44px;border:0;background:none;font-size:16px;color:var(--fg2)">Ohita</button>
+</div>
+
+<div class="{{toastCls}}" role="status" aria-live="polite">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#34C759" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="m5 12 5 5 9-10"></path></svg>
+<span style="min-width:0;flex:1">{{toastText}}</span>
+<sc-if value="{{toastUndo}}" hint-placeholder-val="{{false}}"><button onClick="{{undoAdd}}" style="min-height:44px;padding:0 6px;border:0;background:none;font-size:15px;font-weight:600">Kumoa</button></sc-if>
+</div>
+
+<div class="{{scrimCls}}" onClick="{{closeMenu}}"></div>
+<div class="{{sheetCls}}" role="menu" aria-hidden="{{sheetHidden}}">
+<p class="muted" style="margin:0;padding:10px 14px 6px;font-size:13px">Kirjautuneena: Momo</p>
+<button class="menu-item" role="menuitem" onClick="{{logout}}">Kirjaudu ulos</button>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dataset":{"editor":"enum","options":["demo","worst","empty","one","huge"],"default":"demo","section":"Testidata"},"theme":{"editor":"enum","options":["auto","light","dark"],"default":"auto"},"startScreen":{"editor":"enum","options":["login","home","list","wine","add"],"default":"login"},"addStep":{"editor":"enum","options":["capture","reading","confirm","duplicate","failed"],"default":"capture"},"wineId":{"editor":"enum","options":["laroque","schneider","piaff","rose","chablis","suduiraut","qvevri"],"default":"laroque"},"query":{"editor":null,"default":""},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  data() {
+    const ds = this.props.dataset ?? 'demo';
+    if (ds === 'worst') return this.worst();
+    if (ds === 'empty') return [];
+    if (ds === 'one') return [Object.assign({}, this.demo()[0], { n: 1, reviews: [], events: [{ text: 'Ostettu 1 · Momo', date: '30.11.2026' }] })];
+    if (ds === 'huge') {
+      const base = this.demo().concat(this.worst());
+      const out = [];
+      for (let i = 0; i < 300; i++) {
+        const b = base[i % base.length];
+        const year = 1995 + (i % 30);
+        out.push(Object.assign({}, b, { id: b.id + '-' + i, name: b.name.replace(/\s(19|20)\d\d$/, '') + ' ' + year, n: (i * 7) % 6 }));
+      }
+      return out;
+    }
+    return this.demo();
+  }
+  worst() {
+    const many = [];
+    for (let i = 0; i < 22; i++) many.push({ text: (i % 3 === 0 ? 'Juotu 1 · Aleksandra Wiśniewska-Kowalczyk' : 'Ostettu 6 · Momo'), date: (1 + (i % 28)) + '.' + (1 + (i % 12)) + '.' + (2026 - Math.floor(i / 6)) });
+    return [
+      { id: 'mouton16', price: '895,00 €', priceSrc: 'Alko', name: 'Château Mouton Rothschild Pauillac Premier Grand Cru Classé 2016', cat: 'red', type: 'Punainen', origin: 'Pauillac · Bordeaux, Ranska', n: 1, from: 2028, until: 2060, abv: '13,5 %', grapes: 'Cabernet Sauvignon 83 %, Merlot 17 %', style: 'Täyteläinen, tiivis', description: 'Klassinen Pauillac: mustaherukkaa, setripuuta ja grafiittia. Vielä nuori ja tiivis.', pairs: 'Lammas, riista',
+        reviews: [], events: [{ text: 'Ostettu 1 · Momo', date: '3.3.2024' }] },
+      { id: 'mouton18', price: '749,00 €', priceSrc: 'Alko', name: 'Château Mouton Rothschild Pauillac Premier Grand Cru Classé 2018', cat: 'red', type: 'Punainen', origin: 'Pauillac · Bordeaux, Ranska', n: 2, from: 2030, until: 2065, abv: '14 %', grapes: 'Cabernet Sauvignon 86 %, Merlot 14 %', style: 'Täyteläinen, tiivis', description: 'Voimakas ja tiivis vuosikerta, jossa on mustia marjoja, kaakaota ja seetriä.', pairs: 'Lammas, riista',
+        reviews: [], events: [{ text: 'Ostettu 2 · Momo', date: '12.12.2025' }] },
+      { id: 'egon', name: 'Egon Müller Scharzhofberger Riesling Trockenbeerenauslese 2015', cat: 'sweet', type: 'Jälkiruokaviini', origin: 'Scharzhofberg · Mosel, Saksa', n: 1, from: 2025, until: 2080, abv: '6 %', grapes: 'Riesling', style: 'Erittäin makea, hapokas', description: 'Erittäin makea ja samalla terävän hapokas: kuivattua aprikoosia, hunajaa ja kandeerattua sitrusta. Alkoholia vain 6 %.', pairs: 'Sinihomejuusto, hedelmäpiirakka',
+        reviews: [], events: [{ text: 'Ostettu 1 · Alex', date: '24.12.2025' }] },
+      { id: 'beaucastel', price: '89,90 €', priceSrc: 'Alko', name: 'Château de Beaucastel Châteauneuf-du-Pape Rouge 2019', cat: 'red', type: 'Punainen', origin: 'Châteauneuf-du-Pape · Vallée du Rhône méridionale, Ranska', n: 24, from: 2024, until: 2040, abv: '14,5 %',
+        grapes: 'Mourvèdre 30 %, Grenache 30 %, Syrah 10 %, Counoise 10 %, Cinsault 5 %, Vaccarèse 3 %, Terret noir 3 %, Muscardin 3 %, Clairette 2 %, Picpoul 1 %, Picardan 1 %, Roussanne 1 %, Bourboulenc 1 %',
+        style: 'Täyteläinen, mausteinen, maanläheinen, kypsiä tummia marjoja, nahkaa ja garriguea, pitkä jälkimaku', description: 'Beaucastel on Châteauneuf-du-Papen harvinaisuus, koska siinä käytetään kaikkia kolmeatoista sallittua rypälettä ja mourvèdren osuus on poikkeuksellisen suuri. Nuorena viini on tiivis ja maanläheinen: tummia kirsikoita, luumua, nahkaa, garriguea ja hieman tallimaisuutta. Kymmenen vuoden kypsytyksen jälkeen esiin nousevat tryffeli, kuivatut yrtit ja metsänpohja. Dekantoi vähintään tunti ennen tarjoilua ja tarjoile noin 17 asteisena.', pairs: 'Lammas, villisika, hirvi, haudutetut ruoat, cassoulet, ratatouille, kypsytetyt juustot, tryffelipasta, grillattu munakoiso',
+        reviews: [
+          { initial: 'A', name: 'Aleksandra Wiśniewska-Kowalczyk', stars: '', note: 'Avasimme tämän Alexin syntymäpäivillä ja dekantoimme kaksi tuntia etukäteen. Alussa hieman suljettu, mutta tunnin päästä avautui upeasti: kirsikkaa, nahkaa, timjamia ja vähän tallia. Seuraava pullo vasta 2030-luvulla, ehdottomasti ei kiirettä.' },
+          { initial: 'M', name: 'Momo', stars: '★★★★★', note: '' }
+        ],
+        events: many },
+      { id: 'pax', name: 'Pax 2021', cat: 'orange', type: 'Oranssi', origin: null, n: 1, from: null, until: null, abv: null, grapes: null, style: null, pairs: null, description: null, reviews: [], events: [{ text: 'Ostettu 1 · Momo', date: '1.12.2026' }] },
+      { id: 'muscadet', name: 'Muscadet Sèvre et Maine Sur Lie 2014', cat: 'white', type: 'Valkoinen', origin: 'Sèvre et Maine · Loire, Ranska', n: 1, from: 2015, until: 2019, abv: '12 %', grapes: 'Melon de Bourgogne', style: 'Kuiva, kevyt', description: 'Kevyt ja suolainen Loiren valkoviini, jossa on sitrusta ja hiivaisuutta. Parhaimmillaan nuorena.', pairs: 'Osterit, simpukat',
+        reviews: [], events: [{ text: 'Ostettu 1 · Momo', date: '5.6.2016' }] },
+      { id: 'finished', name: 'Krug Grande Cuvée 171ème Édition Brut', cat: 'spark', type: 'Kuohuva', origin: 'Champagne, Ranska · ei vuosikertaa', n: 0, from: null, until: null, abv: '12 %', grapes: 'Pinot noir, Chardonnay, Pinot meunier', style: 'Kuiva, paahteinen', description: 'Paahteinen ja monikerroksinen samppanja, jossa on briossia, hasselpähkinää ja sitrusta.', pairs: 'Juhlat',
+        reviews: [], events: [{ text: 'Juotu 1 · Momo', date: '31.12.2025' }, { text: 'Ostettu 1 · Momo', date: '1.12.2025' }] }
+    ];
+  }
+  demo() {
+    return [
+      { id: 'laroque', price: '32,90 €', priceSrc: 'Alko', name: 'Château Laroque 2019', cat: 'red', type: 'Punainen', origin: 'Saint-Émilion Grand Cru · Bordeaux, Ranska', n: 2, from: 2025, until: 2035, abv: '14 %', grapes: 'Merlot 87 %, Cabernet Franc 13 %', style: 'Täyteläinen, kuiva, napakat tanniinit', description: 'Tumma ja tiivis Saint-Émilion, jossa on kypsää luumua, kirsikkaa ja hienovaraista tammea. Tanniinit ovat napakat mutta pyöreät, ja jälkimaku on pitkä.', pairs: 'Lammas, ankka, sienet, kovat juustot',
+        reviews: [{ initial: 'M', name: 'Momo', stars: '★★★★☆', note: 'Erinomainen lampaan kanssa' }, { initial: 'A', name: 'Alex', stars: '★★★☆☆', note: 'Hieman tanniininen vielä' }],
+        events: [{ text: 'Juotu 1 · Momo', date: '1.12.2026' }, { text: 'Ostettu 3 · Momo', date: '30.11.2026' }] },
+      { id: 'schneider', price: '16,98 €', priceSrc: 'Alko', name: 'Michel Schneider Crémant Blanc de Blancs Brut', cat: 'spark', type: 'Kuohuva', origin: 'Pfalz, Saksa · ei vuosikertaa', n: 3, from: 2026, until: 2028, abv: '12 %', grapes: 'Chardonnay, Pinot blanc', style: 'Kuiva, raikas, hienot kuplat', description: 'Raikas ja eloisa crémant, jossa on vihreää omenaa, sitrusta ja paahteista leipää. Hienot kuplat ja kuiva loppu.', pairs: 'Alkupalat, äyriäiset, sushi',
+        reviews: [], events: [{ text: 'Ostettu 2 · Momo', date: '30.11.2026' }, { text: 'Ostettu 1 · Momo', date: '30.11.2026' }] },
+      { id: 'piaff', price: '24,90 €', priceSrc: 'Tallink Silja', name: 'Champagne Piaff Brut', cat: 'spark', type: 'Kuohuva', origin: 'Champagne, Ranska · ei vuosikertaa', n: 1, from: null, until: null, abv: '12 %', grapes: 'Pinot noir, Chardonnay, Pinot meunier', style: 'Kuiva, paahteinen', description: 'Paahteinen ja kuiva samppanja, jossa on briossia, keltaista omenaa ja mantelia.', pairs: 'Juhlat, kala, äyriäiset',
+        reviews: [], events: [{ text: 'Ostettu 1 · Momo', date: '30.11.2026' }] },
+      { id: 'rose', price: '14,50 €', priceSrc: 'Ostohinta', name: 'Provence Rosé 2023', cat: 'rose', type: 'Rosé', origin: 'Côtes de Provence, Ranska', n: 2, from: 2024, until: 2026, abv: '13 %', grapes: 'Grenache, Cinsault', style: 'Kuiva, kevyt, punaisia marjoja', description: 'Vaalea ja kuiva Provencen rosé, jossa on mansikkaa, persikkaa ja suolaista mineraalisuutta.', pairs: 'Salaatit, grilliruoka, tapakset',
+        reviews: [], events: [{ text: 'Ostettu 2 · Alex', date: '28.11.2026' }] },
+      { id: 'chablis', price: '21,99 €', priceSrc: 'Alko', name: 'Chablis 2022', cat: 'white', type: 'Valkoinen', origin: 'Chablis · Burgundi, Ranska', n: 0, from: 2024, until: 2030, abv: '12,5 %', grapes: 'Chardonnay', style: 'Kuiva, mineraalinen', description: 'Kirkas ja mineraalinen Chablis, jossa on sitrusta, vihreää omenaa ja simpukankuorta muistuttavaa suolaisuutta.', pairs: 'Äyriäiset, kala, vuohenjuusto',
+        reviews: [{ initial: 'A', name: 'Alex', stars: '★★★★☆', note: 'Raikas, ostetaan uudestaan' }], events: [{ text: 'Juotu 1 · Alex', date: '20.11.2026' }, { text: 'Ostettu 1 · Alex', date: '2.11.2026' }] },
+      { id: 'suduiraut', price: '39,90 €', priceSrc: 'Alko', name: 'Château Suduiraut 2017', cat: 'sweet', type: 'Jälkiruokaviini', origin: 'Sauternes · Bordeaux, Ranska', n: 1, from: 2025, until: 2045, abv: '13,5 %', grapes: 'Sémillon 90 %, Sauvignon blanc 10 %', style: 'Makea, täyteläinen, hunajainen', description: 'Täyteläinen ja makea Sauternes, jossa on hunajaa, aprikoosia, appelsiininkuorta ja vaniljaa. Raikas happo pitää makeuden tasapainossa.', pairs: 'Sinihomejuusto, hanhenmaksa, tarte tatin',
+        reviews: [{ initial: 'M', name: 'Momo', stars: '★★★★★', note: 'Täydellinen sinihomejuuston kanssa' }], events: [{ text: 'Ostettu 1 · Momo', date: '15.11.2026' }] },
+      { id: 'qvevri', name: 'Rkatsiteli Qvevri 2021', cat: 'orange', type: 'Oranssi', origin: 'Kakheti, Georgia', n: 1, from: 2027, until: 2032, abv: '12 %', grapes: 'Rkatsiteli', style: 'Tanniininen, kuivattu aprikoosi', description: 'Kvevri-ruukuissa kuorineen käytetty oranssiviini, jossa on kuivattua aprikoosia, teetä ja pähkinää. Tanniinit ovat selkeät.', pairs: 'Mausteinen ruoka, kovat juustot',
+        reviews: [], events: [{ text: 'Ostettu 1 · Alex', date: '10.11.2026' }] }
+    ];
+  }
+  norm(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
+  readyOf(w) { const y = 2026; return (w.from == null || w.from <= y) && (w.until == null || w.until >= y); }
+  splitVintage(name) {
+    const m = String(name).match(/^(.*\S)\s+((?:19|20)\d\d)$/);
+    return m ? { title: m[1], vintage: m[2] } : { title: name, vintage: null };
+  }
+  plural(n, one, many) { return n === 1 ? one : many; }
+  tiedot(w, s) {
+    const blank = (v) => v == null || String(v).trim() === '';
+    const fi = new Intl.NumberFormat('fi-FI', { maximumFractionDigits: 1 });
+    const grapes = (blank(w.grapes) ? [] : String(w.grapes).split(', ')).map((g) => {
+      const m = g.trim().match(/^(.*\S)\s+(\d+(?:[.,]\d+)?)\s*%$/);
+      const pc = m ? parseFloat(m[2].replace(',', '.')) : null;
+      return { name: m ? m[1] : g.trim(), percent: pc > 0 ? pc : null };
+    }).filter((g) => g.name).sort((a, b) => (b.percent || 0) - (a.percent || 0));
+    const known = grapes.filter((g) => g.percent != null);
+    const sum = known.reduce((a, g) => a + g.percent, 0);
+    const top = known.slice(0, 4);
+    const rest = known.slice(4).reduce((a, g) => a + g.percent, 0) + (sum < 97 ? 100 - sum : 0);
+    const segs = known.length === 0 ? [] : top.map((g, i) => ({ k: 'sg' + i, v: g.percent })).concat(rest > 0 ? [{ k: 'sgm', v: rest }] : []);
+    const total = segs.reduce((a, x) => a + x.v, 0);
+    const bar = [];
+    segs.forEach((x) => { const n = Math.max(1, Math.round(x.v / total * 100)); for (let k = 0; k < n; k++) bar.push({ cls: x.k + (k === 0 ? ' first' : '') }); });
+    const allRows = grapes.map((g) => { const i = top.indexOf(g); return { name: g.name, pct: g.percent == null ? '' : fi.format(g.percent) + '\u00a0%', hasSw: bar.length > 0, swCls: 'gsw ' + (i >= 0 ? 'sg' + i : 'none') }; });
+    const showAll = s.allGrapes === w.id;
+    const seen = {};
+    const pairs = (blank(w.pairs) ? [] : String(w.pairs).split(', ')).map((x) => x.trim()).filter((x) => { const k = x.toLocaleLowerCase('fi'); if (!x || seen[k]) return false; seen[k] = 1; return true; })
+      .map((x) => ({ text: x.charAt(0).toLocaleUpperCase('fi') + x.slice(1) }));
+    const style = blank(w.style) ? '' : String(w.style).trim();
+    const hasAny = grapes.length > 0 || !!style || pairs.length > 0;
+    const showFoot = hasAny || !blank(w.description);
+    const date = (w.priceSrc === 'Alko' || w.priceSrc === 'Tallink Silja') ? ' · hinta tarkistettu 30.11.2026' : '';
+    const verified = !!(s.verified || {})[w.id];
+    return {
+      hasAny, none: !hasAny, cardCls: 'card sec bl-' + w.cat, hasGrapes: grapes.length > 0, hasBar: bar.length > 0, bar,
+      barLabel: known.map((g) => g.name + ' ' + fi.format(g.percent) + ' %').join(', '),
+      rows: showAll ? allRows : allRows.slice(0, 6), hasMore: !showAll && allRows.length > 6, moreLabel: 'Näytä kaikki (' + allRows.length + ')',
+      showAll: () => this.setState({ allGrapes: w.id }),
+      hasStyle: !!style, style, sepStyle: grapes.length > 0, hasPairs: pairs.length > 0, pairs, sepPairs: grapes.length > 0 || !!style,
+      showFoot, footNote: (verified ? '✓ Tarkistettu' : 'Clauden täydentämä') + date
+    };
+  }
+  windowFact(w) {
+    const y = 2026;
+    if (w.from == null && w.until == null) return null;
+    const value = (w.from || '') + '–' + (w.until || '');
+    if (w.until != null && w.until < y) return { value, sub: 'Ohi parhaan', statCls: 'wstat warn' };
+    if (w.from != null && w.from > y) return { value, sub: 'Kypsyy vielä', statCls: 'wstat warn' };
+    return { value, sub: 'Juomavalmis', statCls: 'wstat ok' };
+  }
+  windowBadge(w) {
+    const y = 2026;
+    if (w.from == null && w.until == null) return null;
+    const span = (w.from || '') + '–' + (w.until || '');
+    if (w.until != null && w.until < y) return { text: 'Ohittanut parhaan ' + span, cls: 'pill b-warn' };
+    if (w.from != null && w.from > y) return { text: 'Kypsyy ' + span, cls: 'pill b-warn' };
+    return { text: 'Juomavalmis ' + span, cls: 'pill b-ok' };
+  }
+  addFlow(s, all) {
+    const step = s.addStep ?? this.props.addStep ?? 'capture';
+    const scans = s.scans ?? 0;
+    const dup = !s.manual && ((step === 'duplicate' && s.scans == null) || (scans > 0 && scans % 3 === 2));
+    const qty = s.qty ?? 2;
+    const existing = all.find((x) => x.id === 'laroque');
+    const scanned = s.manual
+      ? { producer: '', name: '', vintage: '', cat: 'red', type: 'Punainen', region: '' }
+      : dup
+      ? { producer: 'Château Laroque', name: '', vintage: '2019', cat: 'red', type: 'Punainen', region: 'Saint-Émilion Grand Cru, Bordeaux' }
+      : { producer: 'Domaine Huet', name: 'Vouvray Le Mont Sec', vintage: '2020', cat: 'white', type: 'Valkoinen', region: 'Vouvray, Loire' };
+    const typeChips = [['red', 'Punainen'], ['white', 'Valkoinen'], ['spark', 'Kuohuva'], ['rose', 'Rosé'], ['orange', 'Oranssi'], ['sweet', 'Jälkiruoka']]
+      .map(([id, label]) => ({ label, dotCls: 'cdot t-' + id, cls: (s.addCat ?? scanned.cat) === id ? 'glass chip on' : 'glass chip', pick: () => this.setState({ addCat: id }) }));
+    const title = [scanned.producer, scanned.name, scanned.vintage].filter(Boolean).join(' ');
+    const closeTo = (extra) => {
+      this.setState({ closingAdd: true });
+      setTimeout(() => this.setState(Object.assign({ screen: s.from || 'home', addStep: 'capture', addCat: undefined, closingAdd: false, manual: false }, extra)), 500);
+    };
+    const finish = (msg) => closeTo({ toast: msg, toastText: msg, toastUndo: true });
+    return {
+      manual: !!s.manual, isCapture: step === 'capture', isReading: step === 'reading', isFailed: step === 'failed', recognized: !s.manual,
+      retry: () => this.setState({ addStep: 'capture' }), fillManually: () => this.setState({ addStep: 'confirm', manual: true }), isConfirm: (step === 'confirm' || step === 'duplicate') && !dup, isDuplicate: (step === 'confirm' || step === 'duplicate') && dup,
+      scanned, typeChips, qty, qtyLabel: qty + ' ' + this.plural(qty, 'pullo', 'pulloa'), photoCls: 'thumb t-' + (s.addCat ?? scanned.cat),
+      existingN: existing ? existing.n : 2,
+      readingCls: 'thumb t-' + (s.addCat ?? scanned.cat) + ' reading-photo',
+      cancel: () => closeTo({}),
+      shoot: () => {
+        const n = (s.scans ?? 0) + 1;
+        this.setState({ addStep: 'reading', scans: n, manual: false });
+        setTimeout(() => { if ((this.state || {}).addStep === 'reading') this.setState({ addStep: n % 3 === 0 ? 'failed' : 'confirm' }); }, 1600);
+      },
+      retake: () => this.setState({ addStep: 'capture' }),
+      minus: () => this.setState({ qty: Math.max(1, qty - 1) }),
+      plus: () => this.setState({ qty: Math.min(48, qty + 1) }),
+      save: () => finish('Lisätty: ' + title + ' · ' + qty + ' ' + this.plural(qty, 'pullo', 'pulloa')),
+      addToExisting: () => finish('Lisätty 1 pullo: Château Laroque 2019'),
+      notSame: () => this.setState({ scans: 0, addStep: 'confirm' })
+    };
+  }
+  componentDidUpdate() {
+    const s = this.state || {};
+    if (s.toast && !this._toastTimer) {
+      this._toastTimer = setTimeout(() => { this._toastTimer = null; this.setState({ toast: '' }); }, s.toastUndo ? 4500 : 2600);
+    }
+  }
+  renderVals() {
+    const s = this.state || {};
+    const theme = this.props.theme ?? 'auto';
+    const screen = s.screen ?? this.props.startScreen ?? 'login';
+    const filter = s.filter ?? 'all';
+    const q = s.q ?? this.props.query ?? '';
+    const showFinished = s.showFinished ?? false;
+    const wineId = s.wineId ?? this.props.wineId ?? 'laroque';
+    const drunk = s.drunk || {}, mine = s.mine || {};
+    const all = this.data().map((w) => {
+      const d = drunk[w.id] || 0, my = mine[w.id];
+      if (!d && !my) return w;
+      const ev = []; for (let i = 0; i < d; i++) ev.push({ text: 'Juotu 1 · Momo', date: '1.12.2026' });
+      return Object.assign({}, w, { n: Math.max(0, w.n - d), events: ev.concat(w.events), reviews: my ? [my].concat(w.reviews) : w.reviews });
+    });
+    const nq = this.norm(q.trim());
+    const filterNames = { all: 'Kaikki', red: 'Punaiset', white: 'Valkoiset', spark: 'Kuohuvat', rose: 'Roseet', orange: 'Oranssit', sweet: 'Jälkiruoka' };
+    const filters = Object.keys(filterNames)
+      .map((id) => ({ label: filterNames[id], hasDot: id !== 'all', dotCls: 'cdot t-' + id, cls: (filter === id ? 'glass chip on' : 'glass chip') + (id === 'all' ? ' nodot' : ''), pressed: filter === id ? 'true' : 'false', pick: () => this.setState({ filter: id }) }));
+    const rows = all
+      .filter((w) => (filter === 'all' || w.cat === filter) && (showFinished || w.n > 0) && (!nq || this.norm([w.name, w.origin].filter(Boolean).join(' ')).includes(nq)))
+      .sort((a, b) => (b.n > 0) - (a.n > 0) || a.name.localeCompare(b.name, 'fi'))
+      .map((w) => {
+        const v = this.splitVintage(w.name);
+        const place = w.origin ? w.origin.split(' · ')[0] : null;
+        return {
+          cat: w.cat, title: v.title, meta: [v.vintage, place].filter(Boolean).join(' · ') || w.type,
+          n: w.n, unit: this.plural(w.n, 'pullo', 'pulloa'),
+          ready: w.n > 0 && w.from != null && this.readyOf(w), rowCls: w.n > 0 ? 'row' : 'row done', thumbCls: 'thumb t-' + w.cat,
+          tileCls: w.n > 0 ? 'tile' : 'tile done', artCls: 'art t-' + w.cat,
+          vintage: v.vintage || 'NV', place: place || w.type, countText: w.n === 0 ? 'Loppunut' : w.n + ' ' + this.plural(w.n, 'pullo', 'pulloa'),
+          open: () => this.setState({ screen: 'wine', wineId: w.id, allEvents: false, descOpen: false, from: 'list' })
+        };
+      });
+    const toCard = (w, meta) => {
+      const v = this.splitVintage(w.name);
+      return { title: v.title, meta, n: w.n, unit: this.plural(w.n, 'pullo', 'pulloa'), thumbCls: 'thumb t-' + w.cat,
+        open: () => this.setState({ screen: 'wine', wineId: w.id, allEvents: false, descOpen: false, from: 'home' }) };
+    };
+    const dateNum = (d) => { const p = String(d || '').split('.'); return p.length === 3 ? (+p[2]) * 10000 + (+p[1]) * 100 + (+p[0]) : 0; };
+    const lastBuy = (w) => Math.max(0, ...w.events.filter((e) => e.text.indexOf('Ostettu') === 0).map((e) => dateNum(e.date)));
+    const readyWines = all.filter((x) => x.n > 0 && x.from != null && this.readyOf(x));
+    const recentWines = all.filter((x) => x.n > 0).sort((a, b) => lastBuy(b) - lastBuy(a)).slice(0, 3);
+    const inStock = all.filter((w) => w.n > 0);
+    const bottles = inStock.reduce((t, x) => t + x.n, 0);
+    const typePlural = { red: 'punaiset', white: 'valkoiset', spark: 'kuohuvat', rose: 'roseet', orange: 'oranssit', sweet: 'jälkiruokaviinit' };
+    const byType = {};
+    inStock.forEach((x) => { byType[x.cat] = (byType[x.cat] || 0) + x.n; });
+    const typeOrder = Object.keys(byType).sort((a, b) => byType[b] - byType[a]);
+    const typeTitle = { red: 'Punaiset', white: 'Valkoiset', spark: 'Kuohuvat', rose: 'Roseet', orange: 'Oranssit', sweet: 'Jälkiruokaviinit' };
+    const groupMap = {};
+    rows.forEach((x) => { (groupMap[x.cat] = groupMap[x.cat] || []).push(x); });
+    const groups = Object.keys(groupMap)
+      .map((cat) => ({ cat, n: groupMap[cat].reduce((t, x) => t + x.n, 0), wines: groupMap[cat] }))
+      .sort((a, b) => b.n - a.n || typeTitle[a.cat].localeCompare(typeTitle[b.cat], 'fi'))
+      .map((g) => ({ title: typeTitle[g.cat], total: g.n === 0 ? 'loppunut' : g.n + ' ' + this.plural(g.n, 'pullo', 'pulloa'), dotCls: 'gdot t-' + g.cat, wines: g.wines }));
+    const meter = [];
+    typeOrder.forEach((cat) => { for (let k = 0; k < byType[cat]; k++) meter.push({ cls: 't-' + cat + (k === 0 ? ' first' : '') }); });
+    const meterLabel = 'Pullot tyypeittäin: ' + typeOrder.map((cat) => typePlural[cat] + ' ' + byType[cat]).join(', ');
+    const readyN = inStock.filter((x) => x.from != null && this.readyOf(x)).length;
+    let empty = { show: false };
+    if (all.length === 0) empty = { show: true, title: 'Kellari on tyhjä', body: 'Lisää ensimmäinen viini kertomalla Claudelle esimerkiksi: ”Ostimme 2 pulloa tätä.”', hasAction: false };
+    else if (rows.length === 0 && nq) empty = { show: true, title: 'Ei osumia haulle ”' + q.trim() + '”', body: 'Sinulla ei ole tätä viiniä. Kokeile tuottajan nimeä tai poista suodatin.', hasAction: true, actionLabel: 'Tyhjennä haku', action: () => this.setState({ q: '', filter: 'all' }) };
+    else if (rows.length === 0) empty = { show: true, title: 'Ei viinejä tässä ryhmässä', body: showFinished ? 'Valitse toinen viinityyppi.' : 'Loppuneet viinit näkyvät, kun kytket ne päälle alta.', hasAction: true, actionLabel: 'Näytä kaikki', action: () => this.setState({ filter: 'all' }) };
+    let wine = null;
+    const w = screen === 'wine' ? (all.find((x) => x.id === wineId) || all[0]) : null;
+    if (w) {
+      const specs = [['Rypäleet', w.grapes], ['Tyyli', w.style], ['Sopii', w.pairs]].filter((p) => p[1]).map((p) => ({ label: p[0], value: p[1] }));
+      const t = this.tiedot(w, s);
+      const events = s.allEvents ? w.events : w.events.slice(0, 5);
+      wine = {
+        t, name: w.name, origin: w.origin, hasOrigin: !!w.origin, specs, hasSpecs: specs.length > 0, noSpecs: specs.length === 0,
+        reviews: w.reviews.map((r) => ({ initial: r.initial, name: r.name, stars: r.stars, note: r.note, hasStars: !!r.stars, hasNote: !!r.note })),
+        noReviews: w.reviews.length === 0, events, moreEvents: !s.allEvents && w.events.length > 5, moreLabel: 'Näytä kaikki (' + w.events.length + ')',
+        heroCls: 'hero t-' + w.cat,
+        description: w.description, hasDescription: !!w.description,
+        descLong: !!w.description && w.description.length > 200, descCls: (w.description && w.description.length > 200 && !s.descOpen) ? 'clamp4' : '',
+        descToggleLabel: s.descOpen ? 'Näytä vähemmän' : 'Näytä enemmän', toggleDesc: () => this.setState({ descOpen: !s.descOpen }),
+        verified: t.showFoot && !!(s.verified || {})[w.id], unverified: t.showFoot && !(s.verified || {})[w.id],
+        markVerified: () => this.setState({ verified: Object.assign({}, s.verified, { [w.id]: true }), toast: 'Merkitty tarkistetuksi', toastText: 'Merkitty tarkistetuksi', toastUndo: false }),
+        stockText: w.n === 0 ? 'Loppunut' : w.n + ' ' + this.plural(w.n, 'pullo', 'pulloa'),
+        canDrink: w.n > 0,
+        drink: () => this.setState({ drunk: Object.assign({}, drunk, { [w.id]: (drunk[w.id] || 0) + 1 }), reviewFor: w.id, rating: 0, note: '',
+          toast: 'Merkitty juoduksi: ' + w.name, toastText: 'Merkitty juoduksi: ' + w.name, toastUndo: true, undoKind: 'drink', undoWine: w.id }),
+        facts: [
+          { label: 'Tyyppi', value: ({ red: 'Punainen', white: 'Valkoinen', spark: 'Kuohuva', rose: 'Rosé', orange: 'Oranssi', sweet: 'Jälkiruoka' })[w.cat], sub: '', subCls: 'fsub' },
+          w.abv ? { label: 'Alkoholi', value: w.abv, sub: '', subCls: 'fsub' } : null,
+          w.price ? { label: 'Hinta', value: w.price, sub: w.priceSrc, subCls: 'fsub' } : null
+        ].filter(Boolean),
+        window: this.windowFact(w) || {}, hasWindow: !!this.windowFact(w), factsCls: this.windowFact(w) ? 'facts tight' : 'facts'
+      };
+    }
+    const home = {
+      cta: all.length === 0
+        ? { title: 'Kellari on tyhjä', body: 'Lisää ensimmäinen viini kuvaamalla etiketti.', go: () => this.setState({ screen: 'add', addStep: 'capture', from: 'home' }) }
+        : { title: 'Mitä avataan tänään?', body: bottles + ' ' + this.plural(bottles, 'pullo', 'pulloa') + ' · ' + inStock.length + ' ' + this.plural(inStock.length, 'viini', 'viiniä') + ' kellarissa', go: () => this.setState({ screen: 'list', filter: 'all', q: '' }) },
+      recent: recentWines.map((x) => toCard(x, [this.splitVintage(x.name).vintage, x.type].filter(Boolean).join(' · '))),
+      hasRecent: recentWines.length > 0,
+      summary: all.length === 0 ? '' : bottles + ' ' + this.plural(bottles, 'pullo', 'pulloa') + ' · ' + inStock.length + ' ' + this.plural(inStock.length, 'viini', 'viiniä')
+    };
+    const tabs = [['home', 'Tänään'], ['list', 'Kellari']].map(([id, label]) => ({
+      label, isHome: id === 'home', isList: id === 'list', cls: screen === id ? 'tab on' : 'tab', current: screen === id ? 'page' : 'false',
+      go: () => this.setState({ screen: id })
+    }));
+    const add = this.addFlow(s, all);
+    return {
+      home, tabs, add,
+      isHome: screen === 'home' || ((screen === 'wine' || screen === 'add') && s.from === 'home') || (screen === 'add' && !s.from && this.props.startScreen === 'add'),
+      isList: screen === 'list' || ((screen === 'wine' || screen === 'add') && s.from !== 'home' && !(screen === 'add' && !s.from)),
+      isAdd: screen === 'add',
+      homeLayer: 'layer' + (screen === 'wine' && !s.leaving ? ' under' : ''),
+      listLayer: 'layer' + (screen === 'wine' && !s.leaving ? ' under' : ''),
+      wineLayer: 'layer push' + (s.leaving ? ' out' : ''),
+      addLayer: 'layer modal' + (s.closingAdd ? ' out' : ''),
+      backLabel: s.from === 'home' ? 'Tänään' : 'Kellari',
+      showTabs: screen === 'home' || screen === 'list',
+      openAdd: () => this.setState({ screen: 'add', addStep: 'capture', from: screen, qty: 1 }),
+      goSearch: () => this.setState({ screen: 'list', filter: 'all' }),
+      toastCls: 'glass toast' + (s.toast ? ' show' : ''), toastText: s.toastText || '', toastUndo: !!s.toastUndo,
+      undoAdd: () => s.undoKind === 'drink'
+        ? this.setState({ drunk: Object.assign({}, drunk, { [s.undoWine]: Math.max(0, (drunk[s.undoWine] || 0) - 1) }), reviewFor: null, toast: 'Juonti kumottu', toastText: 'Juonti kumottu', toastUndo: false, undoKind: null })
+        : this.setState({ toast: 'Lisäys kumottu', toastText: 'Lisäys kumottu', toastUndo: false }),
+      dimCls: 'dim' + (s.reviewFor ? ' show' : ''), rsheetCls: 'glass rsheet' + (s.reviewFor ? ' open' : ''), rsheetHidden: s.reviewFor ? 'false' : 'true',
+      skipReview: () => this.setState({ reviewFor: null }),
+      review: (() => {
+        const rw = all.find((x) => x.id === s.reviewFor);
+        const rating = s.rating || 0;
+        return {
+          wineName: rw ? rw.name : '',
+          stars: [1, 2, 3, 4, 5].map((n) => ({ cls: n <= rating ? 'star on' : 'star', checked: n === rating ? 'true' : 'false', label: n + ' ' + this.plural(n, 'tähti', 'tähteä'), pick: () => this.setState({ rating: n }) })),
+          onNote: (e) => this.setState({ note: e.target.value }),
+          save: () => {
+            if (!rating && !(s.note || '').trim()) { this.setState({ reviewFor: null }); return; }
+            this.setState({ reviewFor: null, mine: Object.assign({}, mine, { [s.reviewFor]: { initial: 'M', name: 'Momo', stars: rating ? '★★★★★'.slice(0, rating) + '☆☆☆☆☆'.slice(rating) : '', note: (s.note || '').trim() } }),
+              toast: 'Arvio tallennettu', toastText: 'Arvio tallennettu', toastUndo: false });
+          }
+        };
+      })(),
+      scrimCls: 'catcher' + (s.menuOpen ? ' show' : ''), sheetCls: 'glass menu' + (s.menuOpen ? ' open' : ''), sheetHidden: s.menuOpen ? 'false' : 'true',
+      rootCls: 'vk ' + theme,
+      isLogin: screen === 'login', isWine: screen === 'wine' && !!wine,
+      menuOpen: !!s.menuOpen,
+      meter, meterLabel, groups,
+      q, filters, rows, hasRows: rows.length > 0, hasWines: all.length > 0, empty,
+      stats: { bottles, bottlesLabel: this.plural(bottles, 'pullo', 'pulloa'), wines: inStock.length, winesLabel: this.plural(inStock.length, 'viini', 'viiniä') },
+      toggleCls: showFinished ? 'toggle on' : 'toggle', finishedStr: showFinished ? 'true' : 'false',
+      wine: wine || { t: { bar: [], rows: [], pairs: [] }, facts: [], window: {}, specs: [], reviews: [], events: [] },
+      loginError: s.loginError || '',
+      onEmail: (e) => this.setState({ email: e.target.value, loginError: '' }),
+      onPass: (e) => this.setState({ pass: e.target.value, loginError: '' }),
+      login: () => (s.email && s.pass) ? this.setState({ screen: 'home', loginError: '' }) : this.setState({ loginError: 'Syötä sähköposti ja salasana.' }),
+      logout: () => this.setState({ screen: 'login', menuOpen: false }),
+      openMenu: () => this.setState({ menuOpen: true }),
+      closeMenu: () => this.setState({ menuOpen: false }),
+      back: () => {
+        this.setState({ leaving: true });
+        setTimeout(() => this.setState({ screen: s.from || 'list', leaving: false }), 380);
+      },
+      onSearch: (e) => this.setState({ q: e.target.value }),
+      showAllEvents: () => this.setState({ allEvents: true }),
+      toggleFinished: () => this.setState({ showFinished: !showFinished })
+    };
+  }
+}
+</script>
+</body>
+</html>

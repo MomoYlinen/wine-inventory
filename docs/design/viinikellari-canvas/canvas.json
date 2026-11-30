@@ -1,0 +1,291 @@
+{
+  "v": 3,
+  "createdOnFiles": {
+    "v": 1,
+    "at": "2026-11-30T10:20:00Z"
+  },
+  "title": "Viinikellari PWA",
+  "launch": {
+    "view": "canvas"
+  },
+  "pages": [],
+  "boards": {
+    "Main.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Prototyyppi – klikattava",
+      "is_interactive": true,
+      "radius": 44
+    },
+    "Login.dc.html": {
+      "x": 550,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "1 Kirjautuminen · vaalea",
+      "radius": 44
+    },
+    "List.dc.html": {
+      "x": 1020,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "2 Kellari · vaalea",
+      "radius": 44
+    },
+    "WineRed.dc.html": {
+      "x": 1490,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "3 Viinin sivu – punainen · vaalea",
+      "radius": 44
+    },
+    "WineSweet.dc.html": {
+      "x": 1960,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "4 Viinin sivu – jälkiruokaviini · vaalea",
+      "radius": 44
+    },
+    "NoResults.dc.html": {
+      "x": 2430,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "5 Haku ilman osumia · vaalea",
+      "radius": 44
+    },
+    "LoginDark.dc.html": {
+      "x": 550,
+      "y": 1084,
+      "w": 390,
+      "h": 844,
+      "title": "1 Kirjautuminen · tumma",
+      "radius": 44
+    },
+    "ListDark.dc.html": {
+      "x": 1020,
+      "y": 1084,
+      "w": 390,
+      "h": 844,
+      "title": "2 Kellari · tumma",
+      "radius": 44
+    },
+    "WineRedDark.dc.html": {
+      "x": 1490,
+      "y": 1084,
+      "w": 390,
+      "h": 844,
+      "title": "3 Viinin sivu – punainen · tumma",
+      "radius": 44
+    },
+    "WineSweetDark.dc.html": {
+      "x": 1960,
+      "y": 1084,
+      "w": 390,
+      "h": 844,
+      "title": "4 Viinin sivu – jälkiruokaviini · tumma",
+      "radius": 44
+    },
+    "NoResultsDark.dc.html": {
+      "x": 2430,
+      "y": 1084,
+      "w": 390,
+      "h": 844,
+      "title": "5 Haku ilman osumia · tumma",
+      "radius": 44
+    },
+    "WorstList.dc.html": {
+      "x": 550,
+      "y": 2400,
+      "w": 390,
+      "h": 844,
+      "title": "6 Pahin tapaus · lista",
+      "radius": 44
+    },
+    "WorstWine.dc.html": {
+      "x": 1020,
+      "y": 2400,
+      "w": 390,
+      "h": 844,
+      "title": "7 Pahin tapaus · pitkä viini",
+      "radius": 44
+    },
+    "WorstMissing.dc.html": {
+      "x": 1490,
+      "y": 2400,
+      "w": 390,
+      "h": 844,
+      "title": "8 Pahin tapaus · puuttuvat tiedot",
+      "radius": 44
+    },
+    "EmptyCellar.dc.html": {
+      "x": 1960,
+      "y": 2400,
+      "w": 390,
+      "h": 844,
+      "title": "9 Tyhjä kellari",
+      "radius": 44
+    },
+    "OneWine.dc.html": {
+      "x": 2430,
+      "y": 2400,
+      "w": 390,
+      "h": 844,
+      "title": "10 Yksi viini",
+      "radius": 44
+    },
+    "Home.dc.html": {
+      "x": 2900,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "0 Tänään · vaalea",
+      "radius": 44
+    },
+    "HomeDark.dc.html": {
+      "x": 2900,
+      "y": 1084,
+      "w": 390,
+      "h": 844,
+      "title": "0 Tänään · tumma",
+      "radius": 44
+    },
+    "HomeEmpty.dc.html": {
+      "x": 2900,
+      "y": 2400,
+      "w": 390,
+      "h": 844,
+      "title": "11 Tänään · tyhjä kellari",
+      "radius": 44
+    },
+    "AddCapture.dc.html": {
+      "x": 3370,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "A1 Lisää viini · kuvaus",
+      "radius": 44
+    },
+    "AddReading.dc.html": {
+      "x": 3840,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "A2 Lisää viini · Claude lukee",
+      "radius": 44
+    },
+    "AddConfirm.dc.html": {
+      "x": 4310,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "A3 Lisää viini · tarkista",
+      "radius": 44
+    },
+    "AddDuplicate.dc.html": {
+      "x": 4780,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "A4 Lisää viini · jo kellarissa",
+      "radius": 44
+    },
+    "AddFailed.dc.html": {
+      "x": 5250,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "A5 Lisää viini · ei tunnistettu",
+      "radius": 44
+    },
+    "KellariGrid.dc.html": {
+      "x": 550,
+      "y": 3700,
+      "w": 390,
+      "h": 844,
+      "title": "K1 Kellari · Hylly (valittu)",
+      "radius": 44
+    },
+    "KellariTypes.dc.html": {
+      "x": 1020,
+      "y": 3700,
+      "w": 390,
+      "h": 844,
+      "title": "K2 Kellari · Tyypeittäin",
+      "radius": 44
+    },
+    "KellariColor.dc.html": {
+      "x": 1490,
+      "y": 3700,
+      "w": 390,
+      "h": 844,
+      "title": "K3 Kellari · Värikortit",
+      "radius": 44
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "Login.dc.html",
+    "List.dc.html",
+    "WineRed.dc.html",
+    "WineSweet.dc.html",
+    "NoResults.dc.html",
+    "LoginDark.dc.html",
+    "ListDark.dc.html",
+    "WineRedDark.dc.html",
+    "WineSweetDark.dc.html",
+    "NoResultsDark.dc.html",
+    "WorstList.dc.html",
+    "WorstWine.dc.html",
+    "WorstMissing.dc.html",
+    "EmptyCellar.dc.html",
+    "OneWine.dc.html",
+    "Home.dc.html",
+    "HomeDark.dc.html",
+    "HomeEmpty.dc.html",
+    "AddCapture.dc.html",
+    "AddReading.dc.html",
+    "AddConfirm.dc.html",
+    "AddDuplicate.dc.html",
+    "AddFailed.dc.html",
+    "KellariGrid.dc.html",
+    "KellariTypes.dc.html",
+    "KellariColor.dc.html"
+  ],
+  "notes": {
+    "title": {
+      "x": 0,
+      "y": -300,
+      "text": "Viinikellari PWA – näkymät ja polut",
+      "kind": "title1",
+      "maxW": 5640
+    },
+    "how": {
+      "x": -470,
+      "y": 0,
+      "w": 390,
+      "text": "Paina Play prototyypissä: kirjaudu (tyhjät kentät näyttävät virheen) → Tänään → lisää viini (1. kuva uusi viini, 2. jo kellarissa, 3. ei tunnistettu) → tallennuksen jälkeen ”Kumoa” → Kellari-välilehti → viinin sivu (Tiedot oikein). M-painike avaa valikon. Tweaks: teema ja testidata.",
+      "fill": "orange"
+    },
+    "worst": {
+      "x": 550,
+      "y": 2100,
+      "text": "Pahin tapaus – testidata",
+      "kind": "title1",
+      "maxW": 2740
+    },
+    "kellari": {
+      "x": 550,
+      "y": 3400,
+      "text": "Kellari – rohkeammat vaihtoehdot",
+      "kind": "title1",
+      "maxW": 1330
+    }
+  },
+  "designSystems": []
+}
