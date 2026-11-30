@@ -33,6 +33,40 @@ const tile = (page: Page, producer: string) => page.getByRole('button', { name: 
  */
 const uniqueVintage = (project: string) => 1900 + (parseInt(env('E2E_RUN_ID').replace(/[^0-9a-f]/gi, '').slice(0, 6) || '0', 16) % 55) * 2 + (project === 'dark' ? 1 : 0);
 
+/**
+ * A vintage no wine similar to `producer name` has (nor one without a vintage), so the duplicate guard cannot stop
+ * the add whatever earlier runs left in the shared database: the guard's own check, tried from a random start.
+ */
+async function freeVintage(producer: string, name: string): Promise<number> {
+  const c = await db();
+  const start = Math.floor(Math.random() * 120);
+  for (let i = 0; i < 120; i++) {
+    const vintage = 1900 + ((start + i) % 120);
+    const { data, error } = await c.rpc('find_wines', { p_query: `${producer} ${name}`, p_vintage: vintage, p_limit: 5 });
+    if (error) throw error;
+    if (!(data as { vintage: number | null }[]).some((w) => w.vintage === null || w.vintage === vintage)) return vintage;
+  }
+  throw new Error('no free vintage');
+}
+
+/**
+ * Undoes the add of the wine named `producer`, but only when that add is the member's latest stock event (undo_last
+ * undoes exactly that one), so no other wine is touched. The undone wine is withdrawn: gone from search and lists.
+ */
+async function undoAdd(producer: string): Promise<void> {
+  const c = await db();
+  const { data: wines } = await c.rpc('list_wines', { p_include_finished: true });
+  const wine = (wines as { wine_id: string; producer: string }[] | null)?.find((w) => w.producer === producer);
+  if (!wine) return;
+  const { data: added } = await c.from('events').select('id, member_id').eq('wine_id', wine.wine_id).is('undone_at', null);
+  if (added?.length !== 1) return;
+  const { data: latest } = await c.from('events').select('id').eq('member_id', added[0].member_id).is('undone_at', null)
+    .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1);
+  if (latest?.[0]?.id !== added[0].id) return;
+  const r = await c.rpc('undo_last');
+  if (r.error) throw r.error;
+}
+
 function mockRead(page: Page, body: unknown) {
   return page.route('**/functions/v1/wine-mcp/read-label', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) }),
@@ -211,10 +245,25 @@ test.describe('signed in', () => {
   });
 
   test('(n) without a web photo the label is cropped and stored; it can be removed and put back', async ({ page }, info) => {
-    const producer = `E2E${env('E2E_RUN_ID')} Rajaus ${info.project.name}`;
+    // Its own name every time it runs (a repeat or a retry too), and a vintage no leftover wine shares; the wine is
+    // withdrawn again at the end, so the shared database does not fill up with them.
+    const producer = `E2E${env('E2E_RUN_ID')} Rajaus ${info.project.name} ${Math.random().toString(16).slice(2, 8)}`;
+    const vintage = await freeVintage(producer, 'Etikettiviini');
+    try {
+      await cropAndStore(page, producer, vintage);
+    } finally {
+      await undoAdd(producer);
+    }
+    const c = await db();
+    const { data } = await c.rpc('find_wines', { p_query: producer, p_limit: 25 });
+    expect((data as { producer: string }[]).filter((w) => w.producer === producer)).toHaveLength(0);
+  });
+
+  /** The steps of (n). */
+  async function cropAndStore(page: Page, producer: string, vintage: number) {
     await mockRead(page, {
       status: 'read',
-      wine: { producer, name: 'Etikettiviini', vintage: uniqueVintage(info.project.name), color: 'red' },
+      wine: { producer, name: 'Etikettiviini', vintage, color: 'red' },
       price: null,
       candidates: [],
       photo_page_url: 'https://producer.example/etikettiviini',
@@ -264,7 +313,7 @@ test.describe('signed in', () => {
     // in Kellari the bottle count on a photo tile is dark enough to read
     await page.goBack();
     await expect(tile(page, producer).locator('.art.studio .count')).toHaveCSS('background-color', 'rgba(22, 22, 24, 0.62)');
-  });
+  }
 
   test('(o) a web photo moves a little as the wine page scrolls, and not with reduced motion', async ({ page }) => {
     // the red wine gets a (transparent) web photo: the wine's own record and the signed link are faked
@@ -394,7 +443,7 @@ test.describe('signed in', () => {
     expect(seen[0].message).toBe('Mitä juustoa tälle?');
     expect(seen[0].conversation_id).toBeNull();
     expect(seen[0].photo!.startsWith('/9j/')).toBe(true);
-    expect(seen[0].photo!.length).toBeLessThan(640_000);
+    expect(seen[0].photo!.length).toBeLessThanOrEqual(640_000); // 480,000 bytes is exactly 640,000 characters
   });
 
   test('(v) Viiniapuri: a photo alone is sent with an empty message and shows no text', async ({ page }) => {
