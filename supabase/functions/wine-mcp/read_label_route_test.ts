@@ -106,6 +106,9 @@ Deno.test("no valid bearer is 401, with CORS", async () => {
     headers: { Authorization: "Bearer nope", Origin: "http://localhost:5173" },
   });
   assertEquals(r.status, 401);
+  assertEquals(await r.json(), {
+    error: "Kirjautuminen on vanhentunut. Kirjaudu uudelleen.",
+  });
   assertEquals(
     r.headers.get("Access-Control-Allow-Origin"),
     "http://localhost:5173",
@@ -208,6 +211,23 @@ Deno.test("a draft without a vintage keeps all candidates", async () => {
 Deno.test("the response echoes an allowed Origin", async () => {
   const { call } = setup();
   const r = await call({ headers: { Origin: "http://localhost:5173" } });
+  assertEquals(
+    r.headers.get("Access-Control-Allow-Origin"),
+    "http://localhost:5173",
+  );
+});
+
+Deno.test("a non-POST method is 405 with a Finnish message and CORS", async () => {
+  const { call } = setup();
+  const r = await call({
+    method: "GET",
+    body: null,
+    headers: { Origin: "http://localhost:5173" },
+  });
+  assertEquals(r.status, 405);
+  assertEquals(await r.json(), {
+    error: "Jokin meni vikaan. Yritä uudelleen.",
+  });
   assertEquals(
     r.headers.get("Access-Control-Allow-Origin"),
     "http://localhost:5173",

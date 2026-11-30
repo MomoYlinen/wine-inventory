@@ -12,6 +12,8 @@ const MSG = {
   tooBig: "Kuva on liian suuri.",
   disabled: "Etiketin lukeminen ei ole käytössä.",
   limit: "Päivän lukuraja on täynnä. Täytä tiedot itse tai kokeile huomenna.",
+  expired: "Kirjautuminen on vanhentunut. Kirjaudu uudelleen.",
+  generic: "Jokin meni vikaan. Yritä uudelleen.",
   failed: "Etiketin lukeminen ei onnistunut. Yritä uudelleen.",
 };
 
@@ -66,15 +68,10 @@ export async function handleReadLabel(
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: cors });
   }
-  if (req.method !== "POST") return reply({ error: "Use POST." }, 405);
+  if (req.method !== "POST") return reply({ error: MSG.generic }, 405);
 
   const auth = await authenticate(req, deps.verify);
-  if (!auth) {
-    return reply({ error: "unauthorized" }, 401, {
-      "WWW-Authenticate":
-        `Bearer resource_metadata="${env.functionUrl}/.well-known/oauth-protected-resource"`,
-    });
-  }
+  if (!auth) return reply({ error: MSG.expired }, 401);
 
   const contentType = (req.headers.get("content-type") ?? "").split(";")[0]
     .trim().toLowerCase();
