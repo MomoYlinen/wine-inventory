@@ -76,7 +76,9 @@ describe('AddWine', () => {
     const stream = { getTracks: () => [{ stop }] };
     Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: vi.fn().mockResolvedValue(stream) }, configurable: true });
     const { unmount } = render(AddWine);
-    await waitFor(() => expect((navigator.mediaDevices.getUserMedia as ReturnType<typeof vi.fn>)).toHaveBeenCalledWith({ video: { facingMode: 'environment' } }));
+    await waitFor(() => expect((navigator.mediaDevices.getUserMedia as ReturnType<typeof vi.fn>)).toHaveBeenCalledWith({
+      video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
+    }));
     await fireEvent.click(screen.getByRole('button', { name: 'Peruuta' }));
     expect(stop).toHaveBeenCalledTimes(1);
     expect(h.closeAdd).toHaveBeenCalledTimes(1);
@@ -143,6 +145,18 @@ describe('AddWine', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Vähemmän' }));
     await fireEvent.click(screen.getByRole('button', { name: 'Vähemmän' }));
     expect(screen.getByRole('button', { name: 'Lisää 1 pullo kellariin' })).toBeTruthy();
+  });
+
+  it('disables − at 1 and + at 48', async () => {
+    await toConfirm();
+    const less = () => screen.getByRole('button', { name: 'Vähemmän' }) as HTMLButtonElement;
+    const more = () => screen.getByRole('button', { name: 'Enemmän' }) as HTMLButtonElement;
+    expect(less().disabled).toBe(true);
+    expect(more().disabled).toBe(false);
+    for (let i = 1; i < 48; i++) await fireEvent.click(more());
+    expect(screen.getByRole('button', { name: 'Lisää 48 pulloa kellariin' })).toBeTruthy();
+    expect(more().disabled).toBe(true);
+    expect(less().disabled).toBe(false);
   });
 
   it('blocks a bad vintage with a message', async () => {
@@ -234,8 +248,25 @@ describe('AddWine', () => {
     render(AddWine);
     await pick(galleryInput());
     expect(await screen.findByText('Päivän lukuraja on täynnä. Täytä tiedot itse tai kokeile huomenna.')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Lukeminen ei onnistunut' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Etikettiä ei tunnistettu' })).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'Ota uusi kuva' }));
     expect(screen.getByRole('button', { name: 'Ota kuva' })).toBeTruthy();
+  });
+
+  it('titles a thrown error "Lukeminen ei onnistunut" with the error as the body', async () => {
+    for (const [err, text] of [
+      [new AppError('network'), 'Yhteys katkesi. Yritä uudelleen.'],
+      [new AppError('server', 'Etiketin lukeminen ei onnistunut. Yritä uudelleen.'), 'Etiketin lukeminen ei onnistunut. Yritä uudelleen.'],
+    ] as const) {
+      h.api.readLabel.mockRejectedValue(err);
+      const { unmount } = render(AddWine);
+      await pick(galleryInput());
+      expect(await screen.findByRole('heading', { name: 'Lukeminen ei onnistunut' })).toBeTruthy();
+      expect(screen.getByText(text)).toBeTruthy();
+      expect(screen.queryByText(/Kuva voi olla epätarkka/)).toBeNull();
+      unmount();
+    }
   });
 
   it('has no promise of later filling in manual entry', async () => {

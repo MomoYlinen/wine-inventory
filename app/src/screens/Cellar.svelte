@@ -93,7 +93,10 @@
       <div class="card note">
         {#if view.empty === 'cellar'}
           <p class="note-title">Kellari on tyhjä</p>
-          <p class="muted note-body">Lisää ensimmäinen viini kertomalla Claudelle esimerkiksi: ”Ostimme 2 pulloa tätä.”</p>
+          <p class="muted note-body">Lisää ensimmäinen viini kuvaamalla etiketti.</p>
+        {:else if view.empty === 'finished'}
+          <p class="note-title">Kellari on tyhjä</p>
+          <p class="muted note-body">Kaikki pullot on juotu. Loppuneet viinit näkyvät, kun valitset Näytä loppuneet.</p>
         {:else if view.empty === 'search'}
           <p class="note-title">Ei osumia haulle ”{query.trim()}”</p>
           <p class="muted note-body">Sinulla ei ole tätä viiniä. Kokeile tuottajan nimeä tai poista suodatin.</p>

@@ -3,11 +3,12 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { svelteTesting } from '@testing-library/svelte/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   base: '/wine-inventory/',
   plugins: [
     svelte(),
-    svelteTesting(),
+    // Testing Library's browser resolve conditions and auto-cleanup: Vitest only, never the app build.
+    ...(mode === 'test' ? [svelteTesting()] : []),
     VitePWA({
       registerType: 'autoUpdate',
       manifest: {
@@ -35,4 +36,4 @@ export default defineConfig({
     include: ['src/**/*.test.ts'],
     setupFiles: ['src/test-setup.ts'],
   },
-});
+}));

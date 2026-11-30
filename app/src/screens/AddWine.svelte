@@ -43,7 +43,9 @@
     if (stream || destroyed || !navigator.mediaDevices?.getUserMedia) return;
     const my = ++startToken;
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      const s = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
+      });
       // The screen may have moved on, or another start replaced this one, while the permission prompt was open.
       if (my !== startToken || destroyed || shown !== 'capture' || blocked) { s.getTracks().forEach((t) => t.stop()); return; }
       stream = s;
@@ -186,8 +188,13 @@
     <div class="step end" in:fade>
       <div class="mid">
         <div class="warnicon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v6M12 16.5v.5"></path></svg></div>
-        <h1 id="add-h" class="title big-title">Etikettiä ei tunnistettu</h1>
-        <p class="muted body">{$flow.error ?? 'Kuva voi olla epätarkka tai etiketti heijastaa valoa. Kokeile toisesta kulmasta.'}</p>
+        {#if $flow.error === null}
+          <h1 id="add-h" class="title big-title">Etikettiä ei tunnistettu</h1>
+          <p class="muted body">Kuva voi olla epätarkka tai etiketti heijastaa valoa. Kokeile toisesta kulmasta.</p>
+        {:else}
+          <h1 id="add-h" class="title big-title">Lukeminen ei onnistunut</h1>
+          <p class="muted body">{$flow.error}</p>
+        {/if}
       </div>
       <button class="primary" onclick={flow.retake}>Ota uusi kuva</button>
       <button class="secondary" onclick={flow.fillManually}>Täytä tiedot itse</button>
@@ -246,9 +253,9 @@
       <div class="card qty">
         <span class="qty-label">Määrä</span>
         <span class="stepper">
-          <button onclick={() => flow.setQuantity($flow.quantity - 1)} aria-label="Vähemmän">−</button>
+          <button onclick={() => flow.setQuantity($flow.quantity - 1)} disabled={$flow.quantity <= 1} aria-label="Vähemmän">−</button>
           <span class="qty-n" aria-live="polite">{q}</span>
-          <button onclick={() => flow.setQuantity($flow.quantity + 1)} aria-label="Enemmän">+</button>
+          <button onclick={() => flow.setQuantity($flow.quantity + 1)} disabled={$flow.quantity >= 48} aria-label="Enemmän">+</button>
         </span>
       </div>
       {#if note}<p class="muted foot">{note}</p>{/if}
@@ -286,7 +293,7 @@
   .card { background: var(--card); border-radius: var(--r-card); }
   .pill { display: inline-block; border-radius: var(--r-pill); padding: 0.375rem 0.75rem; font-size: 0.8125rem; background: var(--card); margin-bottom: 0.375rem; }
   .b-ok { color: var(--ok); }
-  .err { color: var(--warn); margin: 0.5rem 0 0; font-size: 0.875rem; }
+  .err { color: var(--err); margin: 0.5rem 0 0; font-size: 0.875rem; }
 
   /* A1: capture. Nothing scrolls here, so the whole screen is the swipe-down grab area. */
   .capture { position: absolute; inset: 0; display: flex; flex-direction: column; padding-top: var(--safe-top); touch-action: none; }
@@ -359,6 +366,7 @@
   .qty-label { font-size: 1rem; }
   .stepper { display: flex; align-items: center; gap: 0.875rem; }
   .stepper button { width: 2.75rem; height: 2.75rem; border-radius: 50%; border: 0; background: var(--sep); font-size: 1.25rem; }
+  .stepper button:disabled { opacity: 0.35; }
   .qty-n { font-size: 1.0625rem; font-weight: 600; min-width: 4.375rem; text-align: center; font-variant-numeric: tabular-nums; }
   .foot { margin: 0.875rem 0.25rem 0; font-size: 0.8125rem; }
   /* Pinned to the bottom of the scrolling form so the primary action stays reachable; the safe area is counted here only. */

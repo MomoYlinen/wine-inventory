@@ -9,7 +9,8 @@ export interface CellarView {
   summary: { bottles: number; wines: number; text: string };
   meter: { type: WineType; bottles: number }[];
   groups: CellarGroup[];
-  empty: null | 'cellar' | 'search' | 'filter';
+  /** cellar: no wines at all; finished: every wine is drunk (finished ones hidden). */
+  empty: null | 'cellar' | 'finished' | 'search' | 'filter';
 }
 export interface CellarOpts { filter: WineType | 'all'; query: string; showFinished: boolean }
 
@@ -51,7 +52,9 @@ export function cellarView(wines: WineListItem[], opts: CellarOpts): CellarView 
   groups.sort((a, b) => Number(stock(b) > 0) - Number(stock(a) > 0) || stock(b) - stock(a) || fi.compare(a.title, b.title));
 
   let empty: CellarView['empty'] = null;
-  if (groups.length === 0) empty = opts.query.trim() ? 'search' : opts.filter !== 'all' ? 'filter' : 'cellar';
+  if (groups.length === 0) {
+    empty = opts.query.trim() ? 'search' : opts.filter !== 'all' ? 'filter' : wines.length > 0 ? 'finished' : 'cellar';
+  }
 
   return {
     summary: { bottles: total, wines: inStockWines, text: `${bottles(total)} · ${wineCount(inStockWines)}` },

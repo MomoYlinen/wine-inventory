@@ -2,12 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The spring is replaced by one that lands at once, so a release can be followed to its end.
 // `spring` stands in for motion's spring generator, so the options read as they are passed.
-const spring = vi.hoisted(() => ({ calls: [] as { from: number; to: number; opts: Record<string, unknown> }[] }));
+// With `overshoot` set, it first swings that fraction of the distance past the target, as a bouncy spring can.
+const spring = vi.hoisted(() => ({ calls: [] as { from: number; to: number; opts: Record<string, unknown> }[], overshoot: 0 }));
 vi.mock('motion', () => ({
   spring: 'spring',
   animateValue: (opts: { keyframes: number[]; onUpdate?: (v: number) => void; onComplete?: () => void }) => {
     const [from, to] = opts.keyframes;
     spring.calls.push({ from, to, opts: opts as unknown as Record<string, unknown> });
+    if (spring.overshoot) opts.onUpdate?.(to + (to - from) * spring.overshoot);
     opts.onUpdate?.(to);
     opts.onComplete?.();
     return { stop() {} };
@@ -78,6 +80,7 @@ describe('gesture attach', () => {
   const realMatchMedia = window.matchMedia;
   beforeEach(() => {
     spring.calls = [];
+    spring.overshoot = 0;
     t = 0;
   });
   afterEach(() => {
@@ -226,6 +229,53 @@ describe('gesture attach', () => {
       expect(spring.calls.map((c) => c.to)).toEqual([844, 0]);
       expect(h.onCancel).toHaveBeenCalledTimes(1);
       expect(el.style.transform).toBe('');
+    });
+  });
+
+  describe('settling back to rest', () => {
+    beforeEach(() => mockReducedMotion(false));
+
+    /** Every transform written to the element. */
+    function record(el: HTMLElement): string[] {
+      const seen: string[] = [];
+      const style = el.style;
+      Object.defineProperty(style, 'transform', {
+        configurable: true,
+        get: () => seen.at(-1) ?? '',
+        set: (v: string) => { seen.push(v); },
+      });
+      return seen;
+    }
+    const offsets = (seen: string[]) => seen.filter(Boolean).map((s) => Number(/\((-?[\d.]+)px\)/.exec(s)?.[1]));
+
+    it('swipe back never passes rest while a cancelled swipe settles, even when the spring overshoots', () => {
+      spring.overshoot = 0.3;
+      const el = layer();
+      const seen = record(el);
+      const h = handlers();
+      swipeBack(el, h);
+      pointer(el, 'pointerdown', 5, 300);
+      pointer(el, 'pointermove', 20, 300);
+      pointer(el, 'pointermove', 120, 300, 200);
+      pointer(el, 'pointerup', 120, 300, 200); // short of half way: back to rest
+      expect(spring.calls[0]).toMatchObject({ from: 100, to: 0 });
+      expect(Math.min(...offsets(seen))).toBeGreaterThanOrEqual(0);
+      expect(h.onCancel).toHaveBeenCalledTimes(1);
+    });
+
+    it('swipe down never goes above rest while a cancelled swipe settles', () => {
+      spring.overshoot = 0.3;
+      const el = layer();
+      const seen = record(el);
+      const h = handlers();
+      swipeDown(el, h);
+      pointer(el, 'pointerdown', 200, 30);
+      pointer(el, 'pointermove', 200, 45);
+      pointer(el, 'pointermove', 200, 145, 300);
+      pointer(el, 'pointerup', 200, 145, 300); // 100 px, slow: back to rest
+      expect(spring.calls[0]).toMatchObject({ from: 100, to: 0 });
+      expect(Math.min(...offsets(seen))).toBeGreaterThanOrEqual(0);
+      expect(h.onCancel).toHaveBeenCalledTimes(1);
     });
   });
 });

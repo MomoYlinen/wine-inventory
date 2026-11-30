@@ -14,7 +14,7 @@
   let rating = $state<number | null>(null);
   let note = $state('');
   let sheet: HTMLDivElement;
-  let stars: HTMLButtonElement[] = [];
+  let stars = $state<HTMLButtonElement[]>([]);
 
   onMount(() => sheet.focus());
 

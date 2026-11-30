@@ -103,7 +103,7 @@ function attach(el: HTMLElement, opts: SwipeOptions, axis: Axis): () => void {
     opts.onCancel();
   }
 
-  function settle(to: number, v: number, bounce: number, done: () => void) {
+  function settle(to: number, v: number, bounce: number, done: () => void, clamp: (x: number) => number = (x) => x) {
     state = 'settling';
     if (Math.abs(to - offset) < 0.5 && Math.abs(v) < 1) {
       done();
@@ -117,7 +117,7 @@ function attach(el: HTMLElement, opts: SwipeOptions, axis: Axis): () => void {
       bounce,
       visualDuration: SETTLE,
       velocity: v, // px/s at release
-      onUpdate: show,
+      onUpdate: (x: number) => show(clamp(x)),
       onComplete: () => {
         running = null;
         done();
@@ -125,8 +125,10 @@ function attach(el: HTMLElement, opts: SwipeOptions, axis: Axis): () => void {
     });
   }
 
+  /** Back to rest. The shown offset stays on the side it starts from, so a bouncy spring never carries the layer past rest. */
   function back(v: number) {
-    settle(0, v, axis.bounce(v), rest);
+    const clamp = offset >= 0 ? (x: number) => Math.max(0, x) : (x: number) => Math.min(0, x);
+    settle(0, v, axis.bounce(v), rest, clamp);
   }
 
   function down(e: PointerEvent) {

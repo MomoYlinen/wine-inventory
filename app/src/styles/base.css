@@ -27,20 +27,7 @@ body {
   cursor: pointer;
 }
 
-/* Type scale */
-.t-title { font-size: 2.125rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
-.t-heading { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.01em; }
-.t-body { font-size: 1rem; }
-.t-small { font-size: 0.875rem; }
-.t-caption { font-size: 0.6875rem; font-weight: 600; }
-
 .muted { color: var(--fg2); }
-
-/* Safe-area padding helpers */
-.pad-safe-top { padding-top: var(--safe-top); }
-.pad-safe-bottom { padding-bottom: var(--safe-bottom); }
-.pad-safe-x { padding-left: var(--safe-left); padding-right: var(--safe-right); }
-.pad-safe { padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
 
 /* Visually hidden, still read by screen readers */
 .sr {

@@ -98,12 +98,15 @@ describe('Cellar', () => {
   it('shows the empty cellar text', async () => {
     await show(empty);
     expect(screen.getByText('Kellari on tyhjä')).toBeTruthy();
+    expect(screen.getByText('Lisää ensimmäinen viini kuvaamalla etiketti.')).toBeTruthy();
     expect(screen.queryByRole('switch')).toBeNull();
   });
 
   it('shows the empty cellar when every wine is finished, and the tiles once finished wines are on', async () => {
     const { container } = await show(demo.map((w) => ({ ...w, inStock: 0 })));
     expect(screen.getByText('Kellari on tyhjä')).toBeTruthy();
+    expect(screen.getByText('Kaikki pullot on juotu. Loppuneet viinit näkyvät, kun valitset Näytä loppuneet.')).toBeTruthy();
+    expect(screen.queryByText('Lisää ensimmäinen viini kuvaamalla etiketti.')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Näytä kaikki' })).toBeNull();
     expect(container.querySelectorAll('.tile').length).toBe(0);
     await fireEvent.click(screen.getByRole('switch', { name: 'Näytä loppuneet' }));

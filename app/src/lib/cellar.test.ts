@@ -51,6 +51,9 @@ describe('cellarView', () => {
     expect(cellarView(empty, all).empty).toBe('cellar');
     expect(cellarView(demo, { ...all, query: 'barolo' }).empty).toBe('search');
     expect(cellarView(demo, { ...all, filter: 'white' }).empty).toBe('filter');
+    const drunk = demo.map((w) => ({ ...w, inStock: 0 }));
+    expect(cellarView(drunk, all).empty).toBe('finished');
+    expect(cellarView(drunk, { ...all, showFinished: true }).empty).toBeNull();
     expect(cellarView(demo, { ...all, query: 'cremant' }).groups[0].wines[0].id).toBe('schneider');
   });
   it('handles the huge set quickly', () => {
