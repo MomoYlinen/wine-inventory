@@ -1,0 +1,187 @@
+import { AppError } from './errors';
+import { typeFromDb } from './wineTypes';
+import type {
+  Candidate, Member, ReadLabelResponse, RefPriceFields, WineDetail, WineDraft, WineEvent, WineListItem, WineReview,
+} from './types';
+import type { AppConfig } from './config';
+
+type DbResult = { data: any; error: { message: string } | null }; // eslint-disable-line @typescript-eslint/no-explicit-any
+export interface ApiClient {
+  rpc(fn: string, args?: Record<string, unknown>): PromiseLike<DbResult>;
+  from(table: string): any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  auth: { getSession(): PromiseLike<{ data: { session: { access_token: string; user: { id: string } } | null } }> };
+  storage: {
+    from(bucket: string): {
+      createSignedUrls(paths: string[], expiresIn: number): PromiseLike<{ data: { path: string | null; signedUrl: string }[] | null; error: unknown }>;
+      createSignedUrl(path: string, expiresIn: number): PromiseLike<{ data: { signedUrl: string } | null; error: unknown }>;
+    };
+  };
+}
+
+const PHOTO_SECONDS = 3600;
+
+/** Database errors carry the code as the message; anything else is a network failure. */
+function toAppError(e: unknown): AppError {
+  if (e instanceof AppError) return e;
+  const message = typeof e === 'object' && e !== null && 'message' in e ? String((e as { message: unknown }).message) : '';
+  return /^[a-z][a-z_]*$/.test(message) ? new AppError(message) : new AppError('network');
+}
+
+export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fetch = (...a) => fetch(...a)) {
+  async function rpc<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
+    let res: DbResult;
+    try {
+      res = await client.rpc(fn, args);
+    } catch (e) {
+      throw toAppError(e);
+    }
+    if (res.error) throw toAppError(res.error);
+    return res.data as T;
+  }
+
+  async function signOne(path: string | null): Promise<string | null> {
+    if (!path) return null;
+    try {
+      const { data, error } = await client.storage.from('labels').createSignedUrl(path, PHOTO_SECONDS);
+      return error || !data ? null : data.signedUrl;
+    } catch {
+      return null;
+    }
+  }
+
+  async function signMany(paths: string[]): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    if (paths.length === 0) return out;
+    try {
+      const { data, error } = await client.storage.from('labels').createSignedUrls(paths, PHOTO_SECONDS);
+      if (!error && data) for (const d of data) if (d.path && d.signedUrl) out.set(d.path, d.signedUrl);
+    } catch {
+      // photos are optional; the list still renders
+    }
+    return out;
+  }
+
+  async function bearer(): Promise<string> {
+    const { data } = await client.auth.getSession();
+    if (!data.session) throw new AppError('session_expired');
+    return data.session.access_token;
+  }
+
+  async function send(url: string, init: RequestInit): Promise<Response> {
+    try {
+      return await fetchFn(url, init);
+    } catch {
+      throw new AppError('network');
+    }
+  }
+
+  async function serverError(res: Response): Promise<AppError> {
+    const body = (await res.json().catch(() => ({}))) as { error?: unknown };
+    return typeof body.error === 'string' && body.error ? new AppError('server', body.error) : new AppError('generic');
+  }
+
+  return {
+    async currentMember(): Promise<Member | null> {
+      const { data } = await client.auth.getSession();
+      if (!data.session) return null;
+      let res: DbResult;
+      try {
+        res = await client.from('members').select('id, name').eq('user_id', data.session.user.id).maybeSingle();
+      } catch (e) {
+        throw toAppError(e);
+      }
+      if (res.error) throw toAppError(res.error);
+      return res.data ? { id: res.data.id, name: res.data.name } : null;
+    },
+
+    async listWines(includeFinished: boolean): Promise<WineListItem[]> {
+      const rows = await rpc<any[]>('list_wines', { p_include_finished: includeFinished }); // eslint-disable-line @typescript-eslint/no-explicit-any
+      const urls = await signMany([...new Set(rows.map((r) => r.label_photo_path).filter(Boolean))]);
+      return rows.map((r) => ({
+        id: r.wine_id, producer: r.producer, name: r.name, vintage: r.vintage, type: typeFromDb(r.color),
+        country: r.country, region: r.region, appellation: r.appellation,
+        inStock: r.in_stock, specsVerified: r.specs_verified,
+        photoPath: r.label_photo_path, photoUrl: r.label_photo_path ? urls.get(r.label_photo_path) ?? null : null,
+        lastPurchaseAt: r.last_purchase_at,
+      }));
+    },
+
+    async getWine(id: string): Promise<WineDetail> {
+      const d = await rpc<any>('get_wine', { p_wine_id: id }); // eslint-disable-line @typescript-eslint/no-explicit-any
+      const w = d.wine;
+      // Contract: `events` is newest first, exactly as the database orders it. Do not re-sort.
+      const events: WineEvent[] = d.events.map((e: any) => ({ // eslint-disable-line @typescript-eslint/no-explicit-any
+        id: e.id, type: e.type,
+        qty: e.type === 'adjust' ? e.qty_delta : Math.abs(e.qty_delta),
+        price: e.price === null ? null : Number(e.price), by: e.by, at: e.occurred_at, undone: e.undone,
+      }));
+      const reviews: WineReview[] = d.reviews.map((r: any) => ({ by: r.by, rating: r.rating, note: r.note, eventId: r.event_id })); // eslint-disable-line @typescript-eslint/no-explicit-any
+      const lastPurchase = events.find((e) => e.type === 'purchase' && !e.undone);
+      return {
+        id: w.id, producer: w.producer, name: w.name, vintage: w.vintage, type: typeFromDb(w.color),
+        country: w.country, region: w.region, appellation: w.appellation,
+        inStock: d.in_stock, specsVerified: w.specs_verified,
+        photoPath: w.label_photo_path, photoUrl: await signOne(w.label_photo_path),
+        lastPurchaseAt: lastPurchase ? lastPurchase.at : null,
+        abv: w.abv === null ? null : Number(w.abv),
+        grapes: (w.grapes ?? []).map((g: unknown) => (typeof g === 'string' ? { grape: g } : g)),
+        style: w.style, drinkFrom: w.drink_from, drinkUntil: w.drink_until,
+        pairings: w.pairings ?? [], description: w.description,
+        refPrice: w.ref_price === null || w.ref_price === undefined ? null
+          : { amount: Number(w.ref_price), source: w.ref_price_source, checkedAt: w.ref_price_checked_at },
+        events, reviews,
+      };
+    },
+
+    async drinkBottle(id: string): Promise<{ eventId: string; inStock: number }> {
+      const d = await rpc<{ event_id: string; in_stock: number }>('drink_bottle', { p_wine_id: id });
+      return { eventId: d.event_id, inStock: d.in_stock };
+    },
+
+    async reviewWine(id: string, eventId: string, rating: number | null, note: string): Promise<void> {
+      await rpc('review_wine', { p_wine_id: id, p_event_id: eventId, p_rating: rating, p_note: note.trim() === '' ? null : note });
+    },
+
+    async undoLast(): Promise<{ wineId: string; inStock: number }> {
+      const d = await rpc<{ undone: { wine_id: string }; in_stock: number }>('undo_last');
+      return { wineId: d.undone.wine_id, inStock: d.in_stock };
+    },
+
+    async markVerified(id: string): Promise<void> {
+      await rpc('update_wine', { p_wine_id: id, p_changes: { specs_verified: true } });
+    },
+
+    async addBottles(a: {
+      quantity: number; wineId?: string; wine?: WineDraft & Partial<RefPriceFields>; confirmNew?: boolean;
+    }): Promise<
+      { status: 'created' | 'added'; wineId: string; inStock: number } | { status: 'possible_duplicates'; candidates: Candidate[] }
+    > {
+      const args: Record<string, unknown> = { p_quantity: a.quantity };
+      if (a.wineId !== undefined) args.p_wine_id = a.wineId;
+      if (a.wine !== undefined) args.p_wine = a.wine;
+      if (a.confirmNew !== undefined) args.p_confirm_new = a.confirmNew;
+      const d = await rpc<any>('add_bottles', args); // eslint-disable-line @typescript-eslint/no-explicit-any
+      if (d.status === 'possible_duplicates') return { status: 'possible_duplicates', candidates: d.candidates };
+      return { status: d.status, wineId: d.wine_id, inStock: d.in_stock };
+    },
+
+    async uploadLabel(wineId: string, blob: Blob): Promise<void> {
+      const token = await rpc<string>('create_photo_upload_token', { p_wine_id: wineId });
+      const res = await send(`${cfg.functionUrl}/upload?t=${encodeURIComponent(token)}`, {
+        method: 'POST', headers: { 'content-type': blob.type || 'image/jpeg' }, body: blob,
+      });
+      if (!res.ok) throw await serverError(res);
+    },
+
+    async readLabel(blob: Blob): Promise<ReadLabelResponse> {
+      const token = await bearer();
+      const res = await send(`${cfg.functionUrl}/read-label`, {
+        method: 'POST', headers: { Authorization: `Bearer ${token}`, 'content-type': blob.type || 'image/jpeg' }, body: blob,
+      });
+      if (!res.ok) throw await serverError(res);
+      return (await res.json()) as ReadLabelResponse;
+    },
+  };
+}
+
+export type Api = ReturnType<typeof createApi>;

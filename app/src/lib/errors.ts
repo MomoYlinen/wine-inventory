@@ -1,0 +1,39 @@
+const FALLBACK = 'Jokin meni vikaan. Yritä uudelleen.';
+
+// One Finnish text per error code the database (or the app itself) can raise.
+const TEXTS: Record<string, string> = {
+  out_of_stock: 'Pulloja ei ole enää jäljellä.',
+  not_a_member: 'Tällä tunnuksella ei ole pääsyä viinikellariin.',
+  exact_duplicate: 'Tämä viini on jo kellarissa.',
+  invalid_color: 'Viinin tyyppi ei kelpaa.',
+  invalid_merge: 'Viinejä ei voi yhdistää.',
+  invalid_quantity: 'Pullojen määrä ei kelpaa.',
+  invalid_rating: 'Arvosana ei kelpaa.',
+  invalid_token: 'Kuvan lähetyslinkki on vanhentunut. Yritä uudelleen.',
+  invalid_value: 'Arvo ei kelpaa.',
+  invalid_vintage: 'Vuosikerta ei kelpaa.',
+  missing_field: 'Pakollinen tieto puuttuu.',
+  note_required: 'Kirjoita muistiinpano tai anna arvosana.',
+  nothing_to_undo: 'Ei mitään kumottavaa.',
+  stock_would_go_negative: 'Pullojen määrä ei voi mennä alle nollan.',
+  undo_would_go_negative: 'Toimintoa ei voi kumota, koska pulloja ei olisi tarpeeksi.',
+  unknown_field: 'Tietoa ei voi muuttaa.',
+  wine_merged: 'Tämä viini on yhdistetty toiseen viiniin.',
+  wine_not_found: 'Viiniä ei löytynyt.',
+  read_limit: 'Päivän lukuraja on täynnä. Täytä tiedot itse tai kokeile huomenna.',
+  network: 'Yhteys katkesi. Yritä uudelleen.',
+  session_expired: 'Kirjautuminen on vanhentunut. Kirjaudu uudelleen.',
+};
+
+export function errorText(code: string): string {
+  return Object.prototype.hasOwnProperty.call(TEXTS, code) ? TEXTS[code] : FALLBACK;
+}
+
+export class AppError extends Error {
+  code: string;
+  constructor(code: string, message?: string) {
+    super(message ?? errorText(code));
+    this.name = 'AppError';
+    this.code = code;
+  }
+}
