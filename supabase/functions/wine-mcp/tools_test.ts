@@ -138,6 +138,13 @@ Deno.test("update_wine rejects a grapes value that isn't a list, before the data
   assertEquals(db.calls.length, 0);
 });
 
+Deno.test("update_wine rejects an unknown price source, before the database", async () => {
+  const { ctx, db } = ctxWith(ok({ changed: [] }));
+  const r = await runTool(ctx, tool("update_wine"), { wine_id: "w1", changes: { ref_price_source: "vivino" } });
+  assertEquals(r.isError, true);
+  assertEquals(db.calls.length, 0);
+});
+
 Deno.test("update_wine names an unknown field", async () => {
   const { ctx, db } = ctxWith(ok({ changed: [] }));
   const r = await runTool(ctx, tool("update_wine"), { wine_id: "w1", changes: { location: "rack 2" } });
