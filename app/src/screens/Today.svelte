@@ -98,7 +98,7 @@
   /* The shelf spans the screen from its very top edge; it lies above the bar only while a bottle is lifted,
      so a lifted bottle's name can be tapped. */
   .hero-wrap { position: absolute; left: 0; right: 0; top: calc(-1 * var(--safe-top)); height: 25.625rem; z-index: 1; pointer-events: none; }
-  .hero-wrap :global(.slot) { pointer-events: auto; }
+  .hero-wrap :global(.bottle), .hero-wrap :global(.tag) { pointer-events: auto; }
   .hero-wrap:has(:global(.lifted)) { z-index: 5; }
   .bar {
     position: sticky;

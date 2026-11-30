@@ -92,6 +92,11 @@
 
 <style>
   .hero-shelf { position: absolute; left: 0; right: 0; top: 0; height: 25.625rem; overflow: hidden; }
+  /* The reflections under the floor fade out before Viiniapuri's title. */
+  .glow, .floor, .row {
+    -webkit-mask-image: linear-gradient(#000 calc(100% - 3.25rem), transparent calc(100% - 0.5rem));
+    mask-image: linear-gradient(#000 calc(100% - 3.25rem), transparent calc(100% - 0.5rem));
+  }
   .glow {
     position: absolute;
     inset: 0 -3.75rem auto;
