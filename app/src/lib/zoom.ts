@@ -2,6 +2,7 @@
 // docs/superpowers/specs/2026-11-30-wine-page-zoom-design.md). The geometry here is pure; the animations
 // below it only ever touch transform, opacity and clip-path, through the Web Animations API.
 
+import type { Attachment } from 'svelte/attachments';
 import type { TransitionConfig } from 'svelte/transition';
 import { prefersReducedMotion } from './gestures';
 
@@ -59,10 +60,25 @@ export function onScreen(r: Rect, view: View): boolean {
 
 // ---- The page layer's open and close (Svelte transition functions) ----
 
-export const ZOOM = { open: 720, dive: 1350, close: 400, fallback: 250, calm: 200 } as const;
+export const ZOOM = { open: 720, dive: 1350, close: 400, fallback: 250, calm: 200, clone: 240, rise: 320, fadeOut: 120 } as const;
 const DRAWER = 'cubic-bezier(0.32, 0.72, 0, 1)';
+const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
+const EASE_IN_OUT = 'cubic-bezier(0.77, 0, 0.175, 1)';
+/** The dive peaks at 42 %; the page parts start rising there, once the pull-back is under way. */
+const DIVE_PEAK = 0.42;
+const STAGGER = 40;
+/** A part that first appears this long after the open just appears: no rise for a late toggle or reload. */
+const RISE_LIMIT = 3000;
 
-type Layer = { id: string; source: HTMLElement | null; anims: Animation[] };
+type Layer = {
+  id: string;
+  source: HTMLElement | null;
+  anims: Animation[];
+  /** Whether this page zoomed open (its parts rise), when, and when the first part starts. */
+  rise: boolean;
+  openedAt: number;
+  riseStart: number;
+};
 const layers = new WeakMap<Element, Layer>();
 
 const view = () => ({ w: window.innerWidth, h: window.innerHeight });
@@ -120,7 +136,7 @@ function settle(state: Layer) {
 
 /** Opening: the page layer grows out of the wine's tile. */
 export function zoomIn(node: HTMLElement, { id }: { id: string }): TransitionConfig {
-  const state: Layer = { id, source: null, anims: [] };
+  const state: Layer = { id, source: null, anims: [], rise: false, openedAt: 0, riseStart: 0 };
   layers.set(node, state);
   if (prefersReducedMotion()) return calm();
   if (typeof node.animate !== 'function') return { duration: 0 };
@@ -133,17 +149,93 @@ export function zoomIn(node: HTMLElement, { id }: { id: string }): TransitionCon
   source.style.visibility = 'hidden';
   const start = startFor(node, source);
   const a = run(state, node, [{ transform: start.transform, clipPath: start.clipPath }, REST], { duration: ZOOM.open, easing: DRAWER });
-  a.onfinish = () => {
-    // back to the stylesheet: nothing inline, nothing filling
-    a.cancel();
-    state.anims = state.anims.filter((x) => x !== a);
-  };
+  a.onfinish = () => drop(state, a);
+
+  const flip = node.querySelector<HTMLElement>('[data-zoom-flip]');
+  const dive = node.querySelector<HTMLElement>('[data-zoom-dive]');
+  const tileImg = source.querySelector('img');
+  const web = !!dive?.querySelector('img.web');
+  if (web && flip && dive && tileImg) {
+    const f = run(state, flip, [{ transform: bottleFrom(rectOf(tileImg), rectOf(flip), start) }, { transform: REST.transform }], { duration: ZOOM.open, easing: DRAWER });
+    f.onfinish = () => drop(state, f);
+    const d = run(state, dive, [
+      { transform: 'scale(1)', offset: 0, easing: EASE_IN_OUT },
+      { transform: 'scale(1.9)', offset: DIVE_PEAK, easing: EASE_OUT },
+      { transform: 'scale(1)', offset: 1 },
+    ], { duration: ZOOM.dive });
+    d.onfinish = () => drop(state, d);
+  } else {
+    cloneTile(state, node, source, start);
+  }
+  state.rise = true;
+  state.openedAt = performance.now();
+  state.riseStart = web ? Math.round(ZOOM.dive * DIVE_PEAK) : 160;
   return { duration: ZOOM.open };
+}
+
+/** A finished animation hands back to the stylesheet: nothing inline, nothing filling. */
+function drop(state: Layer, a: Animation) {
+  a.cancel();
+  state.anims = state.anims.filter((x) => x !== a);
+}
+
+/**
+ * An own photo or a wine without one cannot turn into its hero by scaling, so a copy of the tile sits over the
+ * page where the tile is, grows with it and fades out.
+ */
+function cloneTile(state: Layer, layer: HTMLElement, source: HTMLElement, start: { s: number; ox: number; oy: number }) {
+  const tile = rectOf(source);
+  const clone = source.cloneNode(true) as HTMLElement;
+  clone.removeAttribute('data-zoom-id');
+  clone.setAttribute('data-zoom-clone', '');
+  clone.setAttribute('aria-hidden', 'true');
+  Object.assign(clone.style, {
+    visibility: 'visible',
+    position: 'absolute',
+    margin: '0',
+    left: `${(tile.x - start.ox) / start.s}px`,
+    top: `${(tile.y - start.oy) / start.s}px`,
+    width: `${tile.w}px`,
+    height: `${tile.h}px`,
+    transformOrigin: '0 0',
+    transform: `scale(${1 / start.s})`,
+    pointerEvents: 'none',
+    zIndex: '1',
+  });
+  layer.append(clone);
+  const a = run(state, clone, [{ opacity: 1 }, { opacity: 0 }], { duration: ZOOM.clone, easing: 'ease' });
+  a.onfinish = () => {
+    drop(state, a);
+    clone.remove();
+  };
+}
+
+/**
+ * A part of the page rises 10 px and fades in, 40 ms after the one before it, once the page has zoomed open.
+ * Parts that arrive late (the detail loaded after their slot) rise at once; nothing rises without a zoom.
+ */
+export function riseIn(i: number): Attachment<HTMLElement> {
+  return (el) => {
+    let a: Animation | null = null;
+    queueMicrotask(() => {
+      const layer = el.closest('.layer');
+      const state = layer ? layers.get(layer) : undefined;
+      if (!state?.rise || prefersReducedMotion() || typeof el.animate !== 'function') return;
+      el.setAttribute('data-rise', '');
+      const elapsed = performance.now() - state.openedAt;
+      if (elapsed > RISE_LIMIT) return;
+      const delay = Math.max(0, state.riseStart + STAGGER * i - elapsed);
+      const r = run(state, el, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'translateY(0px)' }], { duration: ZOOM.rise, delay, easing: EASE_OUT });
+      r.onfinish = () => drop(state, r);
+      a = r;
+    });
+    return () => a?.cancel();
+  };
 }
 
 /** Closing: the page shrinks back into the wine's tile, from wherever it is now. */
 export function zoomOut(node: HTMLElement): TransitionConfig {
-  const state = layers.get(node) ?? { id: '', source: null, anims: [] };
+  const state = layers.get(node) ?? { id: '', source: null, anims: [], rise: false, openedAt: 0, riseStart: 0 };
   const restore = () => {
     if (state.source) state.source.style.visibility = '';
   };
@@ -156,6 +248,8 @@ export function zoomOut(node: HTMLElement): TransitionConfig {
     return { duration: 0 };
   }
   settle(state);
+  for (const clone of node.querySelectorAll('[data-zoom-clone]')) clone.remove();
+  for (const part of node.querySelectorAll('[data-rise]')) run(state, part, [{ opacity: 0 }], { duration: ZOOM.fadeOut, easing: 'ease' });
   const from = { transform: node.style.transform || REST.transform, clipPath: node.style.clipPath || REST.clipPath };
 
   // From further down the page: jump to the top and scroll back up while shrinking, so the hero lands in the tile.

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { REST, ZOOM, bottleFrom, dragFrame, onScreen, startFrame, zoomIn, zoomOut } from './zoom';
+import { REST, ZOOM, bottleFrom, dragFrame, onScreen, riseIn, startFrame, zoomIn, zoomOut } from './zoom';
 
 const view = { w: 390, h: 844 };
 const nums = (s: string) => (s.match(/-?\d+(\.\d+)?(e[-+]?\d+)?/gi) ?? []).map(Number);
@@ -76,10 +76,10 @@ function rect(el: Element, x: number, y: number, w: number, h: number) {
 }
 
 /** A tab screen with one tile (on screen unless told otherwise) and an open wine layer with a 380 px hero. */
-function scene(tileOnScreen = true) {
+function scene(tileOnScreen = true, hero = '') {
   document.body.innerHTML = `
-    <div class="base"><div class="art" data-zoom-id="w1" style="border-radius: 16px"><img></div></div>
-    <div class="layer"><div class="scroll"><main class="wine"><div class="hero"></div></main></div></div>`;
+    <div class="base"><div class="art" data-zoom-id="w1" style="border-radius: 16px"><img><span class="vint">2019</span></div></div>
+    <div class="layer"><div class="scroll"><main class="wine"><div class="hero">${hero}</div><h1>Viini</h1></main></div></div>`;
   const art = document.querySelector<HTMLElement>('.art')!;
   rect(art, 16, tileOnScreen ? 300 : -200, 175, 172);
   rect(document.querySelector('.hero')!, 0, 0, window.innerWidth, 380);
@@ -88,6 +88,7 @@ function scene(tileOnScreen = true) {
 
 describe('zoom open and close', () => {
   beforeEach(() => {
+    vi.spyOn(performance, 'now').mockReturnValue(1000); // the rise delays depend on the time since the open
     runs = [];
     Element.prototype.animate = function (this: Element, keyframes: Keyframe[], options: KeyframeAnimationOptions) {
       const anim = {
@@ -101,6 +102,7 @@ describe('zoom open and close', () => {
     } as typeof Element.prototype.animate;
   });
   afterEach(() => {
+    vi.restoreAllMocks();
     Element.prototype.animate = realAnimate;
     document.body.innerHTML = '';
   });
@@ -165,5 +167,102 @@ describe('zoom open and close', () => {
     expect(art.style.visibility).toBe('hidden');
     layerRuns(layer).at(-1)!.anim.done();
     expect(art.style.visibility).toBe('');
+  });
+
+  // ---- Bottle, page parts, clone (Task 3) ----
+  const WEB = '<div data-zoom-flip><div data-zoom-dive><img class="web"></div></div>';
+  const OWN = '<div data-zoom-flip><div data-zoom-dive><img class="own"></div></div>';
+  const flush = () => new Promise<void>((r) => queueMicrotask(r));
+
+  it('dives a web bottle for 1350 ms, scale 1 → 1.9 at 42 % → 1, after flipping it from the tile in 720 ms', () => {
+    const { layer } = scene(true, WEB);
+    rect(layer.querySelector('[data-zoom-flip]')!, 86, 60, 218, 300);
+    rect(document.querySelector('.art img')!, 50, 310, 110, 150);
+    zoomIn(layer, { id: 'w1' });
+    const dive = runs.find((r) => r.el.hasAttribute('data-zoom-dive'))!;
+    expect(dive.options.duration).toBe(1350);
+    expect(dive.keyframes.map((k) => k.transform)).toEqual(['scale(1)', 'scale(1.9)', 'scale(1)']);
+    expect(dive.keyframes[1].offset).toBe(0.42);
+    expect(dive.keyframes[0].easing).toBe('cubic-bezier(0.77, 0, 0.175, 1)');
+    expect(dive.keyframes[1].easing).toBe('cubic-bezier(0.23, 1, 0.32, 1)');
+    const flip = runs.find((r) => r.el.hasAttribute('data-zoom-flip'))!;
+    expect(flip.options.duration).toBe(720);
+    expect(flip.keyframes[1].transform).toBe(REST.transform);
+  });
+
+  it('clones the tile art for an own photo and removes it after 240 ms', () => {
+    const { layer } = scene(true, OWN);
+    zoomIn(layer, { id: 'w1' });
+    const clone = layer.querySelector<HTMLElement>('[data-zoom-clone]')!;
+    expect(clone).toBeTruthy();
+    expect(clone.hasAttribute('data-zoom-id')).toBe(false);
+    expect(clone.style.visibility).toBe('visible');
+    const fade = runs.find((r) => r.el === clone)!;
+    expect(fade.options.duration).toBe(240);
+    expect(fade.keyframes).toEqual([{ opacity: 1 }, { opacity: 0 }]);
+    expect(runs.some((r) => r.el.hasAttribute('data-zoom-dive'))).toBe(false);
+    fade.anim.done();
+    expect(layer.querySelector('[data-zoom-clone]')).toBeNull();
+  });
+
+  it('no dive and parts start at 160 ms without a web photo', async () => {
+    const { layer } = scene(true, '');
+    zoomIn(layer, { id: 'w1' });
+    const h1 = layer.querySelector('h1')!;
+    riseIn(3)(h1);
+    await flush();
+    const r = runs.find((x) => x.el === h1)!;
+    expect(r.options.delay).toBeCloseTo(160 + 3 * 40, 0);
+    expect(r.options.duration).toBe(320);
+    expect(r.keyframes).toEqual([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'translateY(0px)' }]);
+  });
+
+  it('web parts start once the pull-back is under way (567 ms)', async () => {
+    const { layer } = scene(true, WEB);
+    zoomIn(layer, { id: 'w1' });
+    const h1 = layer.querySelector('h1')!;
+    riseIn(0)(h1);
+    await flush();
+    expect(runs.find((x) => x.el === h1)!.options.delay).toBeCloseTo(567, 0);
+  });
+
+  it('late parts rise once without waiting, and not at all much later', async () => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    const { layer } = scene(true, '');
+    zoomIn(layer, { id: 'w1' });
+    now.mockReturnValue(1000 + 900); // the detail arrived after the stagger window
+    const late = document.createElement('section');
+    layer.querySelector('main')!.append(late);
+    riseIn(8)(late);
+    await flush();
+    expect(runs.filter((x) => x.el === late)).toHaveLength(1);
+    expect(runs.find((x) => x.el === late)!.options.delay).toBe(0);
+    now.mockReturnValue(1000 + 5000);
+    const much = document.createElement('section');
+    layer.querySelector('main')!.append(much);
+    riseIn(9)(much);
+    await flush();
+    expect(runs.some((x) => x.el === much)).toBe(false);
+  });
+
+  it('parts do not rise when the page opened without a zoom', async () => {
+    const { layer } = scene(false, '');
+    zoomIn(layer, { id: 'w1' }); // no tile on screen: the grow-and-fade stand-in
+    const h1 = layer.querySelector('h1')!;
+    riseIn(3)(h1);
+    await flush();
+    expect(runs.some((x) => x.el === h1)).toBe(false);
+  });
+
+  it('fades the page parts in 120 ms when closing', async () => {
+    const { layer } = scene(true, '');
+    zoomIn(layer, { id: 'w1' });
+    const h1 = layer.querySelector('h1')!;
+    riseIn(3)(h1);
+    await flush();
+    zoomOut(layer);
+    const fade = runs.filter((x) => x.el === h1).at(-1)!;
+    expect(fade.options.duration).toBe(120);
+    expect(fade.keyframes.at(-1)).toEqual({ opacity: 0 });
   });
 });
