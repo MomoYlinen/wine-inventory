@@ -185,16 +185,16 @@
 </script>
 
 <main class="wine" inert={sheetOpen}>
-  <div class="hero" class:neutral={!wine} class:spark={wine?.type === 'spark'} style:--tc={t?.color} style:--toc={t?.onColor}>
+  <div class="hero" class:neutral={!wine} class:studio={!!photo} class:spark={wine?.type === 'spark' && !photo} style:--tc={t?.color} style:--toc={t?.onColor}>
     {#if photo}
-      <img src={photo} alt="" onerror={() => (photoFailed = true)} />
+      <img class={wine?.photoKind === 'web' ? 'web' : 'own'} src={photo} alt="" onerror={() => (photoFailed = true)} />
     {:else if wine}
       <svg width="74" height="124" viewBox="0 0 22 34" fill="rgba(255,255,255,.16)" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round" aria-hidden="true"><path d="M8 1h6v7c0 2 4 3 4 8v15a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V16c0-5 4-6 4-8V1z"></path><path d="M4 20h14"></path></svg>
     {/if}
-    {#if wine}<span class="glass stock">{stockText}</span>{/if}
+    {#if wine}<span class="glass stock" class:glass-light={!!photo}>{stockText}</span>{/if}
   </div>
 
-  <button class="glass floating back" onclick={back}>
+  <button class="glass floating back" class:glass-light={!!photo} onclick={back}>
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg>{backLabel}
   </button>
 
@@ -303,7 +303,15 @@
       radial-gradient(circle at 30% 26%, transparent 2px, rgba(255, 255, 255, 0.45) 2.5px, rgba(255, 255, 255, 0.45) 3.5px, transparent 4px),
       radial-gradient(circle at 86% 84%, transparent 2.5px, rgba(255, 255, 255, 0.45) 3px, rgba(255, 255, 255, 0.45) 4px, transparent 4.5px);
   }
-  .hero img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  /* A wine with a photo: a light studio panel, with the type colour as a stripe along the bottom. */
+  .hero.studio { background: linear-gradient(180deg, var(--studio-a), var(--studio-b)); color: #1c1c1e; }
+  .hero.studio::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 0.375rem; background: var(--tc); }
+  .hero img { display: block; }
+  /* A product shot: shown whole; multiply lets its white background melt into the panel.
+     No drop shadow: a real photo has no transparency, so the shadow would outline its rectangle. */
+  .hero img.web { height: 18.75rem; max-width: 80%; object-fit: contain; mix-blend-mode: multiply; }
+  /* the member's own (cropped) picture: a card */
+  .hero img.own { width: 12.75rem; height: 15.75rem; object-fit: cover; border-radius: 0.875rem; box-shadow: 0 0.875rem 1.875rem rgba(0, 0, 0, 0.22); transform: translateY(0.25rem); }
   .stock {
     position: absolute;
     left: 1rem;

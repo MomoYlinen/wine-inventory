@@ -13,6 +13,9 @@
   --on-bg: #000;
   --on-fg: #fff;
   --ok: #1e7b34;
+  /* the light "studio" panel behind a bottle photo */
+  --studio-a: #ffffff;
+  --studio-b: #e6e6ec;
   --warn: #9a4b00;
   --err: #d70015;
   --star: #b7790f;
@@ -55,6 +58,8 @@
     --on-bg: #fff;
     --on-fg: #000;
     --ok: #30d158;
+    --studio-a: #ededf0;
+    --studio-b: #cdcdd4;
     --warn: #ff9f0a;
     --err: #ff453a;
     --star: #ffd60a;

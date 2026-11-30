@@ -135,6 +135,32 @@ describe('Wine page', () => {
     expect(screen.getByText('Ei vielä arvioita. Kerro Claudelle, miltä viini maistui.')).toBeTruthy();
   });
 
+  it('shows a web photo in the studio hero, and an own photo as a card', async () => {
+    h.api.getWine.mockResolvedValue({ ...byId(demo, 'laroque'), photoUrl: 'https://example.test/l.jpg', photoKind: 'web' });
+    const a = render(Wine, { id: 'laroque' });
+    const img = await waitFor(() => { const i = a.container.querySelector('.hero img'); expect(i).toBeTruthy(); return i as HTMLImageElement; });
+    expect(a.container.querySelector('.hero')!.classList.contains('studio')).toBe(true);
+    expect(img.classList.contains('web')).toBe(true);
+    a.unmount();
+    h.api.getWine.mockResolvedValue({ ...byId(demo, 'laroque'), photoUrl: 'https://example.test/l.jpg', photoKind: null });
+    const b = render(Wine, { id: 'laroque' });
+    const img2 = await waitFor(() => { const i = b.container.querySelector('.hero img'); expect(i).toBeTruthy(); return i as HTMLImageElement; });
+    expect(img2.classList.contains('own')).toBe(true);
+    expect(b.container.querySelector('.hero')!.classList.contains('studio')).toBe(true);
+  });
+
+  it('keeps the colour hero for a wine without a photo, and returns to it when the photo fails', async () => {
+    const first = await open('laroque');
+    expect(first.container.querySelector('.hero')!.classList.contains('studio')).toBe(false);
+    first.unmount();
+    h.api.getWine.mockResolvedValue({ ...byId(demo, 'laroque'), photoUrl: 'https://example.test/l.jpg', photoKind: 'web' });
+    const r = render(Wine, { id: 'laroque' });
+    const img = await waitFor(() => { const i = r.container.querySelector('.hero img'); expect(i).toBeTruthy(); return i as HTMLImageElement; });
+    await fireEvent.error(img);
+    expect(r.container.querySelector('.hero')!.classList.contains('studio')).toBe(false);
+    expect(r.container.querySelector('.hero img')).toBeNull();
+  });
+
   it('falls back to the type colour when the photo fails', async () => {
     h.api.getWine.mockResolvedValue({ ...byId(demo, 'laroque'), photoUrl: 'https://example.test/l.jpg' });
     const { container } = render(Wine, { id: 'laroque' });

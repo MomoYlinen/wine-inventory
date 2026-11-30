@@ -1,6 +1,6 @@
 <script lang="ts">
   import { bottles } from '../lib/format';
-  import { title, tileRegion, vintageLabel } from '../lib/names';
+  import { tilePlace, title, vintageLabel } from '../lib/names';
   import type { WineListItem } from '../lib/types';
   import { TYPES } from '../lib/wineTypes';
 
@@ -18,9 +18,9 @@
   class:done
   aria-label="{title(wine)}, {vintageLabel(wine)}, {stock}"
   onclick={() => onopen(wine.id)}>
-  <div class="art" class:spark={wine.type === 'spark'} style:--tc={t.color} style:--toc={t.onColor} aria-hidden="true">
+  <div class="art" class:studio={!!photo} class:spark={wine.type === 'spark' && !photo} style:--tc={t.color} style:--toc={t.onColor} aria-hidden="true">
     {#if photo}
-      <img src={photo} alt="" loading="lazy" onerror={() => (photoFailed = true)} />
+      <img class={wine.photoKind === 'web' ? 'web' : 'own'} src={photo} alt="" loading="lazy" onerror={() => (photoFailed = true)} />
     {:else}
       <svg class="wm" width="104" height="176" viewBox="0 0 22 34" fill="currentColor"><path d="M8 1h6v7c0 2 4 3 4 8v15a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V16c0-5 4-6 4-8V1z"></path></svg>
       <span class="vint">{vintageLabel(wine)}</span>
@@ -28,7 +28,7 @@
     <span class="count">{stock}</span>
   </div>
   <span class="name" aria-hidden="true">{title(wine)}</span>
-  <span class="place muted" aria-hidden="true">{tileRegion(wine)}</span>
+  <span class="place muted" aria-hidden="true">{tilePlace(wine, !!photo)}</span>
 </button>
 
 <style>
@@ -63,7 +63,13 @@
       radial-gradient(circle at 30% 26%, transparent 2px, rgba(255, 255, 255, 0.45) 2.5px, rgba(255, 255, 255, 0.45) 3.5px, transparent 4px),
       radial-gradient(circle at 86% 84%, transparent 2.5px, rgba(255, 255, 255, 0.45) 3px, rgba(255, 255, 255, 0.45) 4px, transparent 4.5px);
   }
-  .art img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  /* A wine with a photo: the light studio panel instead of the type colour. */
+  .art.studio { background: linear-gradient(180deg, var(--studio-a), var(--studio-b)); display: flex; align-items: center; justify-content: center; }
+  .art img { display: block; }
+  /* a product shot: shown whole; multiply lets its white background melt into the panel */
+  .art img.web { height: 9.375rem; max-width: 86%; object-fit: contain; mix-blend-mode: multiply; }
+  /* the member's own (cropped) picture: fills the block */
+  .art img.own { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .wm { position: absolute; right: -1rem; bottom: -1.875rem; opacity: 0.16; }
   .vint {
     position: absolute;
