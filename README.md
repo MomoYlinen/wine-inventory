@@ -65,3 +65,16 @@ npm test        # unit and component tests (Vitest)
 npm run check   # svelte-check
 npm run build   # production build into app/dist
 ```
+
+### End-to-end tests
+
+Playwright drives the app in a 390 × 844 Chromium, in light and dark mode, against the **local** Supabase stack.
+Before running, start the stack (`supabase start`) and serve the Edge Function
+(`supabase functions serve wine-mcp --env-file supabase/.env.local`); the suite refuses to run against anything
+but `127.0.0.1` / `localhost`. It starts the dev server (port 5173) and a preview of the built app (port 4173) itself, and
+creates a throwaway member with a random password and two wines. The label reader is mocked. One-time:
+`cd app && npx playwright install chromium`.
+
+```bash
+cd app && npm run e2e
+```
