@@ -303,7 +303,7 @@ test.describe('signed in', () => {
     const { events, text } = await seededAnswer();
     const seen = await mockPairing(page, events);
     await openChat(page);
-    await page.getByRole('button', { name: 'Mitä grilliruoalle?' }).click();
+    await page.locator('.layer.chat').getByRole('button', { name: 'Mitä grilliruoalle?' }).click(); // Tänään's chip is under the chat
     await expect(page.locator('.chat .me')).toHaveText('Mitä grilliruoalle?');
     // the earlier status lines fade out while the last one rises in
     await expect(page.locator('.chat .status .lt')).toHaveCount(1);
@@ -334,7 +334,7 @@ test.describe('signed in', () => {
     const { events } = await seededAnswer();
     const seen = await mockPairing(page, [['text', { delta: 'Grilliruoalle sopii ' }]], events);
     await openChat(page);
-    await page.getByRole('button', { name: 'Mitä grilliruoalle?' }).click();
+    await page.locator('.layer.chat').getByRole('button', { name: 'Mitä grilliruoalle?' }).click(); // Tänään's chip is under the chat
     await expect(page.locator('.chat .err span', { hasText: 'Yhteys katkesi kesken vastauksen.' })).toBeVisible();
     await expect(page.locator('.chat .me')).toHaveCount(1);
     await page.getByRole('button', { name: 'Yritä uudelleen' }).click();
@@ -349,7 +349,7 @@ test.describe('signed in', () => {
   test('(q) Viiniapuri: the daily limit shows its text and no retry button', async ({ page }) => {
     await mockPairing(page, [['error', { code: 'limit' }]]);
     await openChat(page);
-    await page.getByRole('button', { name: 'Mitä grilliruoalle?' }).click();
+    await page.locator('.layer.chat').getByRole('button', { name: 'Mitä grilliruoalle?' }).click(); // Tänään's chip is under the chat
     await expect(page.locator('.chat .err span', { hasText: 'Tämän päivän kysymykset on käytetty. Uusia voi kysyä taas huomenna.' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Yritä uudelleen' })).toHaveCount(0);
     await expect(page.locator('.chat .me')).toHaveCount(1);
@@ -366,7 +366,7 @@ test.describe('signed in', () => {
     await openChat(page);
     expect(await fits()).toBe(true);
     await scan();
-    await page.getByRole('button', { name: 'Mitä grilliruoalle?' }).click();
+    await page.locator('.layer.chat').getByRole('button', { name: 'Mitä grilliruoalle?' }).click(); // Tänään's chip is under the chat
     await expect(page.locator('.chat button.card')).toHaveCount(2);
     await expect(page.getByRole('button', { name: 'Entä jälkiruoaksi?' })).toBeVisible();
     expect(await fits()).toBe(true);
@@ -392,13 +392,15 @@ test.describe('signed in', () => {
   });
 
   test('(u) Tänään stands the bottles on a shelf; a tapped bottle lifts and its name opens the wine', async ({ page }) => {
+    // the shared local database holds other runs' wines too, so the shelf's pick varies: take its middle bottle
     const bottles = page.locator('[data-shelf-bottle]');
     await expect(bottles.first()).toBeVisible();
-    const red = page.getByRole('button', { name: new RegExp(env('E2E_RED')) }).and(bottles);
-    await red.click();
+    const bottle = bottles.nth(Math.floor(((await bottles.count()) - 1) / 2));
+    const name = (await bottle.getAttribute('aria-label'))!;
+    await bottle.click();
     await expect(page.locator('.slot.lifted')).toHaveCount(1);
-    await page.getByRole('button', { name: new RegExp(`^Avaa .*${env('E2E_RED')}`) }).click();
-    await expect(page.getByRole('heading', { level: 1, name: /Rouge/ })).toBeVisible();
+    await page.getByRole('button', { name: `Avaa ${name}` }).click();
+    await expect(page.locator('.layer h1')).toContainText(name.split(' ')[0]);
     await page.locator('.back').click();
     await expect(page.locator('.layer')).toHaveCount(0);
   });
