@@ -1,6 +1,6 @@
 begin;
 \ir _helpers.psql
-select plan(55);
+select plan(57);
 
 create temp table ids (a uuid, b uuid, n uuid, w uuid, w_fin uuid, w_dup uuid, w_wd uuid, c uuid, c2 uuid, cnt int);
 grant select, update on ids to anon, authenticated, service_role;
@@ -86,6 +86,8 @@ select throws_ok($$ select public.pairing_wine_details('{}'::uuid[]) $$, 'P0001'
 select throws_ok($$ select public.pairing_wine_details(array(select gen_random_uuid() from generate_series(1, 9))) $$,
   'P0001', 'invalid_value', 'nine ids are too many');
 select lives_ok($$ select public.pairing_wine_details(array(select gen_random_uuid() from generate_series(1, 8))) $$, 'eight ids are fine');
+select throws_ok($$ select public.pairing_wine_details(array[array(select gen_random_uuid() from generate_series(1, 9))]) $$,
+  'P0001', 'invalid_value', 'a two-dimensional array of nine ids is too many');
 select tests.act_as_anon();
 select throws_ok($$ select public.pairing_wine_details(array[gen_random_uuid()]) $$, '42501', null, 'anon cannot read details');
 select tests.act_as_user((select n from ids));
@@ -102,7 +104,7 @@ select is((public.pairing_chat_open((select c from ids))->'others') ? 'Bob'
 select tests.act_as_postgres();
 select is((select user_messages from public.pairing_chats where id = (select c from ids)), 0, 'a new chat has no messages');
 select is((select cellar from public.pairing_chats where id = (select c from ids)), null, 'and no cellar yet');
-select is((select chat_messages from public.label_reads where member_id = (select a from ids)), 4, 'each open counted one message today (three opens)');
+select is((select chat_messages from public.label_reads where member_id = (select a from ids)), 4, 'each open counted one message today (four opens)');
 select is((select user_messages from public.pairing_chats where id = (select c from ids)), 0, 'opening does not count user messages');
 select is((select count(*)::int from public.pairing_chats where member_id = (select a from ids)), 1, 'reopening made no second chat');
 
@@ -154,6 +156,12 @@ update ids set c2 = (public.pairing_chat_open((select c from ids))->>'id')::uuid
 select isnt((select c2 from ids), (select c from ids), 'a chat idle for 25 hours is replaced by a new one');
 select tests.act_as_postgres();
 select is((select count(*)::int from public.pairing_chats where id = (select c from ids)), 0, 'and deleted');
+insert into public.pairing_chats (member_id, updated_at) values ((select b from ids), now() - interval '25 hours');
+update ids set c = (select id from public.pairing_chats where member_id = (select b from ids) and updated_at < now() - interval '24 hours');
+select tests.act_as((select a from ids));
+select public.pairing_chat_open((select c2 from ids));
+select tests.act_as_postgres();
+select is((select count(*)::int from public.pairing_chats where id = (select c from ids)), 0, 'opening a chat also deletes other members'' expired chats');
 
 -- ---------------------------------------------------------------- limits
 update public.pairing_chats set user_messages = 20 where id = (select c2 from ids);

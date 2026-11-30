@@ -42,7 +42,7 @@ create function public.pairing_wine_details(p_ids uuid[]) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 begin
   perform private.current_member_id();
-  if p_ids is null or coalesce(array_length(p_ids, 1), 0) not between 1 and 8 then
+  if p_ids is null or cardinality(p_ids) not between 1 and 8 then
     raise exception 'invalid_value' using errcode = 'P0001', detail = 'ids';
   end if;
   return coalesce((
@@ -65,7 +65,7 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------- pairing_chat_open
--- Starts or continues a chat and counts one message for today. Chats idle for 24 hours are deleted first.
+-- Starts or continues a chat and counts one message for today. Every member's chats idle for 24 hours are deleted first.
 create function public.pairing_chat_open(p_id uuid default null) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -74,9 +74,9 @@ declare
   v_chat public.pairing_chats;
   v_count int;
 begin
-  delete from public.pairing_chats where member_id = v_member and updated_at < now() - interval '24 hours';
+  delete from public.pairing_chats where updated_at < now() - interval '24 hours';
 
-  select * into v_chat from public.pairing_chats where id = p_id and member_id = v_member;
+  select * into v_chat from public.pairing_chats where id = p_id and member_id = v_member for update;
   if found and v_chat.user_messages >= 20 then
     raise exception 'chat_too_long' using errcode = 'P0001';
   end if;
