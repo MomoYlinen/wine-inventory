@@ -81,8 +81,8 @@
     <div class="part p1"><AskBar /></div>
     <div class="quicks part p2">
       <button class="card quick" onclick={() => openAdd()}>
-        <span class="qicon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></span>
-        <span><span class="q-title">Lisää viini</span><span class="muted q-sub">Kuvaa etiketti Claudelle</span></span>
+        <span class="qicon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg></span>
+        <span><span class="q-title">Kuvaa pullo</span><span class="muted q-sub">Tunnista mikä tahansa viini</span></span>
       </button>
       <button class="card quick" onclick={() => goTab('cellar', { focusSearch: true })}>
         <span class="qicon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></span>

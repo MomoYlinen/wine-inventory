@@ -14,3 +14,7 @@ export function origin(w: WineListItem): string | null {
   const out = [w.appellation, place].filter(Boolean).join(' · ');
   return out || null;
 }
+
+/** A list row's name: producer and name, then the vintage when there is one. */
+export const rowTitle = (w: { producer: string; name: string; vintage: number | null }): string =>
+  `${w.producer} ${w.name}`.trim() + (w.vintage == null ? '' : ` ${w.vintage}`);

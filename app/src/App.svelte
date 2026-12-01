@@ -111,7 +111,7 @@
     {/if}
     {#if $nav.wineId}
       <!-- The page grows out of the wine's art on the screen below: a tile, or a proposal card in the chat. -->
-      <div class="layer push" in:zoomIn={{ id: $nav.wineId ?? '' }} out:zoomOut {@attach backSwipe}>
+      <div class="layer push" inert={$nav.add} in:zoomIn={{ id: $nav.wineId ?? '' }} out:zoomOut {@attach backSwipe}>
         <div class="scroll">{#key $nav.wineId}<Wine id={$nav.wineId} />{/key}</div>
       </div>
     {/if}

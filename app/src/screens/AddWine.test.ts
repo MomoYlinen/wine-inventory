@@ -2,13 +2,17 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppError } from '../lib/errors';
-import type { Candidate, WineDraft } from '../lib/types';
+import type { Box, Candidate, ScanMatch, WineDraft } from '../lib/types';
 
 const h = vi.hoisted(() => ({
-  api: { readLabel: vi.fn(), addBottles: vi.fn(), uploadLabel: vi.fn(), photoFromUrl: vi.fn(), undoLast: vi.fn(), getWine: vi.fn() },
+  api: { readLabel: vi.fn(), addBottles: vi.fn(), uploadLabel: vi.fn(), photoFromUrl: vi.fn(), undoLast: vi.fn(), getWine: vi.fn(), drinkBottle: vi.fn() },
   closeAdd: vi.fn(),
+  openWine: vi.fn(),
   refresh: vi.fn(),
+  refreshWishes: vi.fn(),
+  refreshDrunk: vi.fn(),
   offline: { set: (_: boolean) => {} },
+  nav: { set: (_: { buyWineId?: string; buyTitle?: string }) => {} },
 }));
 vi.mock('../lib/supabase', () => ({ api: h.api }));
 vi.mock('../lib/image', () => ({
@@ -16,7 +20,12 @@ vi.mock('../lib/image', () => ({
   crop: async (b: Blob) => b,
   frameBox: () => ({ x: 0.19, y: 0.2, w: 0.62, h: 0.6 }),
 }));
-vi.mock('../stores/nav', () => ({ closeAdd: h.closeAdd }));
+vi.mock('../stores/nav', async () => {
+  const { writable: w } = await import('svelte/store');
+  const nav = w<{ buyWineId?: string; buyTitle?: string }>({});
+  h.nav.set = (v) => nav.set(v);
+  return { closeAdd: h.closeAdd, openWine: h.openWine, nav: { subscribe: nav.subscribe } };
+});
 vi.mock('../stores/wines', async () => {
   const { writable: w } = await import('svelte/store');
   const offline = w(false);
@@ -24,13 +33,15 @@ vi.mock('../stores/wines', async () => {
   return { wines: { refresh: h.refresh }, offline: { subscribe: offline.subscribe } };
 });
 
+vi.mock('../stores/lists', () => ({ wishes: { refresh: h.refreshWishes }, drunk: { refresh: h.refreshDrunk } }));
+
 import { dismiss } from '../stores/toast';
 import AddWine from './AddWine.svelte';
 
 const draft: WineDraft = { producer: 'Château Laroque', name: 'Grand Cru', vintage: 2019, color: 'red', region: 'Bordeaux' };
 const cand: Candidate = { wine_id: 'w1', producer: 'Château Laroque', name: '', vintage: 2019, color: 'red', in_stock: 2 };
-const read = (wine: Partial<WineDraft> = {}, candidates: Candidate[] = []) =>
-  ({ status: 'read', wine: { ...draft, ...wine }, price: null, candidates });
+const read = (wine: Partial<WineDraft> = {}, candidates: Candidate[] = [], match: ScanMatch | null = null, box: Box | null = null) =>
+  ({ status: 'read', wine: { ...draft, ...wine }, price: null, candidates, match, label_box: box });
 const file = () => new File(['x'], 'l.jpg', { type: 'image/jpeg' });
 const galleryInput = () => document.querySelector('input[type=file]:not([capture])') as HTMLInputElement;
 const cameraInput = () => document.querySelector('input[type=file][capture]') as HTMLInputElement;
@@ -40,6 +51,7 @@ async function toConfirm(wine: Partial<WineDraft> = {}) {
   h.api.readLabel.mockResolvedValue(read(wine));
   const view = render(AddWine);
   await pick(galleryInput());
+  await fireEvent.click(await screen.findByRole('button', { name: 'Lisää kellariin' }));
   await screen.findByRole('heading', { name: 'Uusi viini' });
   return view;
 }
@@ -49,8 +61,12 @@ describe('AddWine', () => {
     dismiss();
     Object.values(h.api).forEach((f) => f.mockReset());
     h.closeAdd.mockReset();
+    h.openWine.mockReset();
     h.refresh.mockReset().mockResolvedValue(undefined);
+    h.refreshWishes.mockReset().mockResolvedValue(undefined);
+    h.refreshDrunk.mockReset().mockResolvedValue(undefined);
     h.offline.set(false);
+    h.nav.set({});
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() }));
     Object.defineProperty(navigator, 'mediaDevices', { value: undefined, configurable: true });
     vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
@@ -185,6 +201,8 @@ describe('AddWine', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Lisää 1 pullo kellariin' }));
     await waitFor(() => expect(h.closeAdd).toHaveBeenCalledTimes(1));
     expect(h.refresh).toHaveBeenCalledTimes(1);
+    expect(h.refreshWishes).toHaveBeenCalledTimes(1);
+    expect(h.refreshDrunk).toHaveBeenCalledTimes(1);
     expect(h.api.addBottles.mock.calls[0][0].wine).toMatchObject({ producer: 'Château Laroque', color: 'red', vintage: 2019 });
   });
 
@@ -219,6 +237,7 @@ describe('AddWine', () => {
     h.api.getWine.mockResolvedValue({ photoPath: 'p' });
     render(AddWine);
     await pick(galleryInput());
+    await fireEvent.click(await screen.findByRole('button', { name: 'Lisää kellariin' }));
     expect(await screen.findByRole('heading', { name: 'Tämä viini on jo kellarissa' })).toBeTruthy();
     expect(screen.getByText('Château Laroque 2019 · nyt 2 pulloa')).toBeTruthy();
     await fireEvent.click(screen.getByRole('button', { name: 'Lisää 1 pullo samaan viiniin' }));
@@ -226,12 +245,111 @@ describe('AddWine', () => {
     expect(h.api.addBottles).toHaveBeenCalledWith({ quantity: 1, wineId: 'w1' });
   });
 
+  it('says "jo tallennettu" and no bottle count for a duplicate that is not in the cellar', async () => {
+    h.api.readLabel.mockResolvedValue(read({}, [{ ...cand, in_stock: 0 }]));
+    render(AddWine);
+    await pick(galleryInput());
+    await fireEvent.click(await screen.findByRole('button', { name: 'Lisää kellariin' }));
+    expect(await screen.findByRole('heading', { name: 'Tämä viini on jo tallennettu' })).toBeTruthy();
+    expect(screen.getByText('Château Laroque 2019')).toBeTruthy();
+  });
+
   it('goes to the form from "Se on eri viini"', async () => {
     h.api.readLabel.mockResolvedValue(read({}, [cand]));
     render(AddWine);
     await pick(galleryInput());
+    await fireEvent.click(await screen.findByRole('button', { name: 'Lisää kellariin' }));
     await fireEvent.click(await screen.findByRole('button', { name: 'Se on eri viini' }));
     expect(screen.getByRole('heading', { name: 'Uusi viini' })).toBeTruthy();
+  });
+
+  describe('scan result', () => {
+    const toResult = async (match: ScanMatch | null = null, box: Box | null = null) => {
+      h.api.readLabel.mockResolvedValue(read({}, [], match, box));
+      const view = render(AddWine);
+      await pick(galleryInput());
+      await screen.findByRole('heading', { name: 'Château Laroque Grand Cru 2019' });
+      return view;
+    };
+    const owned: ScanMatch = { wineId: 'w1', inStock: 2, openWish: false, lastDrunkAt: null };
+
+    it('draws the result screen after a read, with the photo cropped to the label as the hero', async () => {
+      const { container } = await toResult(null, { x: 0.1, y: 0.1, w: 0.5, h: 0.5 });
+      expect(screen.getByText('Ei kellarissa')).toBeTruthy();
+      await waitFor(() => expect(container.querySelector('img.own')?.getAttribute('src')).toBe('blob:x'));
+      expect(screen.queryByRole('heading', { name: 'Uusi viini' })).toBeNull();
+    });
+
+    it('goes back to the camera from "Kuvaa uusi"', async () => {
+      await toResult();
+      await fireEvent.click(screen.getByRole('button', { name: 'Kuvaa uusi' }));
+      expect(screen.getByRole('button', { name: 'Ota kuva' })).toBeTruthy();
+    });
+
+    it('disables the three actions while offline', async () => {
+      await toResult();
+      h.offline.set(true);
+      await tick();
+      for (const n of ['Toiveisiin', 'Joimme tämän', 'Lisää kellariin']) {
+        expect((screen.getByRole('button', { name: n }) as HTMLButtonElement).disabled).toBe(true);
+      }
+    });
+
+    it('asks Kellarista or Muualla for a wine in the cellar, and closes the question on Peruuta', async () => {
+      await toResult(owned);
+      await fireEvent.click(screen.getByRole('button', { name: 'Joimme tämän' }));
+      expect(await screen.findByRole('button', { name: 'Kellarista' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Muualla' })).toBeTruthy();
+      await fireEvent.click(screen.getByRole('button', { name: 'Peruuta' }));
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Kellarista' })).toBeNull());
+      expect(h.api.drinkBottle).not.toHaveBeenCalled();
+    });
+
+    it('closes only the question on Escape, not the flow', async () => {
+      await toResult(owned);
+      await fireEvent.click(screen.getByRole('button', { name: 'Joimme tämän' }));
+      await fireEvent.keyDown(await screen.findByRole('dialog', { name: 'Joimme tämän' }), { key: 'Escape' });
+      expect(h.closeAdd).not.toHaveBeenCalled();
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Kellarista' })).toBeNull());
+    });
+
+    it('opens the matched wine after the modal has closed', async () => {
+      await toResult(owned);
+      await fireEvent.click(screen.getByRole('button', { name: /Avaa viinin sivu/ }));
+      expect(h.closeAdd).toHaveBeenCalled();
+      expect(h.openWine).not.toHaveBeenCalled();
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      expect(h.openWine).toHaveBeenCalledWith('w1');
+    });
+
+    it('shows only the quantity step for a wine that is not in stock, and adds to that wine', async () => {
+      h.api.addBottles.mockResolvedValue({ status: 'added', wineId: 'w1', inStock: 3 });
+      h.api.getWine.mockResolvedValue({ photoPath: 'p' });
+      await toResult({ ...owned, inStock: 0, openWish: true });
+      await fireEvent.click(screen.getByRole('button', { name: 'Lisää kellariin' }));
+      expect(await screen.findByRole('heading', { name: 'Château Laroque Grand Cru' })).toBeTruthy();
+      expect(screen.queryByLabelText('Tuottaja')).toBeNull();
+      await fireEvent.click(screen.getByRole('button', { name: 'Enemmän' }));
+      await fireEvent.click(screen.getByRole('button', { name: 'Lisää 2 pulloa kellariin' }));
+      await waitFor(() => expect(h.closeAdd).toHaveBeenCalled());
+      expect(h.api.addBottles).toHaveBeenCalledWith({ quantity: 2, wineId: 'w1' });
+    });
+
+    it('goes back to the camera from the quantity step with "Kuvaa uusi"', async () => {
+      await toResult({ ...owned, inStock: 0 });
+      await fireEvent.click(screen.getByRole('button', { name: 'Lisää kellariin' }));
+      await fireEvent.click(await screen.findByRole('button', { name: 'Kuvaa uusi' }));
+      expect(screen.getByRole('button', { name: 'Ota kuva' })).toBeTruthy();
+    });
+
+    it('disables the quantity save button while offline', async () => {
+      await toResult({ ...owned, inStock: 0 });
+      await fireEvent.click(screen.getByRole('button', { name: 'Lisää kellariin' }));
+      await screen.findByRole('button', { name: 'Lisää 1 pullo kellariin' });
+      h.offline.set(true);
+      await tick();
+      expect((screen.getByRole('button', { name: 'Lisää 1 pullo kellariin' }) as HTMLButtonElement).disabled).toBe(true);
+    });
   });
 
   it('shows the failed screen for an unreadable label and fills manually', async () => {
@@ -326,5 +444,35 @@ describe('AddWine', () => {
     await screen.findByRole('heading', { name: 'Claude lukee etikettiä…' });
     unmount();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:x');
+  });
+
+  describe('buy mode (Ostettu on a wine page)', () => {
+    it('opens straight on the quantity step with the title from the navigation, and Peruuta closes', async () => {
+      h.nav.set({ buyWineId: 'w1', buyTitle: 'Château Laroque' });
+      render(AddWine);
+      expect(await screen.findByRole('heading', { name: 'Château Laroque' })).toBeTruthy();
+      expect(h.api.getWine).not.toHaveBeenCalled();
+      await fireEvent.click(screen.getByRole('button', { name: 'Peruuta' }));
+      expect(h.closeAdd).toHaveBeenCalled();
+    });
+
+    it('fetches the title when opened cold, then buys and closes after saving', async () => {
+      h.nav.set({ buyWineId: 'w1' });
+      h.api.getWine.mockResolvedValue({ id: 'w1', producer: 'Château Laroque', name: '' });
+      h.api.addBottles.mockResolvedValue({ status: 'added', wineId: 'w1', inStock: 3 });
+      render(AddWine);
+      expect(await screen.findByRole('heading', { name: 'Château Laroque' })).toBeTruthy();
+      expect(h.api.getWine).toHaveBeenCalledWith('w1');
+      await fireEvent.click(screen.getByRole('button', { name: 'Lisää 1 pullo kellariin' }));
+      await waitFor(() => expect(h.api.addBottles).toHaveBeenCalledWith({ quantity: 1, wineId: 'w1' }));
+      await waitFor(() => expect(h.closeAdd).toHaveBeenCalled());
+    });
+
+    it('closes with a message when the wine cannot be fetched', async () => {
+      h.nav.set({ buyWineId: 'w1' });
+      h.api.getWine.mockRejectedValue(new AppError('network'));
+      render(AddWine);
+      await waitFor(() => expect(h.closeAdd).toHaveBeenCalled());
+    });
   });
 });

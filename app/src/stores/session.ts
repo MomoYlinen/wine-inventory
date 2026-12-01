@@ -2,6 +2,7 @@ import { get, writable } from 'svelte/store';
 import * as offlineCache from '../lib/offline';
 import type { Member } from '../lib/types';
 import { api as realApi, supabase } from '../lib/supabase';
+import { drunk, wishes } from './lists';
 import { pairing } from './pairing';
 import { dismiss } from './toast';
 import { wines } from './wines';
@@ -136,6 +137,8 @@ export function createSession(client: SessionClient, api: SessionApi, env: Sessi
 /** After an explicit sign-out: no list, no conversation, no toast, and the next login starts on Tänään. */
 export function resetApp(): void {
   wines.reset();
+  wishes.reset();
+  drunk.reset();
   pairing.reset();
   dismiss();
   if (location.hash !== '#/') location.hash = '#/';

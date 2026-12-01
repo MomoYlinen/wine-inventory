@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<title>Kuvaa pullo, Toiveet ja Juodut</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif&amp;display=swap">
+<style>
+body{margin:0}
+a{color:inherit}a:hover{color:inherit}
+.sv{--bg:#F2F2F7;--card:#fff;--fg:#000;--fg2:rgba(60,60,67,.72);--fg3:rgba(60,60,67,.5);--sep:rgba(60,60,67,.16);--on-bg:#000;--on-fg:#fff;--ok:#1E7B34;--warn:#9A4B00;--star:#B7790F;--studio-a:#fff;--studio-b:#E6E6EC;--g-fill:rgba(255,255,255,.55);--g-rim:rgba(255,255,255,.95);--seg:rgba(120,120,128,.14);--glow:rgba(196,104,92,.30);--glow2:rgba(217,178,95,.18)}
+.sv.dark{--bg:#000;--card:#1C1C1E;--fg:#fff;--fg2:rgba(235,235,245,.72);--fg3:rgba(235,235,245,.5);--sep:rgba(84,84,88,.65);--on-bg:#fff;--on-fg:#000;--ok:#30D158;--warn:#FF9F0A;--star:#FFD60A;--studio-a:#EDEDF0;--studio-b:#CDCDD4;--g-fill:rgba(120,120,128,.24);--g-rim:rgba(255,255,255,.3);--seg:rgba(120,120,128,.26);--glow:rgba(142,29,58,.6);--glow2:rgba(217,178,95,.14)}
+.sv{position:relative;width:390px;height:844px;overflow:hidden;border-radius:44px;background:var(--bg);color:var(--fg);font-family:-apple-system,"SF Pro Text",Inter,system-ui,sans-serif}
+.sv *{box-sizing:border-box}
+:where(.sv button){font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0;text-align:left}
+:where(.sv a){text-decoration:none}
+.muted{color:var(--fg2)}
+.serif{font-family:"Instrument Serif",Georgia,serif;font-weight:400}
+.glass{background:var(--g-fill);-webkit-backdrop-filter:blur(10px) saturate(190%);backdrop-filter:blur(10px) saturate(190%);box-shadow:inset 0 1px 0 var(--g-rim),0 8px 24px rgba(0,0,0,.16)}
+.lightglass{background:rgba(255,255,255,.72);-webkit-backdrop-filter:blur(10px) saturate(190%);backdrop-filter:blur(10px) saturate(190%);box-shadow:inset 0 1px 0 #fff,0 6px 18px rgba(0,0,0,.14);color:#1c1c1e}
+.page{position:absolute;inset:0;padding:0 16px 150px;overflow-y:auto;scrollbar-width:none}
+.page::-webkit-scrollbar{display:none}
+/* Tänään */
+.hello{font-size:30px;line-height:1.1;margin:62px 4px 0}
+.shelf{height:230px;margin:14px -16px 0;background:radial-gradient(120% 80% at 50% 0%,var(--glow),var(--glow2) 50%,transparent 75%);display:flex;align-items:flex-end;justify-content:center;gap:8px;padding-bottom:18px}
+.shelf img{height:150px;width:auto;display:block}
+.shelf img.mid{height:180px}
+.ask{display:flex;align-items:center;gap:10px;min-height:52px;border-radius:999px;padding:0 8px 0 18px;margin-top:6px;font-size:16px;color:var(--fg3)}
+.ask .go{margin-left:auto;width:38px;height:38px;border-radius:50%;background:var(--on-bg);color:var(--on-fg);display:flex;align-items:center;justify-content:center}
+.quicks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}
+.quick{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:16px;border-radius:20px;background:var(--card);min-height:44px}
+.qicon{width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;background:var(--sep)}
+.q-title{display:block;font-size:16px;font-weight:600}
+.q-sub{display:block;font-size:13px}
+.tabbar{position:absolute;left:50%;bottom:28px;transform:translateX(-50%);display:flex;gap:4px;padding:5px;border-radius:999px;z-index:5}
+.tab{display:flex;align-items:center;justify-content:center;min-width:92px;min-height:44px;padding:7px 18px;border-radius:999px;font-size:12px;font-weight:600;color:var(--fg2);text-align:center}
+.tab.on{background:var(--sep);color:var(--fg)}
+/* result: the wine page look */
+.hero{margin:0 -16px;height:380px;padding-top:40px;border-radius:0 0 32px 32px;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden;background:linear-gradient(180deg,var(--studio-a),var(--studio-b));color:#1c1c1e}
+.hero::after{content:"";position:absolute;left:0;right:0;bottom:0;height:6px;background:#8E1D3A}
+.hero img{width:218px;height:300px;object-fit:contain;display:block}
+.back{position:absolute;top:54px;left:16px;z-index:6;display:flex;align-items:center;gap:4px;min-height:44px;padding:0 15px 0 11px;border-radius:999px;font-size:15px;font-weight:500}
+.badge{position:absolute;left:16px;bottom:16px;display:flex;align-items:center;gap:6px;border-radius:999px;padding:7px 13px;font-size:14px;font-weight:600}
+.badge .dot{width:8px;height:8px;border-radius:50%;background:#1E7B34}
+.wn{font-size:34px;line-height:1.15;margin:18px 4px 2px}
+.origin{font-size:14px;margin:0 4px}
+.facts{display:flex;margin:16px 0 0;padding:12px 0;border-top:1px solid var(--sep);border-bottom:1px solid var(--sep)}
+.fact{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px;padding:0 4px;text-align:center}
+.fact+.fact{border-left:1px solid var(--sep)}
+.fl{font-size:11px;font-weight:600;color:var(--fg3)}
+.fv{font-size:14px;font-weight:600;white-space:nowrap}
+.fs{font-size:11px;color:var(--fg2);white-space:nowrap;min-height:14px}
+.wrow{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 4px;margin-bottom:18px;border-bottom:1px solid var(--sep);font-size:14px}
+.desc{margin:4px 4px 20px;font-size:17px;line-height:1.5}
+.card{background:var(--card);border-radius:18px}
+.sec{padding:14px 16px;margin-bottom:12px}
+.sec h3{margin:0 0 8px;font-size:13px;font-weight:600;color:var(--fg3)}
+.kv{padding:8px 0;border-top:1px solid var(--sep);font-size:15px}
+.kv:first-of-type{border-top:0}
+.owned{display:flex;align-items:center;gap:12px;width:100%;padding:14px 16px;margin:16px 0 14px;font-size:15px;line-height:1.35}
+.owned .chev{margin-left:auto;color:var(--fg3);font-size:22px}
+.note{margin:14px 0 0;padding:12px 16px;font-size:15px;line-height:1.4}
+.note .who{font-size:13px;font-weight:600;color:var(--fg3);display:block;margin-bottom:2px}
+.actions{position:absolute;left:16px;right:16px;bottom:28px;z-index:6;padding:6px;border-radius:24px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.btn{min-height:48px;border-radius:14px;padding:12px 10px;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:7px;background:var(--sep);text-align:center}
+.btn.primary{grid-column:1 / -1;background:var(--on-bg);color:var(--on-fg);min-height:52px;font-size:17px}
+/* Kellari */
+.ktitle{display:flex;align-items:center;justify-content:space-between;margin:58px 4px 12px}
+.ktitle h1{margin:0;font-size:42px;line-height:1.15}
+.avatar{width:36px;height:36px;border-radius:50%;background:var(--sep);display:flex;align-items:center;justify-content:center;font-weight:600;font-size:14px}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:3px;border-radius:999px;background:var(--seg);margin-bottom:14px}
+.seg .s{display:flex;align-items:center;justify-content:center;min-height:38px;border-radius:999px;font-size:14px;font-weight:600;color:var(--fg2);text-align:center}
+.seg .s.on{background:var(--card);color:var(--fg);box-shadow:0 2px 6px rgba(0,0,0,.12)}
+.list{display:flex;flex-direction:column;gap:10px}
+.item{display:flex;gap:12px;align-items:center;width:100%;padding:10px 14px 10px 10px;border-radius:18px;background:var(--card)}
+.thumb{width:58px;height:74px;border-radius:12px;flex-shrink:0;background:linear-gradient(180deg,var(--studio-a),var(--studio-b));display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden}
+.thumb::after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--tc)}
+.thumb img{height:68px;width:auto;display:block}
+.ibody{min-width:0;flex:1;display:flex;flex-direction:column}
+.iname{font-size:16px;font-weight:600;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.isub{font-size:13px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.imeta{font-size:13px;margin-top:4px;display:flex;gap:8px;align-items:center}
+.price{font-weight:600}
+.stars{color:var(--star);letter-spacing:1px}
+.where{font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--sep);color:var(--fg2)}
+.mhead{font-size:13px;font-weight:600;color:var(--fg3);margin:16px 4px 8px}
+.toast{position:absolute;left:16px;right:16px;bottom:104px;z-index:7;border-radius:16px;padding:0 6px 0 16px;min-height:52px;display:flex;align-items:center;justify-content:space-between;font-size:15px;font-weight:500;background:rgba(30,30,32,.94);color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.toast .undo{font-weight:600;min-height:44px;padding:0 12px;display:flex;align-items:center;color:#fff}
+.r{--tc:#8E1D3A}.w{--tc:#D2DB8E}.s{--tc:#D9B25F}.p{--tc:#F09A8A}
+</style>
+</helmet>
+
+<div class="{{rootCls}}">
+
+<!-- 1 Tänään -->
+<sc-if value="{{isHome}}" hint-placeholder-val="{{true}}">
+<div class="page">
+<p class="hello serif">Hyvää iltaa,<br>Momo</p>
+<div class="shelf"><img src="/_blob/2283316cdebbc2c9a881aaf05df7bfb2" alt=""><img class="mid" src="/_blob/99fbba6ea793e8fc1b339f03f58170ed" alt=""><img src="/_blob/839057b3d57bd5cc1b3c066c9070b8a6" alt=""></div>
+<div class="glass ask">Mitä avataan tänään?<span class="go"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"></path></svg></span></div>
+<div class="quicks">
+<button class="quick" onClick="{{goNew}}">
+<span class="qicon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg></span>
+<span><span class="q-title">Kuvaa pullo</span><span class="muted q-sub">Tunnista mikä tahansa viini</span></span>
+</button>
+<button class="quick" onClick="{{goOwned}}">
+<span class="qicon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></span>
+<span><span class="q-title">Onko meillä?</span><span class="muted q-sub">Hae kellarista</span></span>
+</button>
+</div>
+</div>
+</sc-if>
+
+<!-- 2 Result: not in the cellar -->
+<sc-if value="{{isNew}}" hint-placeholder-val="{{false}}">
+<div class="page">
+<div class="hero"><img src="/_blob/2c91e00b265e4f9e43e74ebafaafa127" alt=""><span class="badge lightglass">Ei kellarissa</span></div>
+<h2 class="wn serif">Ogier Gigondas Les Dentelles 2024</h2>
+<p class="origin muted">Gigondas · Rhône (etelä) · Ranska</p>
+<div class="facts">
+<div class="fact"><span class="fl">Tyyppi</span><span class="fv">Punainen</span><span class="fs">Täyteläinen</span></div>
+<div class="fact"><span class="fl">Rypäleet</span><span class="fv">Grenache</span><span class="fs">+ Syrah</span></div>
+<div class="fact"><span class="fl">Alkoholi</span><span class="fv">14,5 %</span><span class="fs"></span></div>
+<div class="fact"><span class="fl">Alko</span><span class="fv">26,98 €</span><span class="fs">Katso →</span></div>
+</div>
+<div class="wrow"><span class="muted">Juomaikkuna</span><span><b>2027–2034</b><span class="muted"> · </span><b style="color:var(--warn)">Vielä nuori</b></span></div>
+<p class="desc">Garrigue-yrttejä, kirsikkaa ja mustaa pippuria. Tiivis mutta pehmeä, pitkä ja lämmin jälkimaku.</p>
+<section class="card sec"><h3>Sopii</h3><div class="kv">Lammas</div><div class="kv">Riistapata</div><div class="kv">Kypsät juustot</div></section>
+</div>
+<button class="back lightglass" onClick="{{goHome}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg>Kuvaa uusi</button>
+<div class="actions glass">
+<button class="btn" onClick="{{toWish}}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"></path></svg>Toiveisiin</button>
+<button class="btn" onClick="{{toDrunk}}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M8 3h8l-1 7a3 3 0 0 1-6 0zM12 13v7M8.5 20h7"></path></svg>Joimme tämän</button>
+<a class="btn primary" href="AddConfirm.dc.html">Lisää kellariin</a>
+</div>
+</sc-if>
+
+<!-- 3 Result: already in the cellar -->
+<sc-if value="{{isOwned}}" hint-placeholder-val="{{false}}">
+<div class="page">
+<div class="hero"><img src="/_blob/2283316cdebbc2c9a881aaf05df7bfb2" alt=""><span class="badge lightglass"><span class="dot"></span>Kellarissa 1 pullo</span></div>
+<h2 class="wn serif">Masi Bonacosta Valpolicella Classico 2024</h2>
+<p class="origin muted">Valpolicella Classico · Veneto · Italia</p>
+<a class="card owned" href="WineRed.dc.html"><span>Teillä on tämä viini.<br><b>Avaa viinin sivu</b></span><span class="chev">›</span></a>
+<div class="facts" style="margin-top:0">
+<div class="fact"><span class="fl">Tyyppi</span><span class="fv">Punainen</span><span class="fs">Kevyt</span></div>
+<div class="fact"><span class="fl">Rypäleet</span><span class="fv">Corvina</span><span class="fs">+ 2 muuta</span></div>
+<div class="fact"><span class="fl">Alkoholi</span><span class="fv">12 %</span><span class="fs"></span></div>
+<div class="fact"><span class="fl">Alko</span><span class="fv">13,49 €</span><span class="fs">Katso →</span></div>
+</div>
+<p class="desc" style="margin-top:16px">Kirsikkaa ja kevyttä mausteisuutta, raikas ja helppo.</p>
+</div>
+<button class="back lightglass" onClick="{{goHome}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg>Kuvaa uusi</button>
+<div class="actions glass">
+<button class="btn" onClick="{{toWish}}">Toiveisiin</button>
+<button class="btn" onClick="{{toDrunk}}">Joimme tämän</button>
+<a class="btn primary" href="AddConfirm.dc.html">Lisää pullo kellariin</a>
+</div>
+</sc-if>
+
+<!-- 4 Kellari: Toiveet -->
+<sc-if value="{{isWish}}" hint-placeholder-val="{{false}}">
+<div class="page">
+<div class="ktitle"><h1 class="serif">Kellari</h1><span class="avatar">M</span></div>
+<div class="seg"><a class="s" href="List.dc.html">Kellarissa</a><button class="s on" onClick="{{goWish}}">Toiveet</button><button class="s" onClick="{{goDrunk}}">Juodut</button></div>
+<div class="list">
+<button class="item r" onClick="{{goWishItem}}"><span class="thumb"><img src="/_blob/2c91e00b265e4f9e43e74ebafaafa127" alt=""></span><span class="ibody"><span class="iname">Ogier Gigondas Les Dentelles 2024</span><span class="isub muted">Rhône · Punainen</span><span class="imeta"><span class="price">Alko 26,98 €</span><span class="muted">· Momo</span></span></span></button>
+<button class="item w" onClick="{{goWishItem}}"><span class="thumb"><img src="/_blob/9e0d545548c904c6ddbdf04174821331" alt=""></span><span class="ibody"><span class="iname">Domaine des Griffes Sancerre</span><span class="isub muted">Loire · Valkoinen</span><span class="imeta"><span class="price">Alko 24,90 €</span><span class="muted">· Anna</span></span></span></button>
+<button class="item r" onClick="{{goWishItem}}"><span class="thumb"><img src="/_blob/7b52993f3a4b036052f3d7c9fa52aa4c" alt=""></span><span class="ibody"><span class="iname">Penfolds Max's Cabernet Sauvignon 2022</span><span class="isub muted">”Tuomaksen luona, lampaan kanssa”</span><span class="imeta"><span class="muted">Ei hintaa · Momo</span></span></span></button>
+</div>
+</div>
+</sc-if>
+
+<!-- 5 A wished wine -->
+<sc-if value="{{isWishItem}}" hint-placeholder-val="{{false}}">
+<div class="page">
+<div class="hero"><img src="/_blob/2c91e00b265e4f9e43e74ebafaafa127" alt=""><span class="badge lightglass">Toiveissa · Momo</span></div>
+<h2 class="wn serif">Ogier Gigondas Les Dentelles 2024</h2>
+<p class="origin muted">Gigondas · Rhône (etelä) · Ranska</p>
+<div class="card note"><span class="who">Momo · 1.12.</span>Ravintola Savoy, maistui lampaan kanssa.</div>
+<div class="facts">
+<div class="fact"><span class="fl">Tyyppi</span><span class="fv">Punainen</span><span class="fs">Täyteläinen</span></div>
+<div class="fact"><span class="fl">Rypäleet</span><span class="fv">Grenache</span><span class="fs">+ Syrah</span></div>
+<div class="fact"><span class="fl">Alkoholi</span><span class="fv">14,5 %</span><span class="fs"></span></div>
+<div class="fact"><span class="fl">Alko</span><span class="fv">26,98 €</span><span class="fs">Katso →</span></div>
+</div>
+<p class="desc" style="margin-top:16px">Garrigue-yrttejä, kirsikkaa ja mustaa pippuria. Tiivis mutta pehmeä, pitkä ja lämmin jälkimaku.</p>
+</div>
+<button class="back lightglass" onClick="{{goWish}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg>Toiveet</button>
+<div class="actions glass">
+<button class="btn" onClick="{{toDrunk}}">Joimme tämän</button>
+<button class="btn" onClick="{{removeWish}}">Poista</button>
+<a class="btn primary" href="AddConfirm.dc.html">Ostettu – lisää kellariin</a>
+</div>
+</sc-if>
+
+<!-- 6 Kellari: Juodut -->
+<sc-if value="{{isDrunk}}" hint-placeholder-val="{{false}}">
+<div class="page">
+<div class="ktitle"><h1 class="serif">Kellari</h1><span class="avatar">M</span></div>
+<div class="seg"><a class="s" href="List.dc.html">Kellarissa</a><button class="s" onClick="{{goWish}}">Toiveet</button><button class="s on" onClick="{{goDrunk}}">Juodut</button></div>
+<p class="mhead">Joulukuu 2026</p>
+<div class="list">
+<sc-if value="{{showNewDrunk}}" hint-placeholder-val="{{false}}">
+<div class="item r"><span class="thumb"><img src="/_blob/2c91e00b265e4f9e43e74ebafaafa127" alt=""></span><span class="ibody"><span class="iname">Ogier Gigondas Les Dentelles 2024</span><span class="isub muted">1.12. · Momo</span><span class="imeta"><span class="muted">Ei arviota</span><span class="where">Muualla</span></span></span></div>
+</sc-if>
+<div class="item s"><span class="thumb"><img src="/_blob/99fbba6ea793e8fc1b339f03f58170ed" alt=""></span><span class="ibody"><span class="iname">Champagne Jacquart Blanc de Blancs 2018</span><span class="isub muted">1.12. · Momo</span><span class="imeta"><span class="stars">★★★★★</span><span class="where">Kellarista</span></span></span></div>
+<div class="item r"><span class="thumb"><img src="/_blob/e184d7e372e09deeef243c382db28b10" alt=""></span><span class="ibody"><span class="iname">Señorío de Gayán Gran Reserva 2019</span><span class="isub muted">30.11. · Anna</span><span class="imeta"><span class="stars">★★★★</span><span class="where">Muualla</span></span></span></div>
+</div>
+<p class="mhead">Marraskuu 2026</p>
+<div class="list">
+<div class="item p"><span class="thumb"><img src="/_blob/839057b3d57bd5cc1b3c066c9070b8a6" alt=""></span><span class="ibody"><span class="iname">Château Minuty Prestige Rosé 2025</span><span class="isub muted">28.11. · Momo</span><span class="imeta"><span class="stars">★★★★</span><span class="where">Kellarista</span></span></span></div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{hasTabs}}" hint-placeholder-val="{{true}}">
+<nav class="glass tabbar" aria-label="Päävalikko"><button class="{{tabToday}}" onClick="{{goHome}}">Tänään</button><button class="{{tabCellar}}" onClick="{{goWish}}">Kellari</button></nav>
+</sc-if>
+
+<sc-if value="{{hasToast}}" hint-placeholder-val="{{false}}">
+<div class="toast" role="status"><span>{{toast}}</span><button class="undo" onClick="{{undo}}">Kumoa</button></div>
+</sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"screen":{"editor":"enum","options":["home","new","owned","wish","wishItem","drunk"],"default":"home"},"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"toast":{"editor":"enum","options":["none","wish","drunk"],"default":"none"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const screen = st.screen || this.props.screen || 'home';
+    const theme = this.props.theme || 'light';
+    const toastKey = st.toast !== undefined ? st.toast : (this.props.toast || 'none');
+    const texts = { wish: 'Lisätty toiveisiin', drunk: 'Lisätty juotuihin', removed: 'Poistettu toiveista' };
+    const go = (s) => () => this.setState({ screen: s, toast: 'none', fresh: false });
+    const cellar = screen === 'wish' || screen === 'drunk';
+    return {
+      rootCls: 'sv' + (theme === 'dark' ? ' dark' : ''),
+      isHome: screen === 'home',
+      isNew: screen === 'new',
+      isOwned: screen === 'owned',
+      isWish: screen === 'wish',
+      isWishItem: screen === 'wishItem',
+      isDrunk: screen === 'drunk',
+      hasTabs: screen === 'home' || cellar,
+      tabToday: 'tab' + (screen === 'home' ? ' on' : ''),
+      tabCellar: 'tab' + (cellar ? ' on' : ''),
+      showNewDrunk: st.fresh === true || (st.screen === undefined && toastKey === 'drunk'),
+      hasToast: toastKey !== 'none' && texts[toastKey] !== undefined,
+      toast: texts[toastKey] || '',
+      goHome: go('home'),
+      goNew: go('new'),
+      goOwned: go('owned'),
+      goWish: go('wish'),
+      goWishItem: go('wishItem'),
+      goDrunk: go('drunk'),
+      toWish: () => this.setState({ screen: 'wish', toast: 'wish', fresh: false }),
+      toDrunk: () => this.setState({ screen: 'drunk', toast: 'drunk', fresh: true }),
+      removeWish: () => this.setState({ screen: 'wish', toast: 'removed', fresh: false }),
+      undo: () => this.setState({ toast: 'none', fresh: false }),
+    };
+  }
+}
+</script>
+</body>
+</html>

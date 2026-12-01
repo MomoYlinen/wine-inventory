@@ -4,7 +4,7 @@ import { title } from './names';
 import { createSseParser } from './pairingStream';
 import { toBase64 } from './image';
 import type {
-  Candidate, Member, PairingCard, PairingEvent, PhotoKind, ReadLabelResponse, RefPriceFields, WineDetail, WineDraft, WineEvent, WineListItem, WineReview,
+  Candidate, DrunkItem, Member, PairingCard, PairingEvent, PhotoKind, ReadLabelResponse, RefPriceFields, WineDetail, WineDraft, WineEvent, WineListItem, WineReview, WishItem,
 } from './types';
 import type { AppConfig } from './config';
 
@@ -256,6 +256,8 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
         refPrice: w.ref_price === null || w.ref_price === undefined ? null
           : { amount: Number(w.ref_price), source: w.ref_price_source ?? null, checkedAt: w.ref_price_checked_at ?? null },
         events, reviews,
+        openWish: d.open_wish ? { id: d.open_wish.id, by: d.open_wish.by, note: d.open_wish.note ?? null, createdAt: d.open_wish.created_at } : null,
+        tastings: (d.tastings ?? []).map((t: any) => ({ id: t.id, by: t.by, at: t.drunk_at, mine: t.mine })), // eslint-disable-line @typescript-eslint/no-explicit-any
       };
     },
 
@@ -291,6 +293,68 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
       return { status: d.status, wineId: d.wine_id, inStock: d.in_stock };
     },
 
+    /** Puts a scanned wine on the wishlist or logs a tasting. A new wine is created from the draft; `id` is the wish or tasting. */
+    async saveScan(
+      kind: 'wish' | 'tasting', target: { wineId: string } | { wine: WineDraft & Partial<RefPriceFields> }, note?: string,
+    ): Promise<{ wineId: string; id: string; createdWine: boolean; createdWish: boolean }> {
+      const args: Record<string, unknown> = { p_kind: kind };
+      if ('wineId' in target) args.p_wine_id = target.wineId;
+      else args.p_wine = target.wine;
+      if (note !== undefined) args.p_note = note;
+      const d = await rpc<{ wine_id: string; wish_id?: string; tasting_id?: string; created_wine: boolean; created_wish?: boolean }>('save_scan', args);
+      return {
+        wineId: d.wine_id, id: (d.wish_id ?? d.tasting_id) as string, createdWine: d.created_wine,
+        createdWish: d.created_wish ?? false,
+      };
+    },
+
+    async removeWish(id: string): Promise<void> {
+      await rpc('remove_wish', { p_wish_id: id });
+    },
+
+    async reopenWish(id: string): Promise<void> {
+      await rpc('reopen_wish', { p_wish_id: id });
+    },
+
+    async setWishNote(id: string, note: string | null): Promise<void> {
+      await rpc('set_wish_note', { p_wish_id: id, p_note: note });
+    },
+
+    async undoTasting(id: string): Promise<void> {
+      await rpc('undo_tasting', { p_tasting_id: id });
+    },
+
+    async restoreTasting(id: string): Promise<void> {
+      await rpc('restore_tasting', { p_tasting_id: id });
+    },
+
+    async listWishes(): Promise<WishItem[]> {
+      const rows = await rpc<any[]>('list_wishes'); // eslint-disable-line @typescript-eslint/no-explicit-any
+      const urls = await signMany([...new Set(rows.map((r) => r.label_photo_path).filter(Boolean))]);
+      return rows.map((r) => ({
+        wishId: r.wish_id, wineId: r.wine_id, producer: r.producer, name: r.name, vintage: r.vintage ?? null,
+        type: typeFromDb(r.color), region: r.region ?? null,
+        photoUrl: r.label_photo_path ? urls.get(r.label_photo_path) ?? null : null,
+        photoKind: r.label_photo_path ? r.label_photo_kind ?? null : null,
+        price: r.ref_price === null || r.ref_price === undefined ? null
+          : { amount: Number(r.ref_price), source: r.ref_price_source ?? null, url: r.ref_price_url ?? null },
+        note: r.note ?? null, addedBy: r.added_by, createdAt: r.created_at, inStock: Number(r.in_stock),
+      }));
+    },
+
+    /** The drunk list, newest first, 50 at a time; pass the last item's `drunkAt` as `before` for the next page. */
+    async listDrunk(before?: string): Promise<DrunkItem[]> {
+      const rows = await rpc<any[]>('list_drunk', { p_before: before ?? null, p_limit: 50 }); // eslint-disable-line @typescript-eslint/no-explicit-any
+      const urls = await signMany([...new Set(rows.map((r) => r.label_photo_path).filter(Boolean))]);
+      return rows.map((r) => ({
+        kind: r.kind, id: r.id, wineId: r.wine_id, producer: r.producer, name: r.name, vintage: r.vintage ?? null,
+        type: typeFromDb(r.color),
+        photoUrl: r.label_photo_path ? urls.get(r.label_photo_path) ?? null : null,
+        photoKind: r.label_photo_path ? r.label_photo_kind ?? null : null,
+        drunkAt: r.drunk_at, by: r.member_name, rating: r.rating ?? null, mine: r.mine,
+      }));
+    },
+
     /** Stores a photo for the wine. With `onlyIfEmpty` a wine that already has a photo keeps it. */
     async uploadLabel(wineId: string, blob: Blob, opts: { onlyIfEmpty?: boolean } = {}): Promise<void> {
       const token = await rpc<string>('create_photo_upload_token', { p_wine_id: wineId });
@@ -307,10 +371,13 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
       }, READ_LABEL_TIMEOUT_MS);
       if (!res.ok) throw await serverError(res);
       const body = (await res.json()) as ReadLabelResponse;
-      // An older server version does not send these two; treat them as "none found".
-      return body.status === 'read'
-        ? { ...body, photo_page_url: body.photo_page_url ?? null, label_box: body.label_box ?? null }
-        : body;
+      // An older server version does not send these three; treat them as "none found".
+      if (body.status !== 'read') return body;
+      const m = (body as { match?: { wine_id: string; in_stock: number; open_wish: boolean; last_drunk_at: string | null } | null }).match;
+      return {
+        ...body, photo_page_url: body.photo_page_url ?? null, label_box: body.label_box ?? null,
+        match: m ? { wineId: m.wine_id, inStock: m.in_stock, openWish: m.open_wish, lastDrunkAt: m.last_drunk_at ?? null } : null,
+      };
     },
 
     /** Asks the server to fetch a bottle photo for the wine from a web page. One try; rejects when it fails. */

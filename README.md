@@ -40,6 +40,23 @@ most 30 fetches per member per day). If no photo can be fetched, the app stores 
 cropped to the label; the uncropped snapshot is never uploaded. A wine page offers "Vaihda kuva" to take
 a new photo, pick one, or remove it. Photos carry a kind (`web` or `own`) that decides how they are drawn.
 
+### Kuvaa pullo, Toiveet ja Juodut
+
+The Tänään card "Kuvaa pullo" is one camera for every wine, owned or not. The photo is read once, and the
+result screen shows the wine read-only (hero, facts, drinking window, pairings) with what the household already
+knows about it: "Kellarissa N pulloa", "Toiveissa", "Juotu <date>" or "Ei kellarissa". From there: "Toiveisiin"
+saves it to the wishlist, "Joimme tämän" records a tasting (for a wine with bottles in the cellar the app first
+asks "Kellarista" or "Muualla"; "Kellarista" takes one bottle), and "Lisää kellariin" continues to the add form,
+the duplicate check or the quantity step. Kellari has three views: Kellarissa (the cellar as before), Toiveet
+(the wishlist) and Juodut (everything drunk, newest first, from the cellar or elsewhere). A wished wine's page
+offers "Joimme tämän", "Poista" and "Ostettu – lisää kellariin".
+
+Two tables hold this: `wishes` (an open wish per wine, closed when bottles are added or the wish is removed) and
+`tastings` (a wine drunk somewhere other than from the cellar, with an optional note). A wine saved only as a wish or a
+tasting has no stock events, so it stays out of the cellar lists. The chat has six tools for it: `add_to_wishlist`,
+`list_wishlist`, `remove_from_wishlist`, `log_tasting`, `list_drunk` and `remove_tasting`. A scan counts as one label
+read, so it shares the limit of 60 per member per day.
+
 ### Local Edge Function
 
 Copy `supabase/.env.example` to `supabase/.env.local` (git-ignored) and fill in the values, then:

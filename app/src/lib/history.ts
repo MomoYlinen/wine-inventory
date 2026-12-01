@@ -12,10 +12,18 @@ function eventText(e: WineEvent): string {
   }
 }
 
-export function historyView(
-  w: WineDetail, showAll: boolean,
-): { rows: { text: string; date: string; undone: boolean }[]; moreCount: number } {
-  const all = w.events.filter((e) => !e.undone).map((e) => ({ text: eventText(e), date: fiDate(e.at), undone: false }));
+export interface HistoryRow { text: string; date: string; undone: boolean; /** The caller's own tasting: what "Poista" undoes. */ tastingId?: string }
+
+/** Stock events and tastings, newest first; entries of the same moment keep their order (events first). */
+export function historyView(w: WineDetail, showAll: boolean): { rows: HistoryRow[]; moreCount: number } {
+  const dated: { at: number; row: HistoryRow }[] = [
+    ...w.events.filter((e) => !e.undone).map((e) => ({ at: Date.parse(e.at) || 0, row: { text: eventText(e), date: fiDate(e.at), undone: false } })),
+    ...(w.tastings ?? []).map((t) => ({
+      at: Date.parse(t.at) || 0,
+      row: { text: `Juotu muualla · ${t.by}`, date: fiDate(t.at), undone: false, ...(t.mine ? { tastingId: t.id } : {}) },
+    })),
+  ];
+  const all = dated.map((d, i) => ({ ...d, i })).sort((a, b) => b.at - a.at || a.i - b.i).map((d) => d.row);
   const cut = !showAll && all.length > MAX_ROWS;
   return { rows: cut ? all.slice(0, MAX_ROWS) : all, moreCount: cut ? all.length : 0 };
 }

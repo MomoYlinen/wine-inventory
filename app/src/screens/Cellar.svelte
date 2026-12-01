@@ -2,13 +2,16 @@
   import { onMount } from 'svelte';
   import Loading from '../components/Loading.svelte';
   import ProfileMenu from '../components/ProfileMenu.svelte';
+  import CellarSegments from '../components/CellarSegments.svelte';
   import Chip from '../components/Chip.svelte';
   import TypeMeter from '../components/TypeMeter.svelte';
   import WineTile from '../components/WineTile.svelte';
   import { cellarView } from '../lib/cellar';
   import type { WineType } from '../lib/types';
   import { TYPES, TYPE_ORDER } from '../lib/wineTypes';
-  import { consumeFocusSearch, openWine } from '../stores/nav';
+  import { consumeFocusSearch, nav, openWine } from '../stores/nav';
+  import Drunk from './Drunk.svelte';
+  import Wishes from './Wishes.svelte';
   import { listState, wines } from '../stores/wines';
 
   let query = $state('');
@@ -34,6 +37,8 @@
       <h1>Kellari</h1>
       <ProfileMenu />
     </div>
+    <CellarSegments />
+    {#if $nav.view === 'cellar'}
     <div class="glass search">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
       <input
@@ -59,9 +64,14 @@
         <Chip label={TYPES[t].chip} type={t} pressed={filter === t} onclick={() => (filter = t)} />
       {/each}
     </div>
+    {/if}
   </div>
 
-  {#if $listState.status === 'loading' || $listState.status === 'idle'}
+  {#if $nav.view === 'wish'}
+    <Wishes />
+  {:else if $nav.view === 'drunk'}
+    <Drunk />
+  {:else if $listState.status === 'loading' || $listState.status === 'idle'}
     <Loading />
   {:else if $listState.status === 'error'}
     <div class="card note">
@@ -141,6 +151,7 @@
   .top { display: flex; align-items: center; justify-content: space-between; margin: 0 0.25rem 0.75rem; }
   h1 { margin: 0; font-family: var(--font-display); font-size: 2.625rem; font-weight: 400; letter-spacing: 0; line-height: 1.15; }
   .search {
+    margin-top: 0.75rem;
     display: flex;
     align-items: center;
     gap: 0.5rem;

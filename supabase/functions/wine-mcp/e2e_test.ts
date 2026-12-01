@@ -74,7 +74,7 @@ Deno.test({
         return r.structuredContent;
       };
 
-      assertEquals((await client.listTools()).tools.length, 12);
+      assertEquals((await client.listTools()).tools.length, 18);
 
       const producer = `E2E Producer ${rand}`;
       const add = await callTool("add_bottles", {

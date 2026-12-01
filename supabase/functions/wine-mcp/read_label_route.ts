@@ -149,11 +149,19 @@ export async function handleReadLabel(
       color: r.color,
       in_stock: r.in_stock,
     }));
+  const scanned = await db.rpc("scan_match", { p_wine: wine });
+  if (scanned.error) {
+    console.error(
+      `read-label: scan_match failed, code ${errCode(scanned.error)}`,
+    );
+  }
+  const match = scanned.error ? null : scanned.data ?? null;
   return reply({
     status: "read",
     wine,
     price,
     candidates,
+    match,
     photo_page_url: result.photoPageUrl,
     label_box: result.labelBox,
   }, 200);

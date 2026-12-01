@@ -9,7 +9,12 @@ const h = vi.hoisted(() => ({
   api: {
     getWine: vi.fn(), drinkBottle: vi.fn(), reviewWine: vi.fn(), undoLast: vi.fn(), markVerified: vi.fn(),
     uploadLabel: vi.fn(), clearPhoto: vi.fn(), restorePhoto: vi.fn(),
+    removeWish: vi.fn(), reopenWish: vi.fn(), setWishNote: vi.fn(), undoTasting: vi.fn(), restoreTasting: vi.fn(), saveScan: vi.fn(),
   },
+  openBuy: vi.fn(),
+  refreshWishes: vi.fn(),
+  refreshDrunk: vi.fn(),
+  offline: { set: (_: boolean) => {} },
   back: vi.fn(),
   patchStock: vi.fn(),
   refresh: vi.fn(),
@@ -27,11 +32,14 @@ vi.mock('../stores/wines', async () => {
   const { writable: w } = await import('svelte/store');
   const list = w<{ id: string; photoPath: string | null }[]>([]);
   h.list.set = list.set;
-  return { wines: { subscribe: list.subscribe, patchStock: h.patchStock, refresh: h.refresh } };
+  const offline = w(false);
+  h.offline.set = (v) => offline.set(v);
+  return { wines: { subscribe: list.subscribe, patchStock: h.patchStock, refresh: h.refresh }, offline: { subscribe: offline.subscribe } };
 });
+vi.mock('../stores/lists', () => ({ wishes: { refresh: h.refreshWishes }, drunk: { refresh: h.refreshDrunk } }));
 vi.mock('../stores/nav', async () => {
   const { writable: w } = await import('svelte/store');
-  return { back: h.back, nav: { subscribe: (fn: (v: unknown) => void) => w({ from: h.from.current, wineId: 'x', chat: h.chat.current }).subscribe(fn) } };
+  return { back: h.back, openBuy: h.openBuy, nav: { subscribe: (fn: (v: unknown) => void) => w({ from: h.from.current, wineId: 'x', chat: h.chat.current }).subscribe(fn) } };
 });
 
 import { toast, dismiss } from '../stores/toast';
@@ -60,6 +68,10 @@ describe('Wine page', () => {
     h.back.mockReset();
     h.patchStock.mockReset();
     h.refresh.mockReset();
+    h.openBuy.mockReset();
+    h.refreshWishes.mockReset();
+    h.refreshDrunk.mockReset();
+    h.offline.set(false);
     h.from.current = 'cellar';
     h.chat.current = false;
     h.list.set([]);
@@ -600,6 +612,174 @@ describe('Wine page', () => {
       await fireEvent.click(await screen.findByRole('button', { name: 'Vaihda kuva' }));
       await fireEvent.click(screen.getByRole('button', { name: 'Poista kuva' }));
       await waitFor(() => expect(toastText()).toBe('Kuvaa ei voitu tallentaa. Yritä uudelleen.'));
+    });
+  });
+
+  describe('wished and tasted wines', () => {
+    const wish = { id: 'wi1', by: 'Alice', note: 'Kuultiin Liisalta', createdAt: '2026-12-01T10:00:00Z' };
+    const wished = (over: Partial<WineDetail> = {}): WineDetail => ({ ...byId(demo, 'chablis'), inStock: 0, events: [], openWish: wish, ...over });
+    const openWished = async (over: Partial<WineDetail> = {}) => {
+      const w = wished(over);
+      h.api.getWine.mockResolvedValue(w);
+      const view = render(Wine, { id: w.id });
+      await screen.findByRole('heading', { level: 1 });
+      return { w, ...view };
+    };
+    const note = () => screen.getByRole('textbox', { name: 'Muistiinpano' }) as HTMLTextAreaElement;
+
+    it('shows "Toiveissa · name", the wish card with the note, and the 2 + 1 bar', async () => {
+      const { container } = await openWished();
+      expect(container.querySelector('.hero .stock')?.textContent).toBe('Toiveissa · Alice');
+      expect(screen.getByText('Alice · 1.12.')).toBeTruthy();
+      expect(note().value).toBe('Kuultiin Liisalta');
+      expect(note().maxLength).toBe(500);
+      for (const name of ['Joimme tämän', 'Poista', 'Ostettu – lisää kellariin']) expect(screen.getByRole('button', { name })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Merkitse juoduksi' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Poista toiveista' })).toBeNull();
+    });
+
+    it('says "Ei kellarissa" and has no bar for a wine that was never in the cellar and has no wish', async () => {
+      const { container } = await openWished({ openWish: null });
+      expect(container.querySelector('.hero .stock')?.textContent).toBe('Ei kellarissa');
+      expect(screen.queryByRole('button', { name: 'Ostettu – lisää kellariin' })).toBeNull();
+      expect(screen.queryByRole('textbox', { name: 'Muistiinpano' })).toBeNull();
+    });
+
+    it('still says "Loppunut" for a wine that has run out', async () => {
+      const w = { ...byId(demo, 'chablis'), openWish: null };
+      h.api.getWine.mockResolvedValue(w);
+      render(Wine, { id: w.id });
+      await screen.findByRole('heading', { level: 1 });
+      expect(screen.getByText('Loppunut')).toBeTruthy();
+    });
+
+    it('Poista removes the wish, toasts, and Kumoa reopens it; the wine and lists reload', async () => {
+      await openWished();
+      h.api.removeWish.mockResolvedValue(undefined);
+      h.api.reopenWish.mockResolvedValue(undefined);
+      await fireEvent.click(screen.getByRole('button', { name: 'Poista' }));
+      await waitFor(() => expect(h.api.removeWish).toHaveBeenCalledWith('wi1'));
+      expect(toastText()).toBe('Poistettu toiveista');
+      await waitFor(() => expect(h.refreshWishes).toHaveBeenCalled());
+      expect(h.api.getWine).toHaveBeenCalledTimes(2);
+      get(toast)!.undo!();
+      await waitFor(() => expect(h.api.reopenWish).toHaveBeenCalledWith('wi1'));
+    });
+
+    it('Ostettu opens the buy flow for this wine with its title', async () => {
+      const { w } = await openWished();
+      await fireEvent.click(screen.getByRole('button', { name: 'Ostettu – lisää kellariin' }));
+      expect(h.openBuy).toHaveBeenCalledWith(w.id, `${w.producer} ${w.name}`.trim());
+    });
+
+    it('Joimme tämän saves a tasting; Kumoa undoes it', async () => {
+      await openWished();
+      h.api.saveScan.mockResolvedValue({ wineId: 'chablis', id: 't9', createdWine: false });
+      h.api.undoTasting.mockResolvedValue(undefined);
+      await fireEvent.click(screen.getByRole('button', { name: 'Joimme tämän' }));
+      await waitFor(() => expect(h.api.saveScan).toHaveBeenCalledWith('tasting', { wineId: 'chablis' }));
+      expect(toastText()).toBe('Lisätty juotuihin');
+      get(toast)!.undo!();
+      await waitFor(() => expect(h.api.undoTasting).toHaveBeenCalledWith('t9'));
+    });
+
+    it('a failed action shows the error and no undo toast', async () => {
+      await openWished();
+      h.api.removeWish.mockRejectedValue(new AppError('wish_not_found'));
+      await fireEvent.click(screen.getByRole('button', { name: 'Poista' }));
+      await waitFor(() => expect(get(toast)?.text).toBeTruthy());
+      expect(get(toast)?.undo).toBeUndefined();
+    });
+
+    it('saves the note on blur only when it changed; blank becomes null', async () => {
+      await openWished();
+      h.api.setWishNote.mockResolvedValue(undefined);
+      await fireEvent.blur(note());
+      expect(h.api.setWishNote).not.toHaveBeenCalled();
+      await fireEvent.input(note(), { target: { value: 'Uusi muistiinpano' } });
+      await fireEvent.blur(note());
+      await waitFor(() => expect(h.api.setWishNote).toHaveBeenCalledWith('wi1', 'Uusi muistiinpano'));
+      await fireEvent.input(note(), { target: { value: '   ' } });
+      await fireEvent.blur(note());
+      await waitFor(() => expect(h.api.setWishNote).toHaveBeenLastCalledWith('wi1', null));
+    });
+
+    it('an in-stock wished wine keeps the drink bar and offers "Poista toiveista"', async () => {
+      const w = { ...byId(demo, 'laroque'), openWish: wish };
+      h.api.getWine.mockResolvedValue(w);
+      render(Wine, { id: 'laroque' });
+      await screen.findByRole('heading', { level: 1 });
+      expect(drinkBtn()).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Ostettu – lisää kellariin' })).toBeNull();
+      h.api.removeWish.mockResolvedValue(undefined);
+      await fireEvent.click(screen.getByRole('button', { name: 'Poista toiveista' }));
+      await waitFor(() => expect(h.api.removeWish).toHaveBeenCalledWith('wi1'));
+      expect(toastText()).toBe('Poistettu toiveista');
+    });
+
+    it('lists tastings in Historia; only the own one has Poista, with toast and Kumoa', async () => {
+      const tastings = [
+        { id: 't1', by: 'Alice', at: '2026-12-01T10:00:00Z', mine: false },
+        { id: 't2', by: 'Momo', at: '2026-11-20T10:00:00Z', mine: true },
+      ];
+      await openWished({ openWish: null, tastings });
+      expect(screen.getByText('Juotu muualla · Alice')).toBeTruthy();
+      expect(screen.getByText('Juotu muualla · Momo')).toBeTruthy();
+      expect(screen.getAllByRole('button', { name: 'Poista juomismerkintä' })).toHaveLength(1);
+      h.api.undoTasting.mockResolvedValue(undefined);
+      h.api.restoreTasting.mockResolvedValue(undefined);
+      await fireEvent.click(screen.getByRole('button', { name: 'Poista juomismerkintä' }));
+      await waitFor(() => expect(h.api.undoTasting).toHaveBeenCalledWith('t2'));
+      expect(toastText()).toBe('Merkintä poistettu');
+      get(toast)!.undo!();
+      await waitFor(() => expect(h.api.restoreTasting).toHaveBeenCalledWith('t2'));
+      expect(h.api.saveScan).not.toHaveBeenCalled();
+    });
+
+    it('a second tap during the reload after an action does nothing', async () => {
+      await openWished();
+      h.api.removeWish.mockResolvedValue(undefined);
+      const reload = deferred<WineDetail>();
+      h.api.getWine.mockReturnValueOnce(reload.promise);
+      await fireEvent.click(screen.getByRole('button', { name: 'Poista' }));
+      await waitFor(() => expect(h.api.removeWish).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(h.api.getWine).toHaveBeenCalledTimes(2));
+      await fireEvent.click(screen.getByRole('button', { name: 'Poista' }));
+      expect(h.api.removeWish).toHaveBeenCalledTimes(1);
+      reload.resolve(wished({ openWish: null }));
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Poista' })).toBeNull());
+    });
+
+    it('reloads when the list says the stock changed, in both directions, and when the wine leaves the list', async () => {
+      const row = (inStock: number) => [{ id: 'chablis', photoPath: null, inStock } as never];
+      h.list.set(row(2));
+      await openWished({ inStock: 2, events: byId(demo, 'chablis').events });
+      expect(h.api.getWine).toHaveBeenCalledTimes(1);
+      h.api.getWine.mockResolvedValue(wished({ inStock: 1, events: byId(demo, 'chablis').events }));
+      h.list.set(row(1)); // a bottle was drunk elsewhere
+      await waitFor(() => expect(h.api.getWine).toHaveBeenCalledTimes(2));
+      h.api.getWine.mockResolvedValue(wished({ inStock: 2, events: byId(demo, 'chablis').events }));
+      h.list.set(row(2)); // and put back
+      await waitFor(() => expect(h.api.getWine).toHaveBeenCalledTimes(3));
+      h.list.set([]); // the only purchase was undone: the wine left the list
+      await waitFor(() => expect(h.api.getWine).toHaveBeenCalledTimes(4));
+    });
+
+    it('offline: the bar, the note and the own tasting\'s Poista are disabled', async () => {
+      h.offline.set(true);
+      await openWished({ tastings: [{ id: 't2', by: 'Momo', at: '2026-11-20T10:00:00Z', mine: true }] });
+      for (const name of ['Joimme tämän', 'Poista', 'Ostettu – lisää kellariin', 'Poista juomismerkintä']) {
+        expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true);
+      }
+      expect(note().disabled).toBe(true);
+    });
+
+    it('offline: Poista toiveista is disabled on an in-stock wished wine', async () => {
+      h.offline.set(true);
+      h.api.getWine.mockResolvedValue({ ...byId(demo, 'laroque'), openWish: wish });
+      render(Wine, { id: 'laroque' });
+      await screen.findByRole('heading', { level: 1 });
+      expect((screen.getByRole('button', { name: 'Poista toiveista' }) as HTMLButtonElement).disabled).toBe(true);
     });
   });
 });

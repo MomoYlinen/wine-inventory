@@ -23,6 +23,10 @@ function setup(over: Record<string, unknown> = {}) {
     photoFromUrl: vi.fn().mockResolvedValue(undefined),
     undoLast: vi.fn().mockResolvedValue({ wineId: 'new1', inStock: 0 }),
     getWine: vi.fn().mockResolvedValue({ photoPath: null }),
+    saveScan: vi.fn().mockResolvedValue({ wineId: 'sw1', id: 'sid1', createdWine: true, createdWish: true }),
+    removeWish: vi.fn().mockResolvedValue(undefined),
+    undoTasting: vi.fn().mockResolvedValue(undefined),
+    drinkBottle: vi.fn().mockResolvedValue({ eventId: 'e1', inStock: 1 }),
     ...over,
   };
   const toast = { show: vi.fn() };
@@ -36,19 +40,22 @@ function setup(over: Record<string, unknown> = {}) {
 }
 
 describe('addFlow reading', () => {
-  it('goes to confirm with the draft when nothing matches', async () => {
+  it('goes to the result with the draft when nothing matches', async () => {
     const { flow, s } = setup();
     const p = flow.capture(photo);
     expect(s().step).toBe('reading');
     await p;
-    expect(s().step).toBe('confirm');
+    expect(s().step).toBe('result');
+    expect(s().match).toBeNull();
     expect(s().draft).toMatchObject({ producer: 'Château Laroque', color: 'red', vintage: 2019 });
     expect(s().photo).toBe(photo);
   });
 
-  it('goes to duplicate when a candidate comes back', async () => {
+  it('goes to the result, then to duplicate on Lisää kellariin, when a candidate comes back', async () => {
     const { flow, s } = setup({ readLabel: vi.fn().mockResolvedValue({ status: 'read', wine: draft, price: null, candidates: [cand] }) });
     await flow.capture(photo);
+    expect(s().step).toBe('result');
+    await flow.toCellar();
     expect(s().step).toBe('duplicate');
     expect(s().candidates).toEqual([cand]);
   });
@@ -196,7 +203,7 @@ describe('addFlow editing', () => {
     for (const vintage of [2019.5, 1850, year + 2]) {
       const { flow, s } = setup({ readLabel: vi.fn().mockResolvedValue({ status: 'read', wine: { ...draft, vintage }, price: null, candidates: [] }) });
       await flow.capture(photo);
-      expect(s().step).toBe('confirm');
+      expect(s().step).toBe('result');
       expect(s().draft).not.toHaveProperty('vintage');
       expect(s().vintageText).toBe('');
       expect(s().vintageError).toBe(false);
@@ -505,5 +512,229 @@ describe('addFlow photo choice after saving', () => {
     await flow.save();
     await flow.settled();
     expect(api.photoFromUrl).toHaveBeenCalledWith('new1', PAGE);
+  });
+});
+
+describe('addFlow result actions', () => {
+  const M = { wineId: 'm1', inStock: 0, openWish: false, lastDrunkAt: null };
+  const withMatch = (m: Record<string, unknown> | null, o: Record<string, unknown> = {}) =>
+    setup({ readLabel: vi.fn().mockResolvedValue(read({ match: m, ...(m ? { candidates: [cand] } : {}) })), ...o });
+
+  it('lands on the result with the match', async () => {
+    const { flow, s } = withMatch(M);
+    await flow.capture(photo);
+    expect(s().step).toBe('result');
+    expect(s().match).toEqual(M);
+  });
+
+  it('a late read after retake is still dropped', async () => {
+    let resolve!: (v: unknown) => void;
+    const { flow, s } = setup({ readLabel: vi.fn().mockReturnValue(new Promise((r) => (resolve = r))) });
+    const p = flow.capture(photo);
+    flow.retake();
+    resolve(read({ match: M }));
+    await p;
+    expect(s().step).toBe('capture');
+    expect(s().match).toBeNull();
+  });
+
+  it('toWish without a match sends the wine, toasts, closes and undoes with the returned id', async () => {
+    const { api, toast, flow, onSaved, onUndone } = setup();
+    await flow.capture(photo, FRAME);
+    await flow.toWish();
+    expect(api.saveScan).toHaveBeenCalledWith('wish', { wine: expect.objectContaining({ producer: 'Château Laroque', color: 'red' }) });
+    expect(toast.show).toHaveBeenCalledWith('Lisätty toiveisiin', { undo: expect.any(Function) });
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    await flow.settled();
+    expect(api.uploadLabel).toHaveBeenCalledWith('sw1', CROPPED, { onlyIfEmpty: true });
+    expect(api.getWine).not.toHaveBeenCalled();
+    await (toast.show.mock.calls[0][1].undo as () => Promise<void>)();
+    await vi.waitFor(() => expect(onUndone).toHaveBeenCalledTimes(1));
+    expect(api.removeWish).toHaveBeenCalledWith('sid1');
+  });
+
+  it('toWish on a wine that is already wished offers no undo, so Kumoa cannot remove someone else\'s wish', async () => {
+    const saved = { saveScan: vi.fn().mockResolvedValue({ wineId: 'm1', id: 'old', createdWine: false, createdWish: false }) };
+    const { api, toast, flow, onSaved } = withMatch(M, saved);
+    await flow.capture(photo, FRAME);
+    await flow.toWish();
+    expect(toast.show).toHaveBeenCalledWith('Lisätty toiveisiin');
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(api.removeWish).not.toHaveBeenCalled();
+  });
+
+  it('toWish with a match sends its wineId and only gives a photo to a wine without one', async () => {
+    const saved = { saveScan: vi.fn().mockResolvedValue({ wineId: 'm1', id: 'sid2', createdWine: false }) };
+    const a = withMatch(M, { ...saved, getWine: vi.fn().mockResolvedValue({ photoPath: 'a/b.jpg' }) });
+    await a.flow.capture(photo, FRAME);
+    await a.flow.toWish();
+    await a.flow.settled();
+    expect(a.api.saveScan).toHaveBeenCalledWith('wish', { wineId: 'm1' });
+    expect(a.api.uploadLabel).not.toHaveBeenCalled();
+
+    const b = withMatch(M, saved);
+    await b.flow.capture(photo, FRAME);
+    await b.flow.toWish();
+    await b.flow.settled();
+    expect(b.api.uploadLabel).toHaveBeenCalledWith('m1', CROPPED, { onlyIfEmpty: true });
+  });
+
+  it('a failing undo of a wish shows its text; a network failure also calls onUncertain', async () => {
+    const { api, toast, flow, onUncertain } = setup();
+    await flow.capture(photo);
+    await flow.toWish();
+    const undo = toast.show.mock.calls[0][1].undo as () => Promise<void>;
+    api.removeWish.mockRejectedValue(new AppError('wish_not_found'));
+    await undo();
+    await vi.waitFor(() => expect(toast.show).toHaveBeenLastCalledWith('Toivetta ei löytynyt.'));
+    expect(onUncertain).not.toHaveBeenCalled();
+    api.removeWish.mockRejectedValue(new AppError('network'));
+    await undo();
+    await vi.waitFor(() => expect(onUncertain).toHaveBeenCalledTimes(1));
+  });
+
+  it('returns to the result with an error when a wish fails', async () => {
+    const { flow, s, onSaved, onUncertain } = setup({ saveScan: vi.fn().mockRejectedValue(new AppError('network')) });
+    await flow.capture(photo);
+    const p = flow.toWish();
+    expect(s().step).toBe('saving');
+    expect(s().savingFrom).toBe('result');
+    await p;
+    expect(s().step).toBe('result');
+    expect(s().error).toBe('Yhteys katkesi. Yritä uudelleen.');
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onUncertain).toHaveBeenCalledTimes(1);
+  });
+
+  it('drank with bottles in the cellar only opens the question', async () => {
+    const { api, flow, s } = withMatch({ ...M, inStock: 2 });
+    await flow.capture(photo);
+    await flow.drank();
+    expect(s().drinkChoice).toBe(true);
+    expect(s().step).toBe('result');
+    expect(api.saveScan).not.toHaveBeenCalled();
+    expect(api.drinkBottle).not.toHaveBeenCalled();
+    flow.closeDrinkChoice();
+    expect(s().drinkChoice).toBe(false);
+  });
+
+  it('drankFrom cellar drinks a bottle, toasts and undoes with undoLast', async () => {
+    const { api, toast, flow, onSaved } = withMatch({ ...M, inStock: 2 });
+    await flow.capture(photo);
+    await flow.drank();
+    await flow.drankFrom('cellar');
+    expect(api.drinkBottle).toHaveBeenCalledWith('m1');
+    expect(toast.show).toHaveBeenCalledWith('Otettu kellarista', { undo: expect.any(Function) });
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    await (toast.show.mock.calls[0][1].undo as () => Promise<void>)();
+    expect(api.undoLast).toHaveBeenCalledTimes(1);
+  });
+
+  it('drankFrom elsewhere logs a tasting of the matched wine', async () => {
+    const { api, toast, flow } = withMatch({ ...M, inStock: 2 }, { saveScan: vi.fn().mockResolvedValue({ wineId: 'm1', id: 't1', createdWine: false }) });
+    await flow.capture(photo);
+    await flow.drank();
+    await flow.drankFrom('elsewhere');
+    expect(api.saveScan).toHaveBeenCalledWith('tasting', { wineId: 'm1' });
+    expect(toast.show).toHaveBeenCalledWith('Lisätty juotuihin', { undo: expect.any(Function) });
+    await (toast.show.mock.calls[0][1].undo as () => Promise<void>)();
+    expect(api.undoTasting).toHaveBeenCalledWith('t1');
+  });
+
+  it('drank with nothing in the cellar logs a tasting at once', async () => {
+    const { api, flow } = withMatch(M);
+    await flow.capture(photo);
+    await flow.drank();
+    expect(api.saveScan).toHaveBeenCalledWith('tasting', { wineId: 'm1' });
+  });
+
+  it('drankFrom cellar failing returns to the result with an error', async () => {
+    const { toast, flow, s } = withMatch({ ...M, inStock: 1 }, { drinkBottle: vi.fn().mockRejectedValue(new AppError('wine_merged')) });
+    await flow.capture(photo);
+    await flow.drank();
+    await flow.drankFrom('cellar');
+    expect(s().step).toBe('result');
+    expect(s().error).toBe('Tämä viini on yhdistetty toiseen viiniin.');
+    expect(toast.show).not.toHaveBeenCalled();
+  });
+
+  it('toCellar without a match goes to confirm, or to duplicate with candidates', async () => {
+    const a = setup();
+    await a.flow.capture(photo);
+    await a.flow.toCellar();
+    expect(a.s().step).toBe('confirm');
+    const b = setup({ readLabel: vi.fn().mockResolvedValue(read({ candidates: [cand], match: null })) });
+    await b.flow.capture(photo);
+    await b.flow.toCellar();
+    expect(b.s().step).toBe('duplicate');
+    await b.flow.notSame();
+    expect(b.s().step).toBe('confirm');
+  });
+
+  it('toCellar with a matched wine not in stock asks for the quantity, then adds to it', async () => {
+    const { api, toast, flow, s, onSaved } = withMatch(M, { addBottles: vi.fn().mockResolvedValue({ status: 'added', wineId: 'm1', inStock: 3 }) });
+    await flow.capture(photo);
+    await flow.toCellar();
+    expect(s().step).toBe('quantity');
+    expect(api.addBottles).not.toHaveBeenCalled();
+    flow.setQuantity(3);
+    await flow.saveQuantity();
+    expect(api.addBottles).toHaveBeenCalledWith({ quantity: 3, wineId: 'm1' });
+    expect(toast.show).toHaveBeenCalledWith('Lisätty: Château Laroque Grand Cru · 3 pulloa', { undo: expect.any(Function) });
+    expect(onSaved).toHaveBeenCalledTimes(1);
+  });
+
+  it('toCellar with a matched wine in stock adds one bottle at once', async () => {
+    const { api, toast, flow } = withMatch({ ...M, inStock: 2 }, { addBottles: vi.fn().mockResolvedValue({ status: 'added', wineId: 'm1', inStock: 3 }) });
+    await flow.capture(photo);
+    await flow.toCellar();
+    expect(api.addBottles).toHaveBeenCalledWith({ quantity: 1, wineId: 'm1' });
+    expect(toast.show).toHaveBeenCalledWith('Lisätty 1 pullo: Château Laroque Grand Cru', { undo: expect.any(Function) });
+  });
+
+  it('buy enters the quantity step for a wine from its page, and a failure returns to it', async () => {
+    const { api, toast, flow, s } = setup({ addBottles: vi.fn().mockRejectedValueOnce(new AppError('wine_merged')).mockResolvedValue({ status: 'added', wineId: 'b1', inStock: 2 }) });
+    flow.buy({ wineId: 'b1', title: 'Tuottaja Viini' });
+    expect(s().step).toBe('quantity');
+    expect(s().quantity).toBe(1);
+    await flow.saveQuantity();
+    expect(s().step).toBe('quantity');
+    expect(s().error).toBe('Tämä viini on yhdistetty toiseen viiniin.');
+    flow.setQuantity(2);
+    await flow.saveQuantity();
+    expect(api.addBottles).toHaveBeenLastCalledWith({ quantity: 2, wineId: 'b1' });
+    expect(toast.show).toHaveBeenCalledWith('Lisätty: Tuottaja Viini · 2 pulloa', { undo: expect.any(Function) });
+    await flow.settled();
+    expect(api.getWine).not.toHaveBeenCalled();
+  });
+
+  it('retake and buy do nothing while a scan action is in flight, which then finishes normally', async () => {
+    for (const interrupt of [(f: ReturnType<typeof setup>['flow']) => f.retake(), (f: ReturnType<typeof setup>['flow']) => f.buy({ wineId: 'b1', title: 'X' })]) {
+      let resolve!: (v: unknown) => void;
+      const { toast, flow, s, onSaved } = setup({ saveScan: vi.fn().mockReturnValue(new Promise((r) => (resolve = r))) });
+      await flow.capture(photo);
+      const p = flow.toWish();
+      interrupt(flow);
+      expect(s().step).toBe('saving');
+      expect(s().photo).toBe(photo);
+      resolve({ wineId: 'sw1', id: 'sid1', createdWine: false, createdWish: true });
+      await p;
+      expect(toast.show).toHaveBeenCalledWith('Lisätty toiveisiin', { undo: expect.any(Function) });
+      expect(onSaved).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('a second toWish while saving makes a single saveScan call', async () => {
+    const { api, flow } = setup();
+    await flow.capture(photo);
+    await Promise.all([flow.toWish(), flow.toWish()]);
+    expect(api.saveScan).toHaveBeenCalledTimes(1);
+  });
+
+  it('drankFrom cellar without the question open calls nothing', async () => {
+    const { api, flow } = withMatch({ ...M, inStock: 2 });
+    await flow.capture(photo);
+    await flow.drankFrom('cellar');
+    expect(api.drinkBottle).not.toHaveBeenCalled();
   });
 });

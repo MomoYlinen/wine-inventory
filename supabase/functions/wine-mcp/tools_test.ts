@@ -65,16 +65,22 @@ function ctxWith(
 const tool = (name: string) => tools.find((t) => t.name === name)!;
 const ok = (data: unknown) => () => ({ data, error: null });
 
-Deno.test("there are exactly the 12 tools from the spec", () => {
+Deno.test("there are exactly the 18 tools from the spec", () => {
   assertEquals(tools.map((t) => t.name).sort(), [
     "add_bottles",
+    "add_to_wishlist",
     "adjust_stock",
     "drink_bottle",
     "find_wines",
     "get_photo_upload_link",
     "get_wine",
+    "list_drunk",
     "list_inventory",
+    "list_wishlist",
+    "log_tasting",
     "merge_wines",
+    "remove_from_wishlist",
+    "remove_tasting",
     "review_wine",
     "set_photo_from_url",
     "undo_last",
@@ -341,4 +347,116 @@ Deno.test("a failing card lookup never fails the tool", async () => {
   );
   const r = await runTool(ctx, tool("drink_bottle"), { wine_id: "w1" });
   assertEquals(r.isError, undefined);
+});
+
+Deno.test("add_to_wishlist saves a wish for a wine id", async () => {
+  const { ctx, db } = ctxWith(ok({ wine_id: "w1", wish_id: "s1", created_wine: false }));
+  const r = await runTool(ctx, tool("add_to_wishlist"), { wine_id: "w1" });
+  assert(!r.isError);
+  assertEquals(db.calls, [{ fn: "save_scan", args: { p_kind: "wish", p_wine_id: "w1" } }]);
+});
+
+Deno.test("add_to_wishlist with a new wine and a note passes the note to save_scan", async () => {
+  const { ctx, db } = ctxWith(ok({ wine_id: "w2", wish_id: "s2", created_wine: true }));
+  const wine = { producer: "Domaine X", color: "red" };
+  const r = await runTool(ctx, tool("add_to_wishlist"), { wine, note: "for Christmas" });
+  assert(!r.isError);
+  assertEquals(db.calls, [
+    { fn: "save_scan", args: { p_kind: "wish", p_wine: wine, p_note: "for Christmas" } },
+  ]);
+  assertEquals(r.structuredContent?.wish_id, "s2");
+});
+
+Deno.test("wishlist and tasting tools need exactly one of wine_id and wine", async () => {
+  for (const name of ["add_to_wishlist", "log_tasting"]) {
+    for (
+      const input of [
+        {},
+        { wine_id: "w1", wine: { producer: "X", color: "red" } },
+      ]
+    ) {
+      const { ctx, db } = ctxWith(ok({}));
+      const r = await runTool(ctx, tool(name), input);
+      assert(r.isError, name);
+      assert(r.content[0].type === "text" && r.content[0].text.startsWith("Invalid input"), name);
+      assertEquals(db.calls.length, 0);
+    }
+  }
+});
+
+Deno.test("list_wishlist calls list_wishes", async () => {
+  const { ctx, db } = ctxWith(ok([{ wish_id: "s1" }]));
+  const r = await runTool(ctx, tool("list_wishlist"), {});
+  assertEquals(db.calls, [{ fn: "list_wishes", args: {} }]);
+  assertEquals(r.structuredContent, { wishes: [{ wish_id: "s1" }] });
+});
+
+Deno.test("remove_from_wishlist finds the open wish of the wine and removes it", async () => {
+  const { ctx, db } = ctxWith((fn) =>
+    fn === "list_wishes"
+      ? { data: [{ wish_id: "s0", wine_id: "w9" }, { wish_id: "s1", wine_id: "w1" }], error: null }
+      : { data: { wish_id: "s1", wine_id: "w1" }, error: null }
+  );
+  const r = await runTool(ctx, tool("remove_from_wishlist"), { wine_id: "w1" });
+  assert(!r.isError);
+  assertEquals(db.calls.map((c) => c.fn), ["list_wishes", "remove_wish"]);
+  assertEquals(db.calls[1].args, { p_wish_id: "s1" });
+});
+
+Deno.test("remove_from_wishlist without an open wish says wish_not_found", async () => {
+  const { ctx, db } = ctxWith(ok([{ wish_id: "s0", wine_id: "w9" }]));
+  const r = await runTool(ctx, tool("remove_from_wishlist"), { wine_id: "w1" });
+  assert(r.isError);
+  assertEquals(r.content[0], { type: "text", text: friendlyError("wish_not_found") });
+  assertEquals(db.calls.map((c) => c.fn), ["list_wishes"]);
+});
+
+Deno.test("log_tasting saves a tasting and leaves the stock alone", async () => {
+  const { ctx, db } = ctxWith(ok({ wine_id: "w1", tasting_id: "t1", created_wine: false }));
+  const r = await runTool(ctx, tool("log_tasting"), { wine_id: "w1" });
+  assert(!r.isError);
+  assertEquals(db.calls, [{ fn: "save_scan", args: { p_kind: "tasting", p_wine_id: "w1" } }]);
+  assertEquals(r.structuredContent?.tasting_id, "t1");
+});
+
+Deno.test("log_tasting passes the note to save_scan", async () => {
+  const { ctx, db } = ctxWith(ok({ wine_id: "w1", tasting_id: "t1", created_wine: false }));
+  await runTool(ctx, tool("log_tasting"), { wine_id: "w1", note: "at Chez Louis" });
+  assertEquals(db.calls, [
+    { fn: "save_scan", args: { p_kind: "tasting", p_wine_id: "w1", p_note: "at Chez Louis" } },
+  ]);
+});
+
+Deno.test("list_drunk passes the limit", async () => {
+  const { ctx, db } = ctxWith(ok([{ id: "e1" }]));
+  const r = await runTool(ctx, tool("list_drunk"), { limit: 5 });
+  assertEquals(db.calls, [{ fn: "list_drunk", args: { p_limit: 5 } }]);
+  assertEquals(r.structuredContent, { drunk: [{ id: "e1" }] });
+});
+
+Deno.test("remove_tasting calls undo_tasting", async () => {
+  const id = "0b7e6a0e-6b43-4a47-8d0e-3f1c2d4e5a6b";
+  const { ctx, db } = ctxWith(ok({ tasting_id: id, wine_id: "w1" }));
+  const r = await runTool(ctx, tool("remove_tasting"), { tasting_id: id });
+  assert(!r.isError);
+  assertEquals(db.calls, [{ fn: "undo_tasting", args: { p_tasting_id: id } }]);
+});
+
+Deno.test("remove_tasting refuses an id that is not a uuid before touching the database", async () => {
+  const { ctx, db } = ctxWith(ok({}));
+  const r = await runTool(ctx, tool("remove_tasting"), { tasting_id: "t1" });
+  assert(r.isError);
+  assertEquals(db.calls, []);
+});
+
+Deno.test("add_to_wishlist passes created_wish through unchanged", async () => {
+  const { ctx } = ctxWith(ok({ wine_id: "w1", wish_id: "s1", created_wine: false, created_wish: false }));
+  const r = await runTool(ctx, tool("add_to_wishlist"), { wine_id: "w1" });
+  assertEquals(r.structuredContent?.created_wish, false);
+});
+
+Deno.test("the wishlist and tasting error codes have their own texts", () => {
+  for (const code of ["wish_not_found", "tasting_not_found", "note_too_long", "invalid_kind"]) {
+    assert(!friendlyError(code).startsWith("Something went wrong"), code);
+  }
 });

@@ -9,7 +9,11 @@
     <div class="fact">
       <span class="flabel">{f.label}</span>
       <span class="fval">{f.value}</span>
-      <span class="fsub">{f.sub}</span>
+      {#if f.href}
+        <a class="fsub link" href={f.href} target="_blank" rel="noopener noreferrer">{f.sub}</a>
+      {:else}
+        <span class="fsub">{f.sub}</span>
+      {/if}
     </div>
   {/each}
 </div>
@@ -36,5 +40,10 @@
   .fact + .fact { border-left: 0.0625rem solid var(--sep); }
   .flabel { font-size: 0.6875rem; font-weight: 600; color: var(--fg3); }
   .fval { font-size: 0.875rem; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  /* A 44 px hit area (min-height) that leaves the strip's layout alone (the negative margin takes the extra height back). */
+  .fsub.link {
+    color: var(--fg); text-decoration: none; font-weight: 600;
+    display: inline-flex; align-items: center; min-height: 2.75rem; margin-block: -0.9375rem;
+  }
   .fsub { font-size: 0.6875rem; min-height: 0.875rem; color: var(--fg2); white-space: nowrap; }
 </style>

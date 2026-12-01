@@ -446,6 +446,76 @@ describe('photos', () => {
   });
 });
 
+describe('scans, wishes and tastings', () => {
+  it('saveScan sends p_note only when given and maps the answer', async () => {
+    const f = fake({ rpc: { save_scan: { data: { wine_id: 'w1', wish_id: 'x1', created_wine: true, created_wish: true } } } });
+    const api = createApi(f.client, cfg);
+    const draft = { producer: 'P', color: 'red' as const };
+    expect(await api.saveScan('wish', { wine: draft })).toEqual({ wineId: 'w1', id: 'x1', createdWine: true, createdWish: true });
+    expect(f.calls[0]).toEqual({ fn: 'save_scan', args: { p_kind: 'wish', p_wine: draft } });
+    const g = fake({ rpc: { save_scan: { data: { wine_id: 'w2', tasting_id: 't1', created_wine: false } } } });
+    expect(await createApi(g.client, cfg).saveScan('tasting', { wineId: 'w2' }, 'hyvä')).toEqual({ wineId: 'w2', id: 't1', createdWine: false, createdWish: false });
+    const h = fake({ rpc: { save_scan: { data: { wine_id: 'w3', wish_id: 'x2', created_wine: false, created_wish: false } } } });
+    expect((await createApi(h.client, cfg).saveScan('wish', { wineId: 'w3' })).createdWish).toBe(false);
+    expect(g.calls[0]).toEqual({ fn: 'save_scan', args: { p_kind: 'tasting', p_wine_id: 'w2', p_note: 'hyvä' } });
+  });
+  it('removeWish, reopenWish, setWishNote and undoTasting send the right rpc', async () => {
+    const f = fake();
+    const api = createApi(f.client, cfg);
+    await api.removeWish('a'); await api.reopenWish('b'); await api.setWishNote('c', 'n'); await api.setWishNote('d', null); await api.undoTasting('e'); await api.restoreTasting('f');
+    expect(f.calls).toEqual([
+      { fn: 'remove_wish', args: { p_wish_id: 'a' } },
+      { fn: 'reopen_wish', args: { p_wish_id: 'b' } },
+      { fn: 'set_wish_note', args: { p_wish_id: 'c', p_note: 'n' } },
+      { fn: 'set_wish_note', args: { p_wish_id: 'd', p_note: null } },
+      { fn: 'undo_tasting', args: { p_tasting_id: 'e' } },
+      { fn: 'restore_tasting', args: { p_tasting_id: 'f' } },
+    ]);
+  });
+  it('listWishes maps rows and signs photos in one call', async () => {
+    const r = { wish_id: 'x', wine_id: 'w', producer: 'P', name: 'N', vintage: null, color: 'rosé', region: 'R', label_photo_path: 'w.jpg', label_photo_kind: 'web',
+      ref_price: '12.50', ref_price_source: 'alko', ref_price_url: 'http://u', note: 'n', added_by: 'Anna', created_at: '2026-01-01T00:00:00Z', in_stock: 0 };
+    const f = fake({ rpc: { list_wishes: { data: [r, { ...r, wish_id: 'y', label_photo_path: null, label_photo_kind: null, ref_price: null, ref_price_source: null, ref_price_url: null, note: null }] } } });
+    const list = await createApi(f.client, cfg).listWishes();
+    expect(f.calls[0]).toEqual({ fn: 'list_wishes', args: {} });
+    expect(f.signed).toEqual([['w.jpg']]);
+    expect(list[0]).toEqual({ wishId: 'x', wineId: 'w', producer: 'P', name: 'N', vintage: null, type: 'rose', region: 'R', photoUrl: 'https://signed/w.jpg', photoKind: 'web',
+      price: { amount: 12.5, source: 'alko', url: 'http://u' }, note: 'n', addedBy: 'Anna', createdAt: '2026-01-01T00:00:00Z', inStock: 0 });
+    expect(list[1]).toMatchObject({ wishId: 'y', price: null, note: null, photoUrl: null, photoKind: null });
+  });
+  it('listDrunk maps rows, passes the paging arguments and signs photos', async () => {
+    const r = { kind: 'cellar', id: 'd1', wine_id: 'w', producer: 'P', name: 'N', vintage: 2019, color: 'red', label_photo_path: 'w.jpg', label_photo_kind: 'own',
+      drunk_at: '2026-02-01T00:00:00Z', member_name: 'Anna', rating: 4, mine: true };
+    const f = fake({ rpc: { list_drunk: { data: [r, { ...r, kind: 'elsewhere', id: 'd2', label_photo_path: null, rating: null, mine: false }] } } });
+    const api = createApi(f.client, cfg);
+    const list = await api.listDrunk('2026-03-01T00:00:00Z');
+    expect(f.calls[0].fn).toBe('list_drunk');
+    expect((f.calls[0].args as Record<string, unknown>).p_before).toBe('2026-03-01T00:00:00Z');
+    expect(f.signed).toEqual([['w.jpg']]);
+    expect(list[0]).toEqual({ kind: 'cellar', id: 'd1', wineId: 'w', producer: 'P', name: 'N', vintage: 2019, type: 'red', photoUrl: 'https://signed/w.jpg', photoKind: 'own',
+      drunkAt: '2026-02-01T00:00:00Z', by: 'Anna', rating: 4, mine: true });
+    expect(list[1]).toMatchObject({ kind: 'elsewhere', rating: null, mine: false, photoUrl: null, photoKind: null });
+    const g = fake({ rpc: { list_drunk: { data: [] } } });
+    await createApi(g.client, cfg).listDrunk();
+    expect(g.calls[0].args).toEqual({ p_before: null, p_limit: 50 });
+  });
+  it('getWine maps open_wish and tastings, and defaults them for an older server', async () => {
+    const base = { wine: { id: 'w1', producer: 'P', name: 'N', vintage: null, color: 'red', abv: null, label_photo_path: null, ref_price: null }, in_stock: 0, events: [], reviews: [] };
+    const full = fake({ rpc: { get_wine: { data: { ...base, open_wish: { id: 'x', by: 'Anna', note: null, created_at: 'c' }, tastings: [{ id: 't', by: 'Bo', drunk_at: 'd', mine: true }] } } } });
+    expect(await createApi(full.client, cfg).getWine('w1')).toMatchObject({ openWish: { id: 'x', by: 'Anna', note: null, createdAt: 'c' }, tastings: [{ id: 't', by: 'Bo', at: 'd', mine: true }] });
+    const old = fake({ rpc: { get_wine: { data: base } } });
+    expect(await createApi(old.client, cfg).getWine('w1')).toMatchObject({ openWish: null, tastings: [] });
+  });
+  it('readLabel passes the match through, mapped, and gives null without one', async () => {
+    const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+    const mk = (extra: object) => vi.fn(async () => reply(200, { status: 'read', wine: { producer: 'P', color: 'red' }, price: null, candidates: [], ...extra }));
+    const m = await createApi(fake().client, cfg, mk({ match: { wine_id: 'w1', in_stock: 2, open_wish: true, last_drunk_at: '2026-01-01' } }) as unknown as typeof fetch).readLabel(new Blob(['x']));
+    expect(m).toMatchObject({ match: { wineId: 'w1', inStock: 2, openWish: true, lastDrunkAt: '2026-01-01' } });
+    const n = await createApi(fake().client, cfg, mk({}) as unknown as typeof fetch).readLabel(new Blob(['x']));
+    expect(n).toMatchObject({ match: null });
+  });
+});
+
 describe('withTimeout without AbortSignal.timeout / AbortSignal.any (older iOS)', () => {
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
   const hang = () => vi.fn((_u: unknown, init?: RequestInit) => new Promise<Response>((_, reject) => {
