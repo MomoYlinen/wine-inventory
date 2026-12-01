@@ -10,13 +10,30 @@
   import { bottles } from '../lib/format';
   import { api } from '../lib/supabase';
   import { TYPES, TYPE_ORDER, typeToDb } from '../lib/wineTypes';
-  import { closeAdd, openWine } from '../stores/nav';
+  import { title as wineTitle } from '../lib/names';
+  import { errorText } from '../lib/errors';
+  import { closeAdd, nav, openWine } from '../stores/nav';
   import { drunk, wishes } from '../stores/lists';
   import { show } from '../stores/toast';
   import { offline, wines } from '../stores/wines';
 
   const reload = () => { void wines.refresh(); void wishes.refresh(); void drunk.refresh(); };
   const flow = createAddFlow({ api, toast: { show } }, { onSaved: () => { closeAdd(); reload(); }, onUndone: reload, onUncertain: reload, onPhoto: reload });
+
+  // Opened for a wine on record ("Ostettu" on its page): straight to the quantity step. The title comes with the
+  // navigation when the wine page opened it; opened cold, the wine is fetched first.
+  const buyId = $nav.buyWineId ?? null;
+  let buyLoading = $state(false);
+  if (buyId) {
+    if ($nav.buyTitle) flow.buy({ wineId: buyId, title: $nav.buyTitle });
+    else {
+      buyLoading = true;
+      api.getWine(buyId).then(
+        (w) => { buyLoading = false; flow.buy({ wineId: buyId, title: wineTitle(w) }); },
+        (e) => { show(errorText((e as { code?: string }).code ?? 'generic')); closeAdd(); },
+      );
+    }
+  }
 
   let online = $state(typeof navigator === 'undefined' || navigator.onLine !== false);
   const blocked = $derived($offline || !online);
@@ -127,8 +144,13 @@
   </div>
 {/snippet}
 
-<div class="add" class:dark={shown === 'capture'} role="dialog" aria-modal="true" aria-labelledby="add-h" tabindex="-1" bind:this={dialog}>
-  {#if shown === 'capture'}
+<div class="add" class:dark={shown === 'capture' && !buyLoading} role="dialog" aria-modal="true" aria-labelledby="add-h" tabindex="-1" bind:this={dialog}>
+  {#if buyLoading}
+    <div class="step center" in:fade>
+      <h1 id="add-h" class="sr">Lisää kellariin</h1>
+      <p class="muted body" role="status">Ladataan…</p>
+    </div>
+  {:else if shown === 'capture'}
     <div class="step" in:fade>
       <h1 id="add-h" class="sr">Lisää viini</h1>
       <LabelCamera {blocked} oncapture={(photo, frame) => void flow.capture(photo, frame)} oncancel={cancel} />

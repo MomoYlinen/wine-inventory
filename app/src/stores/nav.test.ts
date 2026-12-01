@@ -252,4 +252,42 @@ describe('nav', () => {
       expect(window.location.hash).toBe('#/kellari');
     });
   });
+
+  describe('buy mode', () => {
+    it('openBuy pushes #/osta/<id> over the wine, with the title', () => {
+      const n = createNav(window);
+      n.openWine('w1');
+      n.openBuy('w1', 'Château Laroque');
+      expect(window.location.hash).toBe('#/osta/w1');
+      expect(get(n.nav)).toMatchObject({ wineId: 'w1', add: true, buyWineId: 'w1', buyTitle: 'Château Laroque' });
+    });
+
+    it('opened cold, the link is the add modal over the wine, in buy mode', () => {
+      window.location.hash = '#/osta/abc';
+      expect(get(createNav(window).nav)).toMatchObject({ tab: 'cellar', wineId: 'abc', add: true, buyWineId: 'abc' });
+    });
+
+    it('closeAdd returns to the wine page, in app and cold', () => {
+      const n = createNav(window);
+      n.openWine('w1');
+      n.openBuy('w1');
+      n.closeAdd();
+      expect(get(n.nav)).toMatchObject({ wineId: 'w1', add: false });
+      expect(get(n.nav).buyWineId).toBeUndefined();
+      window.location.hash = '#/osta/w2';
+      const cold = createNav(window);
+      cold.closeAdd();
+      expect(window.location.hash).toBe('#/viini/w2');
+      expect(get(cold.nav)).toMatchObject({ wineId: 'w2', add: false });
+    });
+
+    it('the browser back button from the buy flow lands on the wine', () => {
+      const n = createNav(window);
+      n.openWine('w1');
+      n.openBuy('w1');
+      window.location.hash = '#/viini/w1';
+      fire();
+      expect(get(n.nav)).toMatchObject({ wineId: 'w1', add: false });
+    });
+  });
 });

@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   refreshWishes: vi.fn(),
   refreshDrunk: vi.fn(),
   offline: { set: (_: boolean) => {} },
+  nav: { set: (_: { buyWineId?: string; buyTitle?: string }) => {} },
 }));
 vi.mock('../lib/supabase', () => ({ api: h.api }));
 vi.mock('../lib/image', () => ({
@@ -19,7 +20,12 @@ vi.mock('../lib/image', () => ({
   crop: async (b: Blob) => b,
   frameBox: () => ({ x: 0.19, y: 0.2, w: 0.62, h: 0.6 }),
 }));
-vi.mock('../stores/nav', () => ({ closeAdd: h.closeAdd, openWine: h.openWine }));
+vi.mock('../stores/nav', async () => {
+  const { writable: w } = await import('svelte/store');
+  const nav = w<{ buyWineId?: string; buyTitle?: string }>({});
+  h.nav.set = (v) => nav.set(v);
+  return { closeAdd: h.closeAdd, openWine: h.openWine, nav: { subscribe: nav.subscribe } };
+});
 vi.mock('../stores/wines', async () => {
   const { writable: w } = await import('svelte/store');
   const offline = w(false);
@@ -60,6 +66,7 @@ describe('AddWine', () => {
     h.refreshWishes.mockReset().mockResolvedValue(undefined);
     h.refreshDrunk.mockReset().mockResolvedValue(undefined);
     h.offline.set(false);
+    h.nav.set({});
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() }));
     Object.defineProperty(navigator, 'mediaDevices', { value: undefined, configurable: true });
     vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
@@ -428,5 +435,35 @@ describe('AddWine', () => {
     await screen.findByRole('heading', { name: 'Claude lukee etikettiä…' });
     unmount();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:x');
+  });
+
+  describe('buy mode (Ostettu on a wine page)', () => {
+    it('opens straight on the quantity step with the title from the navigation, and Peruuta closes', async () => {
+      h.nav.set({ buyWineId: 'w1', buyTitle: 'Château Laroque' });
+      render(AddWine);
+      expect(await screen.findByRole('heading', { name: 'Château Laroque' })).toBeTruthy();
+      expect(h.api.getWine).not.toHaveBeenCalled();
+      await fireEvent.click(screen.getByRole('button', { name: 'Peruuta' }));
+      expect(h.closeAdd).toHaveBeenCalled();
+    });
+
+    it('fetches the title when opened cold, then buys and closes after saving', async () => {
+      h.nav.set({ buyWineId: 'w1' });
+      h.api.getWine.mockResolvedValue({ id: 'w1', producer: 'Château Laroque', name: '' });
+      h.api.addBottles.mockResolvedValue({ status: 'added', wineId: 'w1', inStock: 3 });
+      render(AddWine);
+      expect(await screen.findByRole('heading', { name: 'Château Laroque' })).toBeTruthy();
+      expect(h.api.getWine).toHaveBeenCalledWith('w1');
+      await fireEvent.click(screen.getByRole('button', { name: 'Lisää 1 pullo kellariin' }));
+      await waitFor(() => expect(h.api.addBottles).toHaveBeenCalledWith({ quantity: 1, wineId: 'w1' }));
+      await waitFor(() => expect(h.closeAdd).toHaveBeenCalled());
+    });
+
+    it('closes with a message when the wine cannot be fetched', async () => {
+      h.nav.set({ buyWineId: 'w1' });
+      h.api.getWine.mockRejectedValue(new AppError('network'));
+      render(AddWine);
+      await waitFor(() => expect(h.closeAdd).toHaveBeenCalled());
+    });
   });
 });

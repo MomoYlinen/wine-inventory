@@ -4,7 +4,13 @@ export type Tab = 'today' | 'cellar';
 /** `chat`: the Viiniapuri chat is open over Tänään (a wine opened from it sits over the chat). */
 export type CellarView = 'cellar' | 'wish' | 'drunk';
 /** `view` is meaningful on the cellar tab; it keeps the last one used, so the tab bar returns to it. */
-export interface NavState { tab: Tab; wineId: string | null; from: Tab; view: CellarView; add: boolean; chat: boolean }
+export interface NavState {
+  tab: Tab; wineId: string | null; from: Tab; view: CellarView; add: boolean; chat: boolean;
+  /** The add modal is open in buy mode for this wine ("Ostettu"); the wine page stays under it. */
+  buyWineId?: string;
+  /** The wine's title when the page that opened the buy flow already knows it. */
+  buyTitle?: string;
+}
 
 const VIEW_HASH: Record<CellarView, string> = { cellar: '#/kellari', wish: '#/kellari/toiveet', drunk: '#/kellari/juodut' };
 const tabHash = (t: Tab, view: CellarView = 'cellar') => (t === 'cellar' ? VIEW_HASH[view] : '#/');
@@ -17,6 +23,13 @@ function parse(hash: string, prev: NavState, coldWineTab?: Tab): NavState {
   if (wine) {
     const from = prev.wineId ? prev.from : (coldWineTab ?? prev.tab);
     return { tab: from, wineId: decodeURIComponent(wine[1]), from, view: prev.view, add: false, chat: prev.chat };
+  }
+  const buy = /^#\/osta\/([^/]+)$/.exec(hash);
+  if (buy) {
+    const id = decodeURIComponent(buy[1]);
+    const from = prev.wineId ? prev.from : (coldWineTab ?? prev.tab);
+    // The wine sits under the modal, so closing it lands on the wine page.
+    return { tab: from, wineId: id, from, view: prev.view, add: true, chat: prev.chat, buyWineId: id, ...(prev.buyWineId === id && prev.buyTitle ? { buyTitle: prev.buyTitle } : {}) };
   }
   if (hash === '#/lisaa') return { tab: prev.tab, wineId: null, from: prev.tab, view: prev.view, add: true, chat: false };
   if (hash === CHAT_HASH) return { ...today, view: prev.view, chat: true };
@@ -76,13 +89,19 @@ export function createNav(win: Window = window) {
   function openAdd(): void {
     go('#/lisaa', { ...current, add: true }, true);
   }
+  /** The add flow for a wine already on record: straight to its quantity step. The wine page stays under it. */
+  function openBuy(wineId: string, wineTitle?: string): void {
+    const next: NavState = { ...current, wineId, from: current.wineId ? current.from : current.tab, add: true, buyWineId: wineId };
+    if (wineTitle) next.buyTitle = wineTitle;
+    go(`#/osta/${encodeURIComponent(wineId)}`, next, true);
+  }
   function leave(to: NavState): void {
     if (pushed > 0) {
       pushed--;
       state.set(to);
       win.history.back();
     } else {
-      go(to.chat ? CHAT_HASH : tabHash(to.tab, to.view), to, false);
+      go(to.wineId ? `#/viini/${encodeURIComponent(to.wineId)}` : to.chat ? CHAT_HASH : tabHash(to.tab, to.view), to, false);
     }
   }
   /** From a wine: to the chat if it was opened from there, else to its tab. From the chat: to Tänään. */
@@ -90,10 +109,15 @@ export function createNav(win: Window = window) {
     leave({ tab: current.from, wineId: null, from: current.from, view: current.view, add: false, chat: !!current.wineId && current.chat });
   }
   function closeAdd(): void {
+    // Closed from buy mode: back to the wine page it was opened from.
+    if (current.buyWineId) {
+      leave({ tab: current.tab, wineId: current.buyWineId, from: current.from, view: current.view, add: false, chat: current.chat });
+      return;
+    }
     leave({ tab: current.tab, wineId: null, from: current.tab, view: current.view, add: false, chat: current.chat });
   }
 
-  return { nav: { subscribe: state.subscribe }, goTab, goView, consumeFocusSearch, openWine, openChat, back, openAdd, closeAdd };
+  return { nav: { subscribe: state.subscribe }, goTab, goView, consumeFocusSearch, openWine, openChat, back, openAdd, openBuy, closeAdd };
 }
 
-export const { nav, goTab, goView, consumeFocusSearch, openWine, openChat, back, openAdd, closeAdd } = createNav();
+export const { nav, goTab, goView, consumeFocusSearch, openWine, openChat, back, openAdd, openBuy, closeAdd } = createNav();

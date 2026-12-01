@@ -37,6 +37,24 @@ describe('historyView', () => {
   });
 });
 
+describe('historyView tastings', () => {
+  const tasting = (id: string, by: string, at: string, mine = false) => ({ id, by, at, mine });
+  it('merges tastings by date as "Juotu muualla" and gives only the caller\'s own an id to undo', () => {
+    const w: WineDetail = {
+      ...withEvents([ev('1', 'purchase', 2, 'Momo')]),
+      tastings: [tasting('t1', 'Alice', '2026-12-01T10:00:00Z'), tasting('t2', 'Momo', '2026-11-20T10:00:00Z', true)],
+    };
+    const v = historyView(w, false);
+    expect(v.rows.map((r) => r.text)).toEqual(['Juotu muualla · Alice', 'Ostettu 2 · Momo', 'Juotu muualla · Momo']);
+    expect(v.rows[0]).toMatchObject({ date: '1.12.2026' });
+    expect(v.rows.map((r) => r.tastingId)).toEqual([undefined, undefined, 't2']);
+  });
+  it('counts tastings toward the cut', () => {
+    const tastings = Array.from({ length: 7 }, (_, i) => tasting(`t${i}`, 'A', `2026-11-${10 + i}T10:00:00Z`));
+    expect(historyView({ ...withEvents([]), tastings }, false)).toMatchObject({ moreCount: 7 });
+  });
+});
+
 describe('reviewsView', () => {
   it('long reviewer without stars', () => {
     const r = reviewsView(byId(worst, 'beaucastel'));

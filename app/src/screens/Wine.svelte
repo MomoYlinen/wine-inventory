@@ -7,7 +7,7 @@
   import TiedotCard from '../components/TiedotCard.svelte';
   import { errorText } from '../lib/errors';
   import { factsView } from '../lib/facts';
-  import { bottles } from '../lib/format';
+  import { bottles, fiShortDate } from '../lib/format';
   import { historyView, reviewsView } from '../lib/history';
   import { origin, title, vintageLabel } from '../lib/names';
   import { read, save } from '../lib/offline';
@@ -16,9 +16,10 @@
   import type { Box, WineDetail } from '../lib/types';
   import { TYPES } from '../lib/wineTypes';
   import { riseIn } from '../lib/zoom';
-  import { back, nav } from '../stores/nav';
+  import { drunk, wishes } from '../stores/lists';
+  import { back, nav, openBuy } from '../stores/nav';
   import { show } from '../stores/toast';
-  import { wines } from '../stores/wines';
+  import { offline, wines } from '../stores/wines';
 
   let { id }: { id: string } = $props();
 
@@ -65,7 +66,16 @@
   const photoLabel = $derived(hasPhoto ? 'Vaihda kuva' : 'Lisää kuva');
   const longDesc = $derived((wine?.description?.length ?? 0) > 200);
   const stockNow = $derived(wine ? stock : (listed?.inStock ?? 0));
-  const stockText = $derived(stockNow <= 0 ? 'Loppunut' : bottles(stockNow));
+  const wish = $derived(wine?.openWish ?? null);
+  // A wine that was never in the cellar (saved from a scan) is "Ei kellarissa"; one that ran out is "Loppunut".
+  const hadStock = $derived(!wine || wine.events.length > 0);
+  const stockText = $derived(
+    stockNow > 0 ? bottles(stockNow)
+      : wish ? `Toiveissa · ${wish.by}`
+      : hadStock ? 'Loppunut' : 'Ei kellarissa',
+  );
+  /** Edits to the wish, the tastings and the stock need the network; a saved copy is read-only. */
+  const locked = $derived($offline || cached);
   const backLabel = $derived($nav.chat ? 'Viiniapuri' : $nav.from === 'today' ? 'Tänään' : 'Kellari');
 
   // Every load/refresh takes a token; only the latest one may apply its response or write the cache.
@@ -116,6 +126,84 @@
     id;
     untrack(() => void load());
   });
+
+  // Back from the buy flow, or the list learning of a stock change (an undo of the purchase): reload the wine.
+  let wasAdding = false;
+  $effect(() => {
+    const adding = !!$nav.add;
+    untrack(() => {
+      if (wasAdding && !adding && status === 'ready' && !cached) void refresh(true);
+      wasAdding = adding;
+    });
+  });
+  let listedStock: number | undefined;
+  $effect(() => {
+    const n = listed?.inStock;
+    untrack(() => {
+      const changed = listedStock !== undefined && n !== undefined && n !== listedStock;
+      listedStock = n;
+      if (changed && status === 'ready' && !cached && n !== stock && !drinking) void refresh(true);
+    });
+  });
+
+  // The wish note: the field follows the wish (a reload, an undo) and saves on blur when it changed.
+  let noteText = $state('');
+  let noteKey = '';
+  $effect(() => {
+    const key = `${wish?.id ?? ''}\n${wish?.note ?? ''}`;
+    if (key !== noteKey) { noteKey = key; noteText = wish?.note ?? ''; }
+  });
+  let working = $state(false);
+  const reloadLists = () => { void wishes.refresh(); void drunk.refresh(); };
+
+  /** One wish/tasting action: at most one toast with Kumoa; afterwards the wine and the lists are reloaded. */
+  async function act(work: () => Promise<{ text: string; undo: () => Promise<unknown> }>) {
+    if (working || !wine) return;
+    working = true;
+    try {
+      const { text, undo: undoWork } = await work();
+      show(text, {
+        undo: async () => {
+          try { await undoWork(); } catch (e) { show(errorText(code(e))); }
+          void refresh(true);
+          reloadLists();
+        },
+      });
+    } catch (e) {
+      show(errorText(code(e)));
+      recheckList(e);
+    }
+    working = false;
+    void refresh(true);
+    reloadLists();
+  }
+  const removeWish = () => act(async () => {
+    const wishId = wish!.id;
+    await api.removeWish(wishId);
+    return { text: 'Poistettu toiveista', undo: () => api.reopenWish(wishId) };
+  });
+  const drankElsewhere = () => act(async () => {
+    const r = await api.saveScan('tasting', { wineId: id });
+    return { text: 'Lisätty juotuihin', undo: () => api.undoTasting(r.id) };
+  });
+  const removeTasting = (tastingId: string) => act(async () => {
+    await api.undoTasting(tastingId);
+    return { text: 'Merkintä poistettu', undo: () => api.saveScan('tasting', { wineId: id }) };
+  });
+  async function saveNote() {
+    if (!wish || locked) return;
+    const next = noteText.trim() || null;
+    if (next === (wish.note ?? null)) { noteText = wish.note ?? ''; return; }
+    try {
+      await api.setWishNote(wish.id, next);
+    } catch (e) {
+      show(errorText(code(e)));
+      recheckList(e);
+      return;
+    }
+    void refresh();
+    void wishes.refresh();
+  }
 
   // The list can learn of a photo while this page is open: the automatic photo after adding a wine
   // arrives in the background. Reload the wine once for each such change (not in a loop if they disagree).
@@ -246,7 +334,7 @@
   }
 </script>
 
-<main class="wine" inert={sheetOpen || photoSheet || camera}>
+<main class="wine" class:withwish={!!wish && stock <= 0 && !cached} inert={sheetOpen || photoSheet || camera}>
   <div class="hero" class:neutral={!shown} class:studio={!!photo} class:spark={shown?.type === 'spark' && !photo} style:--tc={t?.color} style:--toc={t?.onColor}>
     {#if photo}
       <!-- flip: from the tile's photo to here (lib/zoom.ts); dive: into the label and back; img: the scroll motion -->
@@ -278,6 +366,19 @@
   {:else if wine && detail && facts && history}
     <h1 bind:this={heading} tabindex="-1" {@attach riseIn(3)}>{title(wine)} {vintageLabel(wine)}</h1>
     {#if origin(wine)}<p class="origin muted" {@attach riseIn(4)}>{origin(wine)}</p>{/if}
+
+    {#if wish}
+      <section class="card sec wish" aria-label="Toive" {@attach riseIn(4)}>
+        <h2>{wish.by} · {fiShortDate(wish.createdAt)}</h2>
+        <label class="notefield">
+          <span class="notelab">Muistiinpano</span>
+          <textarea rows="2" maxlength="500" bind:value={noteText} onblur={() => void saveNote()} disabled={locked} placeholder="Esim. mistä kuulit tästä"></textarea>
+        </label>
+        {#if stock > 0}
+          <button class="link" onclick={() => void removeWish()} disabled={locked || working}>Poista toiveista</button>
+        {/if}
+      </section>
+    {/if}
 
     <div {@attach riseIn(5)}><FactsStrip facts={facts.facts} tight={facts.window !== null} /></div>
     {#if facts.window}
@@ -324,7 +425,15 @@
     <section class="card sec" {@attach riseIn(10)}>
       <h2>Historia</h2>
       {#each history.rows as e, i (i)}
-        <div class="ev"><span class="evtext">{e.text}</span><span class="evdate">{e.date}</span></div>
+        <div class="ev">
+          <span class="evtext">{e.text}</span>
+          <span class="evright">
+            <span class="evdate">{e.date}</span>
+            {#if e.tastingId}
+              <button class="link small" aria-label="Poista juomismerkintä" onclick={() => void removeTasting(e.tastingId!)} disabled={locked || working}>Poista</button>
+            {/if}
+          </span>
+        </div>
       {/each}
       {#if history.moreCount > 0}
         <button class="more" aria-expanded="false" onclick={() => (showAllEvents = true)}>Näytä kaikki ({history.moreCount})</button>
@@ -334,6 +443,12 @@
     {#if stock > 0 && !cached}
       <div class="glass drinkbar" data-zoom-fixed {@attach riseIn(11)}>
         <button class="primary" bind:this={drinkButton} onclick={() => void drink()}>Merkitse juoduksi</button>
+      </div>
+    {:else if wish && stock <= 0 && !cached}
+      <div class="glass drinkbar wishbar" data-zoom-fixed {@attach riseIn(11)}>
+        <button class="btn" onclick={() => void drankElsewhere()} disabled={$offline || working}>Joimme tämän</button>
+        <button class="btn" onclick={() => void removeWish()} disabled={$offline || working}>Poista</button>
+        <button class="primary" onclick={() => openBuy(id, title(wine!))} disabled={$offline || working}>Ostettu – lisää kellariin</button>
       </div>
     {/if}
 
@@ -367,6 +482,7 @@
     padding: 0 1rem calc(7.5rem + var(--safe-bottom));
     margin-top: calc(-1 * var(--safe-top));
   }
+  .wine.withwish { padding-bottom: calc(11rem + var(--safe-bottom)); }
   .hero {
     margin: 0 -1rem;
     height: calc(23.75rem + var(--safe-top));
@@ -531,7 +647,28 @@
   }
   .ev:first-of-type { border-top: 0; }
   .evtext { min-width: 0; overflow-wrap: anywhere; }
+  .evright { display: flex; align-items: center; gap: 0.75rem; flex-shrink: 0; }
   .evdate { color: var(--fg3); white-space: nowrap; }
+  .link.small { font-size: 0.875rem; font-weight: 500; color: var(--fg2); min-width: 2.75rem; }
+  .wish h2 { overflow-wrap: anywhere; }
+  .notefield { display: block; }
+  .notelab { display: block; font-size: 0.75rem; color: var(--fg2); margin-bottom: 0.125rem; }
+  .notefield textarea {
+    all: unset;
+    box-sizing: border-box;
+    display: block;
+    width: 100%;
+    min-height: 2.75rem;
+    font-size: 1rem;
+    line-height: 1.4;
+    color: var(--fg);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .notefield textarea::placeholder { color: var(--fg3); }
+  .notefield textarea:focus-visible { outline: 0.125rem solid var(--fg); outline-offset: 0.125rem; border-radius: 0.25rem; }
+  .wish .link { display: block; margin-top: 0.25rem; }
+  .link:disabled, .wishbar button:disabled { opacity: 0.45; cursor: default; }
   .more { padding-top: 0.5rem; }
   .failed { margin-top: 1.25rem; display: flex; flex-direction: column; align-items: flex-start; gap: 0.75rem; }
   .msg { margin: 0; font-size: 1rem; font-weight: 600; }
@@ -544,6 +681,18 @@
     z-index: 6;
     padding: 0.375rem;
     border-radius: 1.5rem;
+  }
+  .wishbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.375rem; }
+  .wishbar .primary { grid-column: 1 / -1; min-height: 3.25rem; }
+  .btn {
+    min-height: 3rem;
+    border: 0;
+    border-radius: var(--r-button);
+    padding: 0.75rem 0.625rem;
+    font-size: 1rem;
+    font-weight: 600;
+    background: var(--sep);
+    color: var(--fg);
   }
   .primary {
     width: 100%;
