@@ -435,10 +435,24 @@ Deno.test("list_drunk passes the limit", async () => {
 });
 
 Deno.test("remove_tasting calls undo_tasting", async () => {
-  const { ctx, db } = ctxWith(ok({ tasting_id: "t1", wine_id: "w1" }));
-  const r = await runTool(ctx, tool("remove_tasting"), { tasting_id: "t1" });
+  const id = "0b7e6a0e-6b43-4a47-8d0e-3f1c2d4e5a6b";
+  const { ctx, db } = ctxWith(ok({ tasting_id: id, wine_id: "w1" }));
+  const r = await runTool(ctx, tool("remove_tasting"), { tasting_id: id });
   assert(!r.isError);
-  assertEquals(db.calls, [{ fn: "undo_tasting", args: { p_tasting_id: "t1" } }]);
+  assertEquals(db.calls, [{ fn: "undo_tasting", args: { p_tasting_id: id } }]);
+});
+
+Deno.test("remove_tasting refuses an id that is not a uuid before touching the database", async () => {
+  const { ctx, db } = ctxWith(ok({}));
+  const r = await runTool(ctx, tool("remove_tasting"), { tasting_id: "t1" });
+  assert(r.isError);
+  assertEquals(db.calls, []);
+});
+
+Deno.test("add_to_wishlist passes created_wish through unchanged", async () => {
+  const { ctx } = ctxWith(ok({ wine_id: "w1", wish_id: "s1", created_wine: false, created_wish: false }));
+  const r = await runTool(ctx, tool("add_to_wishlist"), { wine_id: "w1" });
+  assertEquals(r.structuredContent?.created_wish, false);
 });
 
 Deno.test("the wishlist and tasting error codes have their own texts", () => {

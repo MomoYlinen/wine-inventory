@@ -370,7 +370,7 @@ export const tools: ToolDef[] = [
   {
     name: "remove_tasting",
     description: "Undo one of the caller's own tastings (from log_tasting) by its tasting_id. Stock is not involved.",
-    input: { tasting_id: z.string().min(1) },
+    input: { tasting_id: z.string().uuid().describe("The tasting_id from log_tasting.") },
     run: async (ctx, i) => ({
       json: await call(ctx.db, "undo_tasting", { p_tasting_id: i.tasting_id }) as Record<string, unknown>,
     }),

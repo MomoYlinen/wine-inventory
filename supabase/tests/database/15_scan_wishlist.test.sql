@@ -1,6 +1,6 @@
 begin;
 \ir _helpers.psql
-select plan(92);
+select plan(103);
 
 create temp table ids (a uuid, b uuid, n uuid, w uuid, wish uuid, t uuid);
 grant select, update on ids to anon, authenticated, service_role;
@@ -15,11 +15,13 @@ create temp table r (j jsonb);
 grant select, insert on r to anon, authenticated, service_role;
 insert into r select public.save_scan('wish', null, '{"producer":"Scan Wine","color":"red","vintage":2022}'::jsonb);
 select is((select (j->>'created_wine')::boolean from r), true, 'a new wine is created');
+select is((select (j->>'created_wish')::boolean from r), true, 'the first wish is created');
 update ids set w = (select (j->>'wine_id')::uuid from r), wish = (select (j->>'wish_id')::uuid from r);
 delete from r;
 insert into r select public.save_scan('wish', null, '{"producer":"Scan Wine","color":"red","vintage":2022}'::jsonb);
 select is((select (j->>'wish_id')::uuid from r), (select wish from ids), 'the same call returns the same wish');
 select is((select (j->>'created_wine')::boolean from r), false, 'and creates no wine');
+select is((select (j->>'created_wish')::boolean from r), false, 'and creates no wish');
 select is((select count(*)::int from public.wines where producer = 'Scan Wine'), 1, 'one wine only');
 select is((select count(*)::int from public.wine_edits where wine_id = (select w from ids) and field = 'created'), 1,
   'creation is logged once');
@@ -29,6 +31,7 @@ select tests.act_as((select b from ids));
 select is((public.save_scan('wish', (select w from ids)))->>'wish_id', (select wish::text from ids),
   'Bob gets Alice''s open wish');
 select is((select count(*)::int from public.wishes where wine_id = (select w from ids)), 1, 'still one wish row');
+select is((public.save_scan('wish', (select w from ids)))->>'created_wish', 'false', 'Bob creates no wish either');
 
 -- RLS
 select is((select count(*)::int from public.wishes), 1, 'a member can read the wishes');
@@ -280,6 +283,40 @@ select throws_ok($$ select public.save_scan('wish', (select v from x where k = '
   'P0001', 'note_too_long', 'a note over 500 characters is refused (wish)');
 select throws_ok($$ select public.save_scan('tasting', (select v from x where k = 'nw'), null, repeat('a', 501)) $$,
   'P0001', 'note_too_long', 'a note over 500 characters is refused (tasting)');
+
+-- set_wish_note refuses closed wishes
+select tests.act_as((select a from ids));
+create temp table cw (wine uuid, wish uuid, tasting uuid);
+grant select, insert, update on cw to anon, authenticated, service_role;
+insert into cw (wine, wish) select (j->>'wine_id')::uuid, (j->>'wish_id')::uuid
+  from (select public.save_scan('wish', null, '{"producer":"Scan Closed","color":"red"}'::jsonb) j) q;
+select public.remove_wish((select wish from cw));
+select throws_ok($$ select public.set_wish_note((select wish from cw), 'late') $$, 'P0001', 'wish_not_found',
+  'a closed wish note cannot be edited');
+
+-- restore_tasting
+update cw set tasting = (select (public.save_scan('tasting', (select wine from cw), null, 'keep me'))->>'tasting_id')::uuid;
+select throws_ok($$ select public.restore_tasting((select tasting from cw)) $$, 'P0001', 'tasting_not_found',
+  'a tasting that is not undone cannot be restored');
+select public.undo_tasting((select tasting from cw));
+select tests.act_as((select b from ids));
+select throws_ok($$ select public.restore_tasting((select tasting from cw)) $$, 'P0001', 'tasting_not_found',
+  'only your own tasting can be restored');
+select tests.act_as((select a from ids));
+select is((public.restore_tasting((select tasting from cw)))->>'wine_id', (select wine::text from cw), 'own tasting is restored');
+select tests.act_as_postgres();
+select is((select undone_at from public.tastings where id = (select tasting from cw)), null, 'restored tasting is live again');
+select is((select note from public.tastings where id = (select tasting from cw)), 'keep me', 'restore keeps the note');
+
+-- find_wines finds a withdrawn wine once it has a wish or tasting
+select tests.act_as((select a from ids));
+create temp table wd (wine uuid);
+grant select, insert on wd to anon, authenticated, service_role;
+insert into wd select ((public.add_bottles(1, null, '{"producer":"Scan Withdrawn","color":"red"}'::jsonb, true))->>'wine_id')::uuid;
+select public.undo_last();
+select is((select count(*)::int from public.find_wines('Scan Withdrawn') where wine_id = (select wine from wd)), 0, 'a withdrawn wine is not found');
+select public.save_scan('wish', (select wine from wd));
+select is((select count(*)::int from public.find_wines('Scan Withdrawn') where wine_id = (select wine from wd)), 1, 'a withdrawn wine with a wish is found');
 
 select * from finish();
 rollback;

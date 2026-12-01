@@ -69,6 +69,7 @@ declare
   v_vintage int;
   v_wine uuid := p_wine_id;
   v_created boolean := false;
+  v_created_wish boolean := false;
   v_row uuid;
 begin
   if p_kind is null or p_kind not in ('wish', 'tasting') then
@@ -140,6 +141,7 @@ begin
     if v_row is null then
       begin
         insert into public.wishes (wine_id, member_id, note) values (v_wine, v_member, v_note) returning id into v_row;
+        v_created_wish := true;
       exception when unique_violation then
         select id into v_row from public.wishes where wine_id = v_wine and closed_at is null;
         if v_note is not null then
@@ -149,7 +151,8 @@ begin
     elsif v_note is not null then
       update public.wishes set note = v_note where id = v_row;
     end if;
-    return jsonb_build_object('wine_id', v_wine, 'wish_id', v_row, 'created_wine', v_created);
+    return jsonb_build_object('wine_id', v_wine, 'wish_id', v_row, 'created_wine', v_created,
+                              'created_wish', v_created_wish);
   end if;
 
   insert into public.tastings (wine_id, member_id, note) values (v_wine, v_member, v_note) returning id into v_row;
@@ -203,7 +206,7 @@ begin
   if char_length(v_note) > 500 then
     raise exception 'note_too_long' using errcode = 'P0001';
   end if;
-  update public.wishes set note = v_note where id = p_wish_id;
+  update public.wishes set note = v_note where id = p_wish_id and closed_at is null;
   if not found then
     raise exception 'wish_not_found' using errcode = 'P0001';
   end if;
@@ -226,6 +229,21 @@ begin
   return jsonb_build_object('tasting_id', p_tasting_id, 'wine_id', v_wine);
 end $$;
 
+create or replace function public.restore_tasting(p_tasting_id uuid) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_member uuid := private.current_member_id();
+  v_wine uuid;
+begin
+  update public.tastings set undone_at = null
+  where id = p_tasting_id and member_id = v_member and undone_at is not null
+  returning wine_id into v_wine;
+  if v_wine is null then
+    raise exception 'tasting_not_found' using errcode = 'P0001';
+  end if;
+  return jsonb_build_object('tasting_id', p_tasting_id, 'wine_id', v_wine);
+end $$;
+
 -- ---------------------------------------------------------------- grants
 
 revoke all on function public.save_scan(text, uuid, jsonb, text) from public, anon;
@@ -233,11 +251,34 @@ revoke all on function public.remove_wish(uuid) from public, anon;
 revoke all on function public.reopen_wish(uuid) from public, anon;
 revoke all on function public.set_wish_note(uuid, text) from public, anon;
 revoke all on function public.undo_tasting(uuid) from public, anon;
+revoke all on function public.restore_tasting(uuid) from public, anon;
 grant execute on function public.save_scan(text, uuid, jsonb, text) to authenticated;
 grant execute on function public.remove_wish(uuid) to authenticated;
 grant execute on function public.reopen_wish(uuid) to authenticated;
 grant execute on function public.set_wish_note(uuid, text) to authenticated;
 grant execute on function public.undo_tasting(uuid) to authenticated;
+grant execute on function public.restore_tasting(uuid) to authenticated;
+
+-- ---------------------------------------------------------------- find_wines
+-- A withdrawn wine is still found when it has an open wish or a tasting.
+
+create or replace function public.find_wines(p_query text, p_vintage int default null, p_limit int default 5)
+returns table (wine_id uuid, producer text, name text, vintage int, color text, in_stock int, similarity real)
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform private.current_member_id();
+  return query
+    select w.id, w.producer, w.name, w.vintage, w.color, private.stock_of(w.id),
+           private.match_score(p_query, w.producer, w.name) as score
+    from public.wines w
+    where w.merged_into is null
+      and (not private.is_withdrawn(w.id)
+           or exists (select 1 from public.wishes x where x.wine_id = w.id and x.closed_at is null)
+           or exists (select 1 from public.tastings t where t.wine_id = w.id and t.undone_at is null))
+      and private.match_score(p_query, w.producer, w.name) >= private.match_threshold()
+    order by score desc, (w.vintage is not distinct from p_vintage) desc, w.vintage desc nulls last
+    limit greatest(1, least(coalesce(p_limit, 5), 25));
+end $$;
 
 -- ---------------------------------------------------------------- cellar rules
 -- Buying closes the wish and reuses a never-stocked wine; undo reopens the wish; wines that only have
