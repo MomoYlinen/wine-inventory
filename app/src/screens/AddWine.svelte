@@ -184,8 +184,8 @@
       <div class="mid">
         {@render thumb('big')}
         <div>
-          <h1 id="add-h" class="title big-title">Tämä viini on jo kellarissa</h1>
-          <p class="muted body">{dupTitle} · nyt {bottles(candidate?.in_stock ?? 0)}</p>
+          <h1 id="add-h" class="title big-title">{(candidate?.in_stock ?? 0) > 0 ? 'Tämä viini on jo kellarissa' : 'Tämä viini on jo tallennettu'}</h1>
+          <p class="muted body">{dupTitle}{(candidate?.in_stock ?? 0) > 0 ? ` · nyt ${bottles(candidate?.in_stock ?? 0)}` : ''}</p>
           {#if $flow.error}<p class="err" role="alert">{$flow.error}</p>{/if}
         </div>
       </div>

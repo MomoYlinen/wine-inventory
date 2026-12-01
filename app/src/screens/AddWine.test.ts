@@ -245,6 +245,15 @@ describe('AddWine', () => {
     expect(h.api.addBottles).toHaveBeenCalledWith({ quantity: 1, wineId: 'w1' });
   });
 
+  it('says "jo tallennettu" and no bottle count for a duplicate that is not in the cellar', async () => {
+    h.api.readLabel.mockResolvedValue(read({}, [{ ...cand, in_stock: 0 }]));
+    render(AddWine);
+    await pick(galleryInput());
+    await fireEvent.click(await screen.findByRole('button', { name: 'Lisää kellariin' }));
+    expect(await screen.findByRole('heading', { name: 'Tämä viini on jo tallennettu' })).toBeTruthy();
+    expect(screen.getByText('Château Laroque 2019')).toBeTruthy();
+  });
+
   it('goes to the form from "Se on eri viini"', async () => {
     h.api.readLabel.mockResolvedValue(read({}, [cand]));
     render(AddWine);

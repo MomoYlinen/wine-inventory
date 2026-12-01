@@ -49,7 +49,7 @@ export interface AddFlowDeps {
     getWine(id: string): Promise<{ photoPath: string | null }>;
     saveScan(
       kind: 'wish' | 'tasting', target: { wineId: string } | { wine: WineDraft & Partial<RefPriceFields> },
-    ): Promise<{ wineId: string; id: string; createdWine: boolean }>;
+    ): Promise<{ wineId: string; id: string; createdWine: boolean; createdWish: boolean }>;
     removeWish(id: string): Promise<void>;
     undoTasting(id: string): Promise<void>;
     drinkBottle(id: string): Promise<{ eventId: string; inStock: number }>;
@@ -291,9 +291,10 @@ export function createAddFlow(deps: AddFlowDeps, cb: AddFlowCallbacks = {}) {
     patch({ step: 'saving', savingFrom: 'result', drinkChoice: false, error: null });
     try {
       const r = await api.saveScan(kind, target);
-      toast.show(kind === 'wish' ? 'Lisätty toiveisiin' : 'Lisätty juotuihin', {
-        undo: undoer(() => (kind === 'wish' ? api.removeWish(r.id) : api.undoTasting(r.id))),
-      });
+      const text = kind === 'wish' ? 'Lisätty toiveisiin' : 'Lisätty juotuihin';
+      // A wine that was already wished keeps its wish: undoing would remove someone's earlier one.
+      if (kind === 'wish' && !r.createdWish) toast.show(text);
+      else toast.show(text, { undo: undoer(() => (kind === 'wish' ? api.removeWish(r.id) : api.undoTasting(r.id))) });
       cb.onSaved?.();
       attaching = r.createdWine ? attachPhoto(r.wineId, source) : attachIfEmpty(r.wineId, source);
     } catch (e) {

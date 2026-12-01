@@ -23,7 +23,7 @@ function setup(over: Record<string, unknown> = {}) {
     photoFromUrl: vi.fn().mockResolvedValue(undefined),
     undoLast: vi.fn().mockResolvedValue({ wineId: 'new1', inStock: 0 }),
     getWine: vi.fn().mockResolvedValue({ photoPath: null }),
-    saveScan: vi.fn().mockResolvedValue({ wineId: 'sw1', id: 'sid1', createdWine: true }),
+    saveScan: vi.fn().mockResolvedValue({ wineId: 'sw1', id: 'sid1', createdWine: true, createdWish: true }),
     removeWish: vi.fn().mockResolvedValue(undefined),
     undoTasting: vi.fn().mockResolvedValue(undefined),
     drinkBottle: vi.fn().mockResolvedValue({ eventId: 'e1', inStock: 1 }),
@@ -553,6 +553,16 @@ describe('addFlow result actions', () => {
     expect(api.removeWish).toHaveBeenCalledWith('sid1');
   });
 
+  it('toWish on a wine that is already wished offers no undo, so Kumoa cannot remove someone else\'s wish', async () => {
+    const saved = { saveScan: vi.fn().mockResolvedValue({ wineId: 'm1', id: 'old', createdWine: false, createdWish: false }) };
+    const { api, toast, flow, onSaved } = withMatch(M, saved);
+    await flow.capture(photo, FRAME);
+    await flow.toWish();
+    expect(toast.show).toHaveBeenCalledWith('Lisätty toiveisiin');
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(api.removeWish).not.toHaveBeenCalled();
+  });
+
   it('toWish with a match sends its wineId and only gives a photo to a wine without one', async () => {
     const saved = { saveScan: vi.fn().mockResolvedValue({ wineId: 'm1', id: 'sid2', createdWine: false }) };
     const a = withMatch(M, { ...saved, getWine: vi.fn().mockResolvedValue({ photoPath: 'a/b.jpg' }) });
@@ -707,7 +717,7 @@ describe('addFlow result actions', () => {
       interrupt(flow);
       expect(s().step).toBe('saving');
       expect(s().photo).toBe(photo);
-      resolve({ wineId: 'sw1', id: 'sid1', createdWine: false });
+      resolve({ wineId: 'sw1', id: 'sid1', createdWine: false, createdWish: true });
       await p;
       expect(toast.show).toHaveBeenCalledWith('Lisätty toiveisiin', { undo: expect.any(Function) });
       expect(onSaved).toHaveBeenCalledTimes(1);

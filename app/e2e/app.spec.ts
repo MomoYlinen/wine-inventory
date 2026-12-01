@@ -654,7 +654,15 @@ test.describe('signed in', () => {
       await segment(page, 'Kellarissa').click();
       await expect(tile(page, wine.producer)).toBeVisible();
       await expect(tile(page, wine.producer).locator('.count')).toHaveText('2 pulloa');
+      // The buy closed the wish: wait for that, then for the Toiveet list to have loaded, before asserting it is gone.
+      const c = await db();
+      await expect.poll(async () => {
+        const { data } = await c.rpc('list_wishes');
+        return (data as { producer: string }[]).some((w) => w.producer === wine.producer);
+      }).toBe(false);
       await segment(page, 'Toiveet').click();
+      await expect(page.getByText('Ladataan…')).toHaveCount(0);
+      await expect(page.locator('.list, .note').first()).toBeVisible();
       await expect(page.getByText(wine.producer)).toHaveCount(0);
     } finally {
       await undoAdd(wine.producer);
@@ -676,6 +684,12 @@ test.describe('signed in', () => {
     await scan(page, undone);
     await page.getByRole('button', { name: 'Joimme tämän' }).click();
     await toast(page, 'Lisätty juotuihin').getByRole('button', { name: 'Kumoa' }).click();
+    // Kumoa has reached the database before Juodut is read.
+    const c = await db();
+    await expect.poll(async () => {
+      const { data } = await c.rpc('list_drunk', { p_limit: 100 });
+      return (data as { producer: string }[]).some((d) => d.producer === undone.producer);
+    }).toBe(false);
     await tab(page, 'Kellari').click();
     await segment(page, 'Juodut').click();
     await expect(row(page, kept.producer)).toBeVisible();

@@ -1,7 +1,7 @@
 <script lang="ts">
   // The result of a scan, drawn like the wine page but read-only: hero, facts, drinking window, description,
   // pairings and the three actions. What the wine already is for the household shows in the badge and a card.
-  import { drinkWindow, type Fact } from '../lib/facts';
+  import { drinkWindow, SOURCE, type Fact } from '../lib/facts';
   import { bottles, fiPercent, fiPrice, fiShortDate } from '../lib/format';
   import type { Draft } from '../lib/addFlow';
   import type { RefPriceFields, ScanMatch } from '../lib/types';
@@ -46,7 +46,6 @@
     return null;
   });
 
-  const SOURCE = { alko: 'Alko', tallink_silja: 'Tallink' } as const;
   const facts = $derived.by(() => {
     const out: Fact[] = [];
     if (t) out.push({ label: 'Tyyppi', value: t.short, sub: draft.style ?? '' });

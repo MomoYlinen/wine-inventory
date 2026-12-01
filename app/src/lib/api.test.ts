@@ -448,25 +448,28 @@ describe('photos', () => {
 
 describe('scans, wishes and tastings', () => {
   it('saveScan sends p_note only when given and maps the answer', async () => {
-    const f = fake({ rpc: { save_scan: { data: { wine_id: 'w1', wish_id: 'x1', created_wine: true } } } });
+    const f = fake({ rpc: { save_scan: { data: { wine_id: 'w1', wish_id: 'x1', created_wine: true, created_wish: true } } } });
     const api = createApi(f.client, cfg);
     const draft = { producer: 'P', color: 'red' as const };
-    expect(await api.saveScan('wish', { wine: draft })).toEqual({ wineId: 'w1', id: 'x1', createdWine: true });
+    expect(await api.saveScan('wish', { wine: draft })).toEqual({ wineId: 'w1', id: 'x1', createdWine: true, createdWish: true });
     expect(f.calls[0]).toEqual({ fn: 'save_scan', args: { p_kind: 'wish', p_wine: draft } });
     const g = fake({ rpc: { save_scan: { data: { wine_id: 'w2', tasting_id: 't1', created_wine: false } } } });
-    expect(await createApi(g.client, cfg).saveScan('tasting', { wineId: 'w2' }, 'hyvä')).toEqual({ wineId: 'w2', id: 't1', createdWine: false });
+    expect(await createApi(g.client, cfg).saveScan('tasting', { wineId: 'w2' }, 'hyvä')).toEqual({ wineId: 'w2', id: 't1', createdWine: false, createdWish: false });
+    const h = fake({ rpc: { save_scan: { data: { wine_id: 'w3', wish_id: 'x2', created_wine: false, created_wish: false } } } });
+    expect((await createApi(h.client, cfg).saveScan('wish', { wineId: 'w3' })).createdWish).toBe(false);
     expect(g.calls[0]).toEqual({ fn: 'save_scan', args: { p_kind: 'tasting', p_wine_id: 'w2', p_note: 'hyvä' } });
   });
   it('removeWish, reopenWish, setWishNote and undoTasting send the right rpc', async () => {
     const f = fake();
     const api = createApi(f.client, cfg);
-    await api.removeWish('a'); await api.reopenWish('b'); await api.setWishNote('c', 'n'); await api.setWishNote('d', null); await api.undoTasting('e');
+    await api.removeWish('a'); await api.reopenWish('b'); await api.setWishNote('c', 'n'); await api.setWishNote('d', null); await api.undoTasting('e'); await api.restoreTasting('f');
     expect(f.calls).toEqual([
       { fn: 'remove_wish', args: { p_wish_id: 'a' } },
       { fn: 'reopen_wish', args: { p_wish_id: 'b' } },
       { fn: 'set_wish_note', args: { p_wish_id: 'c', p_note: 'n' } },
       { fn: 'set_wish_note', args: { p_wish_id: 'd', p_note: null } },
       { fn: 'undo_tasting', args: { p_tasting_id: 'e' } },
+      { fn: 'restore_tasting', args: { p_tasting_id: 'f' } },
     ]);
   });
   it('listWishes maps rows and signs photos in one call', async () => {

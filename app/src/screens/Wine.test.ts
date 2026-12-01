@@ -9,7 +9,7 @@ const h = vi.hoisted(() => ({
   api: {
     getWine: vi.fn(), drinkBottle: vi.fn(), reviewWine: vi.fn(), undoLast: vi.fn(), markVerified: vi.fn(),
     uploadLabel: vi.fn(), clearPhoto: vi.fn(), restorePhoto: vi.fn(),
-    removeWish: vi.fn(), reopenWish: vi.fn(), setWishNote: vi.fn(), undoTasting: vi.fn(), saveScan: vi.fn(),
+    removeWish: vi.fn(), reopenWish: vi.fn(), setWishNote: vi.fn(), undoTasting: vi.fn(), restoreTasting: vi.fn(), saveScan: vi.fn(),
   },
   openBuy: vi.fn(),
   refreshWishes: vi.fn(),
@@ -727,12 +727,42 @@ describe('Wine page', () => {
       expect(screen.getByText('Juotu muualla · Momo')).toBeTruthy();
       expect(screen.getAllByRole('button', { name: 'Poista juomismerkintä' })).toHaveLength(1);
       h.api.undoTasting.mockResolvedValue(undefined);
-      h.api.saveScan.mockResolvedValue({ wineId: 'chablis', id: 't3', createdWine: false });
+      h.api.restoreTasting.mockResolvedValue(undefined);
       await fireEvent.click(screen.getByRole('button', { name: 'Poista juomismerkintä' }));
       await waitFor(() => expect(h.api.undoTasting).toHaveBeenCalledWith('t2'));
       expect(toastText()).toBe('Merkintä poistettu');
       get(toast)!.undo!();
-      await waitFor(() => expect(h.api.saveScan).toHaveBeenCalledWith('tasting', { wineId: 'chablis' }));
+      await waitFor(() => expect(h.api.restoreTasting).toHaveBeenCalledWith('t2'));
+      expect(h.api.saveScan).not.toHaveBeenCalled();
+    });
+
+    it('a second tap during the reload after an action does nothing', async () => {
+      await openWished();
+      h.api.removeWish.mockResolvedValue(undefined);
+      const reload = deferred<WineDetail>();
+      h.api.getWine.mockReturnValueOnce(reload.promise);
+      await fireEvent.click(screen.getByRole('button', { name: 'Poista' }));
+      await waitFor(() => expect(h.api.removeWish).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(h.api.getWine).toHaveBeenCalledTimes(2));
+      await fireEvent.click(screen.getByRole('button', { name: 'Poista' }));
+      expect(h.api.removeWish).toHaveBeenCalledTimes(1);
+      reload.resolve(wished({ openWish: null }));
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Poista' })).toBeNull());
+    });
+
+    it('reloads when the list says the stock changed, in both directions, and when the wine leaves the list', async () => {
+      const row = (inStock: number) => [{ id: 'chablis', photoPath: null, inStock } as never];
+      h.list.set(row(2));
+      await openWished({ inStock: 2, events: byId(demo, 'chablis').events });
+      expect(h.api.getWine).toHaveBeenCalledTimes(1);
+      h.api.getWine.mockResolvedValue(wished({ inStock: 1, events: byId(demo, 'chablis').events }));
+      h.list.set(row(1)); // a bottle was drunk elsewhere
+      await waitFor(() => expect(h.api.getWine).toHaveBeenCalledTimes(2));
+      h.api.getWine.mockResolvedValue(wished({ inStock: 2, events: byId(demo, 'chablis').events }));
+      h.list.set(row(2)); // and put back
+      await waitFor(() => expect(h.api.getWine).toHaveBeenCalledTimes(3));
+      h.list.set([]); // the only purchase was undone: the wine left the list
+      await waitFor(() => expect(h.api.getWine).toHaveBeenCalledTimes(4));
     });
 
     it('offline: the bar, the note and the own tasting\'s Poista are disabled', async () => {

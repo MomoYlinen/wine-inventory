@@ -296,13 +296,16 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
     /** Puts a scanned wine on the wishlist or logs a tasting. A new wine is created from the draft; `id` is the wish or tasting. */
     async saveScan(
       kind: 'wish' | 'tasting', target: { wineId: string } | { wine: WineDraft & Partial<RefPriceFields> }, note?: string,
-    ): Promise<{ wineId: string; id: string; createdWine: boolean }> {
+    ): Promise<{ wineId: string; id: string; createdWine: boolean; createdWish: boolean }> {
       const args: Record<string, unknown> = { p_kind: kind };
       if ('wineId' in target) args.p_wine_id = target.wineId;
       else args.p_wine = target.wine;
       if (note !== undefined) args.p_note = note;
-      const d = await rpc<{ wine_id: string; wish_id?: string; tasting_id?: string; created_wine: boolean }>('save_scan', args);
-      return { wineId: d.wine_id, id: (d.wish_id ?? d.tasting_id) as string, createdWine: d.created_wine };
+      const d = await rpc<{ wine_id: string; wish_id?: string; tasting_id?: string; created_wine: boolean; created_wish?: boolean }>('save_scan', args);
+      return {
+        wineId: d.wine_id, id: (d.wish_id ?? d.tasting_id) as string, createdWine: d.created_wine,
+        createdWish: d.created_wish ?? false,
+      };
     },
 
     async removeWish(id: string): Promise<void> {
@@ -319,6 +322,10 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
 
     async undoTasting(id: string): Promise<void> {
       await rpc('undo_tasting', { p_tasting_id: id });
+    },
+
+    async restoreTasting(id: string): Promise<void> {
+      await rpc('restore_tasting', { p_tasting_id: id });
     },
 
     async listWishes(): Promise<WishItem[]> {

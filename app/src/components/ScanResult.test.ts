@@ -93,6 +93,11 @@ describe('ScanResult', () => {
     expect(screen.getByText('Alko')).toBeTruthy();
   });
 
+  it('names Tallink Silja in full', () => {
+    show({ price: { ...price, ref_price_source: 'tallink_silja' } });
+    expect(screen.getByText('Tallink Silja')).toBeTruthy();
+  });
+
   it('shows type, grapes, alcohol, window, description and pairings', () => {
     show();
     expect(screen.getByText('Punainen')).toBeTruthy();

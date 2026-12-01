@@ -140,7 +140,8 @@
   $effect(() => {
     const n = listed?.inStock;
     untrack(() => {
-      const changed = listedStock !== undefined && n !== undefined && n !== listedStock;
+      // The wine leaving the list (its only purchase was undone) is a change too.
+      const changed = listedStock !== undefined && n !== listedStock;
       listedStock = n;
       if (changed && status === 'ready' && !cached && n !== stock && !drinking) void refresh(true);
     });
@@ -173,8 +174,8 @@
       show(errorText(code(e)));
       recheckList(e);
     }
-    working = false;
-    void refresh(true);
+    // Stay busy until the reload is in, so a second tap cannot act on the old wish or tasting.
+    try { await refresh(true); } finally { working = false; }
     reloadLists();
   }
   const removeWish = () => act(async () => {
@@ -188,7 +189,7 @@
   });
   const removeTasting = (tastingId: string) => act(async () => {
     await api.undoTasting(tastingId);
-    return { text: 'Merkintä poistettu', undo: () => api.saveScan('tasting', { wineId: id }) };
+    return { text: 'Merkintä poistettu', undo: () => api.restoreTasting(tastingId) };
   });
   async function saveNote() {
     if (!wish || locked) return;
