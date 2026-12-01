@@ -140,6 +140,7 @@ export function createAddFlow(deps: AddFlowDeps, cb: AddFlowCallbacks = {}) {
   }
 
   function retake(): void {
+    if (s.step === 'saving') return; // the write is in flight and will finish on its own
     run++;
     confirmNew = false;
     store.set(initial());
@@ -348,6 +349,7 @@ export function createAddFlow(deps: AddFlowDeps, cb: AddFlowCallbacks = {}) {
 
   /** Straight to the quantity step for a wine from its own page ("Ostettu"). */
   function buy(wine: { wineId: string; title: string }): void {
+    if (s.step === 'saving') return; // the write is in flight and will finish on its own
     run++;
     confirmNew = false;
     store.set({ ...initial(), buyWine: wine, quantity: 1, step: 'quantity' });

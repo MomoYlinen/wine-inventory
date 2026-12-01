@@ -697,4 +697,34 @@ describe('addFlow result actions', () => {
     await flow.settled();
     expect(api.getWine).not.toHaveBeenCalled();
   });
+
+  it('retake and buy do nothing while a scan action is in flight, which then finishes normally', async () => {
+    for (const interrupt of [(f: ReturnType<typeof setup>['flow']) => f.retake(), (f: ReturnType<typeof setup>['flow']) => f.buy({ wineId: 'b1', title: 'X' })]) {
+      let resolve!: (v: unknown) => void;
+      const { toast, flow, s, onSaved } = setup({ saveScan: vi.fn().mockReturnValue(new Promise((r) => (resolve = r))) });
+      await flow.capture(photo);
+      const p = flow.toWish();
+      interrupt(flow);
+      expect(s().step).toBe('saving');
+      expect(s().photo).toBe(photo);
+      resolve({ wineId: 'sw1', id: 'sid1', createdWine: false });
+      await p;
+      expect(toast.show).toHaveBeenCalledWith('Lisätty toiveisiin', { undo: expect.any(Function) });
+      expect(onSaved).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('a second toWish while saving makes a single saveScan call', async () => {
+    const { api, flow } = setup();
+    await flow.capture(photo);
+    await Promise.all([flow.toWish(), flow.toWish()]);
+    expect(api.saveScan).toHaveBeenCalledTimes(1);
+  });
+
+  it('drankFrom cellar without the question open calls nothing', async () => {
+    const { api, flow } = withMatch({ ...M, inStock: 2 });
+    await flow.capture(photo);
+    await flow.drankFrom('cellar');
+    expect(api.drinkBottle).not.toHaveBeenCalled();
+  });
 });
