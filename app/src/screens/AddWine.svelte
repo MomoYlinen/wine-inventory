@@ -11,10 +11,11 @@
   import { api } from '../lib/supabase';
   import { TYPES, TYPE_ORDER, typeToDb } from '../lib/wineTypes';
   import { closeAdd, openWine } from '../stores/nav';
+  import { drunk, wishes } from '../stores/lists';
   import { show } from '../stores/toast';
   import { offline, wines } from '../stores/wines';
 
-  const reload = () => void wines.refresh();
+  const reload = () => { void wines.refresh(); void wishes.refresh(); void drunk.refresh(); };
   const flow = createAddFlow({ api, toast: { show } }, { onSaved: () => { closeAdd(); reload(); }, onUndone: reload, onUncertain: reload, onPhoto: reload });
 
   let online = $state(typeof navigator === 'undefined' || navigator.onLine !== false);

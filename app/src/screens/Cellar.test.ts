@@ -13,6 +13,8 @@ const h = vi.hoisted(() => ({
   openAdd: vi.fn(),
   goTab: vi.fn(),
   consumeFocusSearch: vi.fn(() => false),
+  goView: vi.fn(),
+  view: null as unknown as Writable<{ view: string }>,
 }));
 vi.mock('../stores/wines', async () => {
   const { writable } = await import('svelte/store');
@@ -20,13 +22,32 @@ vi.mock('../stores/wines', async () => {
   h.state = writable({ status: 'ready', error: '' });
   return { wines: { subscribe: h.list.subscribe, ensureLoaded: h.ensureLoaded }, offline: writable(false), listState: h.state };
 });
+vi.mock('../stores/lists', async () => {
+  const { writable } = await import('svelte/store');
+  const list = (extra = {}) => ({ ...writable([]), ensureLoaded: vi.fn(), refresh: vi.fn(), ...extra });
+  return {
+    wishes: list(), drunk: list({ loadMore: vi.fn() }),
+    wishState: writable({ status: 'ready', error: '' }), drunkState: writable({ status: 'ready', error: '', done: true }),
+  };
+});
 vi.mock('../stores/session', async () => {
   const { writable } = await import('svelte/store');
   return { session: writable({ status: 'ready', member: { id: '1', name: 'Momo' } }), signOut: vi.fn() };
 });
-vi.mock('../stores/nav', () => ({
-  openWine: h.openWine, openAdd: h.openAdd, goTab: h.goTab, consumeFocusSearch: h.consumeFocusSearch,
-}));
+vi.mock('../stores/nav', async () => {
+  const { writable } = await import('svelte/store');
+  h.view = writable({ view: 'cellar' });
+  return { openWine: h.openWine, openAdd: h.openAdd, goTab: h.goTab, consumeFocusSearch: h.consumeFocusSearch, goView: h.goView, nav: h.view };
+});
+vi.mock('../stores/session', async () => {
+  const { writable } = await import('svelte/store');
+  return { session: writable({ status: 'ready', member: { id: '1', name: 'Momo' } }), signOut: vi.fn() };
+});
+vi.mock('../stores/nav', async () => {
+  const { writable } = await import('svelte/store');
+  h.view = writable({ view: 'cellar' });
+  return { openWine: h.openWine, openAdd: h.openAdd, goTab: h.goTab, consumeFocusSearch: h.consumeFocusSearch, goView: h.goView, nav: h.view };
+});
 
 import Cellar from './Cellar.svelte';
 
@@ -47,6 +68,8 @@ describe('Cellar', () => {
     h.consumeFocusSearch.mockReset();
     h.consumeFocusSearch.mockReturnValue(false);
     h.list.set([]);
+    h.view.set({ view: 'cellar' });
+    h.goView.mockReset();
   });
 
   it('shows the groups in order with the summary', async () => {
@@ -234,5 +257,39 @@ describe('Cellar', () => {
   it('keeps the profile button on the screen', async () => {
     await show(demo);
     expect(screen.getByRole('button', { name: 'Profiili ja uloskirjautuminen' })).toBeTruthy();
+  });
+
+  describe('segments', () => {
+    const labels = () => within(screen.getByRole('group', { name: 'Kellarin näkymä' })).getAllByRole('button');
+
+    it('shows Kellarissa, Toiveet and Juodut with the active one marked', async () => {
+      h.view.set({ view: 'wish' });
+      render(Cellar);
+      expect(labels().map((b) => b.textContent)).toEqual(['Kellarissa', 'Toiveet', 'Juodut']);
+      expect(labels().map((b) => b.getAttribute('aria-current'))).toEqual([null, 'page', null]);
+      h.view.set({ view: 'drunk' });
+      await waitFor(() => expect(labels()[2].getAttribute('aria-current')).toBe('page'));
+    });
+
+    it('tapping a segment goes to that view', async () => {
+      h.view.set({ view: 'cellar' });
+      render(Cellar);
+      await fireEvent.click(screen.getByRole('button', { name: 'Juodut' }));
+      expect(h.goView).toHaveBeenCalledWith('drunk');
+      await fireEvent.click(screen.getByRole('button', { name: 'Toiveet' }));
+      expect(h.goView).toHaveBeenCalledWith('wish');
+    });
+
+    it('the search and the type chips belong to Kellarissa only; the other views show their lists', async () => {
+      h.view.set({ view: 'wish' });
+      render(Cellar);
+      expect(screen.queryByRole('searchbox')).toBeNull();
+      expect(screen.queryByRole('group', { name: 'Viinityyppi' })).toBeNull();
+      expect(screen.getByText('Ei toiveita vielä. Kuvaa pullo ja lisää se toiveisiin.')).toBeTruthy();
+      h.view.set({ view: 'drunk' });
+      await waitFor(() => expect(screen.getByText('Ei vielä juotuja viinejä.')).toBeTruthy());
+      h.view.set({ view: 'cellar' });
+      await waitFor(() => expect(screen.getByRole('searchbox')).toBeTruthy());
+    });
   });
 });

@@ -5,7 +5,7 @@ import { TYPES } from './wineTypes';
 export interface Fact { label: string; value: string; sub: string; /** The sub text is a link. */ href?: string }
 export interface WindowView { range: string; status: 'ready' | 'young' | 'past'; text: string }
 
-const SOURCE = { alko: 'Alko', tallink_silja: 'Tallink Silja' } as const;
+export const SOURCE = { alko: 'Alko', tallink_silja: 'Tallink Silja' } as const;
 
 function priceFact(w: WineDetail): Fact | null {
   if (w.refPrice) {
