@@ -74,65 +74,99 @@ describe('Drunk', () => {
     expect(h.openWine).toHaveBeenCalledWith('wine1');
   });
 
-  /** A stand-in IntersectionObserver that records observe() calls and lets the test fire its callback. */
-  function fakeObserver() {
-    const spy = { observe: vi.fn(), unobserve: vi.fn(), cb: (_: Partial<IntersectionObserverEntry>[]): Promise<void> | void => {} };
+  /** Stand-in IntersectionObserver instances; `live` is true from observe() until disconnect(). */
+  type Fake = { cb: (e: Partial<IntersectionObserverEntry>[]) => void; live: boolean; observed: number };
+  function fakeObservers() {
+    const all: Fake[] = [];
     class IO {
-      constructor(cb: typeof spy.cb) { spy.cb = cb; }
-      observe = spy.observe; unobserve = spy.unobserve; disconnect() {}
+      f: Fake;
+      constructor(cb: Fake['cb']) { this.f = { cb, live: false, observed: 0 }; all.push(this.f); }
+      observe() { this.f.live = true; this.f.observed++; }
+      unobserve() {}
+      disconnect() { this.f.live = false; }
     }
     vi.stubGlobal('IntersectionObserver', IO);
-    return spy;
+    return { all, live: () => all.filter((f) => f.live), last: () => all[all.length - 1] };
   }
   const more = () => h.state.set({ status: 'ready', error: '', done: false });
+  const see = (f: Fake) => f.cb([{ isIntersecting: true }]);
 
   it('asks for more when the end comes into view, not when it is out of view', async () => {
-    const io = fakeObserver();
+    const io = fakeObservers();
     h.rows.set([item()]);
     more();
     h.loadMore.mockResolvedValue(false);
     const { container } = render(Drunk);
     expect(container.querySelector('.end')).not.toBeNull();
-    await io.cb([{ isIntersecting: false }]);
+    io.last().cb([{ isIntersecting: false }]);
     expect(h.loadMore).not.toHaveBeenCalled();
-    await io.cb([{ isIntersecting: true }]);
+    see(io.last());
     expect(h.loadMore).toHaveBeenCalledOnce();
     h.state.set({ status: 'ready', error: '', done: true });
     await vi.waitFor(() => expect(container.querySelector('.end')).toBeNull());
+    expect(io.live()).toHaveLength(0);
   });
 
-  it('a load that added nothing does not arm the sentinel again', async () => {
-    const io = fakeObserver();
+  it('a load that added nothing changes nothing: no new observer, no loop', async () => {
+    const io = fakeObservers();
     h.rows.set([item()]);
     more();
     h.loadMore.mockResolvedValue(false);
     render(Drunk);
-    expect(io.observe).toHaveBeenCalledTimes(1);
-    await io.cb([{ isIntersecting: true }]);
+    see(io.last());
+    await Promise.resolve();
+    await Promise.resolve();
     expect(h.loadMore).toHaveBeenCalledOnce();
-    expect(io.observe).toHaveBeenCalledTimes(1);
+    expect(io.all).toHaveLength(1);
+    expect(io.live()).toHaveLength(1);
   });
 
-  it('a load that added rows arms it again', async () => {
-    const io = fakeObserver();
+  it('ignores intersections while its load is in flight', async () => {
+    const io = fakeObservers();
     h.rows.set([item()]);
     more();
-    h.loadMore.mockResolvedValue(true);
+    let finish!: (v: boolean) => void;
+    h.loadMore.mockReturnValue(new Promise<boolean>((r) => (finish = r)));
     render(Drunk);
-    await io.cb([{ isIntersecting: true }]);
-    expect(io.observe).toHaveBeenCalledTimes(2);
+    see(io.last());
+    see(io.last());
+    expect(h.loadMore).toHaveBeenCalledOnce();
+    finish(false);
   });
 
-  it('a changed row count arms a disarmed sentinel again', async () => {
-    const io = fakeObserver();
+  it('appended rows replace the observer: the old one is disconnected, exactly one stays live', async () => {
+    const io = fakeObservers();
     h.rows.set([item()]);
     more();
-    h.loadMore.mockResolvedValue(false);
+    h.loadMore.mockImplementation(async () => { h.rows.set([item(), item({ id: 'd2' })]); return true; });
     render(Drunk);
-    await io.cb([{ isIntersecting: true }]);
-    expect(io.observe).toHaveBeenCalledTimes(1);
-    h.rows.set([item(), item({ id: 'd2' })]);
-    await vi.waitFor(() => expect(io.observe).toHaveBeenCalledTimes(2));
+    const old = io.last();
+    see(old);
+    await vi.waitFor(() => expect(io.all).toHaveLength(2));
+    await Promise.resolve();
+    expect(old.live).toBe(false);
+    expect(io.live()).toEqual([io.last()]);
+    expect(io.last().observed).toBe(1);
+  });
+
+  it('after unmount no observer is live, and a late-resolving load does nothing more', async () => {
+    const io = fakeObservers();
+    h.rows.set([item()]);
+    more();
+    let finish!: (v: boolean) => void;
+    h.loadMore.mockReturnValue(new Promise<boolean>((r) => (finish = r)));
+    const { unmount } = render(Drunk);
+    const first = io.last();
+    see(first);
+    unmount();
+    expect(io.live()).toHaveLength(0);
+    finish(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    see(first); // a late entry from the dead observer
+    expect(h.loadMore).toHaveBeenCalledOnce();
+    expect(io.all).toHaveLength(1);
+    expect(io.live()).toHaveLength(0);
   });
 
   afterEach(() => vi.unstubAllGlobals());
