@@ -304,6 +304,71 @@ export const tools: ToolDef[] = [
       return { json: { url: `${ctx.env.uploadPageUrl}?t=${token}`, expires_in_minutes: 30 } };
     },
   },
+  {
+    name: "add_to_wishlist",
+    description:
+      "Put a wine on the household wishlist (wines we want to buy). Use find_wines first: pass wine_id for a wine already known, or `wine` with details for a new one (never both). Already wished wines are returned unchanged. Optional note, max 500 characters.",
+    input: {
+      wine_id: wineId.optional(),
+      wine: wineDetails.optional().describe("Details for a new wine (only when find_wines found no match)."),
+      note: z.string().optional().describe("Why, e.g. \"for Christmas dinner\"."),
+    },
+    run: async (ctx, i) => {
+      const saved = await call(ctx.db, "save_scan", { p_kind: "wish", p_wine_id: i.wine_id, p_wine: i.wine }) as Record<
+        string,
+        unknown
+      >;
+      if (i.note !== undefined) await call(ctx.db, "set_wish_note", { p_wish_id: saved.wish_id, p_note: i.note });
+      return { json: saved };
+    },
+  },
+  {
+    name: "list_wishlist",
+    description: "The open wishlist, newest first, with who added each wine, the note and how many bottles are in stock.",
+    input: {},
+    run: async (ctx) => ({ json: { wishes: await call(ctx.db, "list_wishes") } }),
+  },
+  {
+    name: "remove_from_wishlist",
+    description: "Take a wine off the wishlist (buying it with add_bottles closes its wish by itself).",
+    input: { wine_id: wineId },
+    run: async (ctx, i) => {
+      const wishes = (await call(ctx.db, "list_wishes") as { wish_id: string; wine_id: string }[] | null) ?? [];
+      const wish = wishes.find((w) => w.wine_id === i.wine_id);
+      if (!wish) throw new ToolError("wish_not_found");
+      return { json: await call(ctx.db, "remove_wish", { p_wish_id: wish.wish_id }) as Record<string, unknown> };
+    },
+  },
+  {
+    name: "log_tasting",
+    description:
+      "Record that the caller drank a wine somewhere else (a restaurant, a friend's home). Stock unchanged: use drink_bottle for a bottle from our own cellar. Use find_wines first: pass wine_id for a wine already known, or `wine` with details for a new one (never both). Add a rating or note afterwards with review_wine.",
+    input: {
+      wine_id: wineId.optional(),
+      wine: wineDetails.optional().describe("Details for a new wine (only when find_wines found no match)."),
+    },
+    run: async (ctx, i) => ({
+      json: await call(ctx.db, "save_scan", { p_kind: "tasting", p_wine_id: i.wine_id, p_wine: i.wine }) as Record<
+        string,
+        unknown
+      >,
+    }),
+  },
+  {
+    name: "list_drunk",
+    description:
+      "What the household has drunk, newest first: bottles from the cellar and tastings elsewhere, with who and the rating.",
+    input: { limit: z.number().int().min(1).max(100).optional() },
+    run: async (ctx, i) => ({ json: { drunk: await call(ctx.db, "list_drunk", { p_limit: i.limit }) } }),
+  },
+  {
+    name: "remove_tasting",
+    description: "Undo one of the caller's own tastings (from log_tasting) by its tasting_id. Stock is not involved.",
+    input: { tasting_id: z.string().min(1) },
+    run: async (ctx, i) => ({
+      json: await call(ctx.db, "undo_tasting", { p_tasting_id: i.tasting_id }) as Record<string, unknown>,
+    }),
+  },
 ];
 
 /** Build the card for a tool result. Never throws: a missing card only means a plainer view. */
@@ -350,8 +415,16 @@ async function buildCard(
   }
 }
 
+/** Tools that take either a known wine_id or the details of a new wine. */
+const ONE_OF_WINE = ["add_to_wishlist", "log_tasting"];
+
 export async function runTool(ctx: ToolCtx, tool: ToolDef, input: unknown): Promise<ToolResult> {
-  const parsed = z.object(tool.input).safeParse(input ?? {});
+  const shape = z.object(tool.input);
+  const parsed = (ONE_OF_WINE.includes(tool.name)
+    ? shape.refine((v) => (v.wine_id === undefined) !== (v.wine === undefined), {
+      message: "pass exactly one of wine_id and wine",
+    })
+    : shape).safeParse(input ?? {});
   if (!parsed.success) {
     const issues = parsed.error.issues.map((x) => `${x.path.join(".") || "input"}: ${x.message}`).join("; ");
     return { content: [{ type: "text", text: `Invalid input. ${issues}` }], isError: true };

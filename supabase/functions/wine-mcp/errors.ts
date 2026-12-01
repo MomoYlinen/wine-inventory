@@ -24,6 +24,10 @@ const MESSAGES: Record<string, string> = {
   no_image_found: "That page has no product photo. Try another page, or offer the upload link.",
   not_an_image: "That link isn't a JPEG, PNG, WebP or AVIF image. Try another page.",
   image_too_large: "That image is over 10 MB. Try another page.",
+  wish_not_found: "That wine is not on the wishlist (or the wish was already removed). Use list_wishlist to check.",
+  tasting_not_found: "No tasting with that id, or it is not yours or was already removed. Use list_drunk to find it.",
+  note_too_long: "The note is over 500 characters. Shorten it. Nothing was saved.",
+  invalid_kind: "Unknown kind of scan; it must be a wish or a tasting. Nothing was saved.",
   fetch_failed: "Couldn't load that page. Try another one, or offer the upload link.",
 };
 

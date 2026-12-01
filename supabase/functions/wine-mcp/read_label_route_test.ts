@@ -35,6 +35,8 @@ interface Opts {
   limit?: boolean;
   countError?: boolean;
   findError?: boolean;
+  matchError?: boolean;
+  match?: unknown;
   result?: LabelResult | "throw";
   verified?: boolean;
   key?: string | undefined;
@@ -54,6 +56,13 @@ function setup(o: Opts = {}) {
             : o.countError
             ? { data: null, error: { message: "boom", code: "57014" } }
             : { data: 1, error: null },
+        );
+      }
+      if (fn === "scan_match") {
+        return Promise.resolve(
+          o.matchError
+            ? { data: null, error: { message: "boom", code: "42P01" } }
+            : { data: o.match ?? null, error: null },
         );
       }
       if (o.findError) {
@@ -344,4 +353,53 @@ Deno.test("a read label passes the photo page and the label box on", async () =>
   const body = await r.json();
   assertEquals(body.photo_page_url, "https://producer.example/wine");
   assertEquals(body.label_box, { x: 0.2, y: 0.3, w: 0.5, h: 0.4 });
+});
+
+const READ = {
+  status: "read" as const,
+  wine: { ...WINE, vintage: 2020 },
+  price: null,
+  photoPageUrl: null,
+  labelBox: null,
+};
+
+Deno.test("a read label returns the exact match from scan_match, called with the read wine", async () => {
+  const match = {
+    wine_id: "w20",
+    in_stock: 2,
+    open_wish: true,
+    last_drunk_at: "2026-11-01T18:00:00Z",
+  };
+  const { call, calls } = setup({ result: READ, match });
+  const body = await (await call()).json();
+  assertEquals(body.match, match);
+  assertEquals(calls.rpc.map(([fn]) => fn), [
+    "count_label_read",
+    "find_wines",
+    "scan_match",
+  ]);
+  assertEquals(calls.rpc[2], ["scan_match", { p_wine: READ.wine }]);
+});
+
+Deno.test("no exact match is match: null", async () => {
+  const { call } = setup({ result: READ });
+  assertEquals((await (await call()).json()).match, null);
+});
+
+Deno.test("a scan_match failure answers match: null and logs only the code", async () => {
+  const { call } = setup({ result: READ, matchError: true });
+  const cap = captureErrors();
+  let r: Response;
+  try {
+    r = await call();
+  } finally {
+    cap.restore();
+  }
+  assertEquals(r.status, 200);
+  const body = await r.json();
+  assertEquals(body.match, null);
+  assertEquals(body.status, "read");
+  assertEquals(cap.lines.length, 1);
+  assert(cap.lines[0].includes("42P01"), cap.lines[0]);
+  assert(!cap.lines[0].includes("boom"), cap.lines[0]);
 });
