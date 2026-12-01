@@ -2,10 +2,10 @@ import { writable, type Readable } from 'svelte/store';
 import { AppError, errorText } from './errors';
 import { bottles } from './format';
 import { crop as realCrop, downscale as realDownscale } from './image';
-import type { Box, Candidate, RefPriceFields, ReadLabelResponse, WineDraft, WineType } from './types';
+import type { Box, Candidate, RefPriceFields, ReadLabelResponse, ScanMatch, WineDraft, WineType } from './types';
 import { typeToDb } from './wineTypes';
 
-export type Step = 'capture' | 'reading' | 'confirm' | 'duplicate' | 'failed' | 'saving';
+export type Step = 'capture' | 'reading' | 'confirm' | 'duplicate' | 'failed' | 'saving' | 'result' | 'quantity';
 export type Draft = Omit<WineDraft, 'color'> & { color: WineDraft['color'] | '' };
 
 export interface AddFlowState {
@@ -26,7 +26,13 @@ export interface AddFlowState {
   vintageText: string;
   vintageError: boolean;
   /** The screen a save in flight came from, so a failure can return to it. */
-  savingFrom: 'confirm' | 'duplicate';
+  savingFrom: 'confirm' | 'duplicate' | 'result' | 'quantity';
+  /** The cellar wine the scan matched exactly, or null. */
+  match: ScanMatch | null;
+  /** The Kellarista / Muualla question is open. */
+  drinkChoice: boolean;
+  /** A wine bought from its own page ("Ostettu"): the quantity step adds to it. */
+  buyWine: { wineId: string; title: string } | null;
 }
 
 export interface AddFlowDeps {
@@ -41,6 +47,12 @@ export interface AddFlowDeps {
     photoFromUrl(wineId: string, url: string): Promise<void>;
     undoLast(): Promise<unknown>;
     getWine(id: string): Promise<{ photoPath: string | null }>;
+    saveScan(
+      kind: 'wish' | 'tasting', target: { wineId: string } | { wine: WineDraft & Partial<RefPriceFields> },
+    ): Promise<{ wineId: string; id: string; createdWine: boolean }>;
+    removeWish(id: string): Promise<void>;
+    undoTasting(id: string): Promise<void>;
+    drinkBottle(id: string): Promise<{ eventId: string; inStock: number }>;
   };
   toast: { show(text: string, opts?: { undo?: () => void }): void };
   /** Shrinks the photo before it is read and uploaded. */
@@ -61,6 +73,7 @@ const emptyDraft = (): Draft => ({ producer: '', color: '' });
 const initial = (): AddFlowState => ({
   step: 'capture', draft: emptyDraft(), price: null, candidates: [], quantity: 1, manual: false, photo: null,
   photoPageUrl: null, labelBox: null, frameBox: null, error: null, vintageText: '', vintageError: false, savingFrom: 'confirm',
+  match: null, drinkChoice: false, buyWine: null,
 });
 
 const title = (w: { producer: string; name?: string }) => [w.producer, w.name].filter(Boolean).join(' ');
@@ -119,7 +132,7 @@ export function createAddFlow(deps: AddFlowDeps, cb: AddFlowCallbacks = {}) {
         draft, price: r.price, candidates: r.candidates, manual: false,
         photoPageUrl: r.photo_page_url ?? null, labelBox: r.label_box ?? null,
         vintageText: draft.vintage === undefined ? '' : String(draft.vintage), vintageError: false,
-        step: r.candidates.length > 0 ? 'duplicate' : 'confirm',
+        match: r.match ?? null, drinkChoice: false, buyWine: null, step: 'result',
       });
     } catch (e) {
       if (my === run) patch({ step: 'failed', error: messageOf(e) });
@@ -185,11 +198,11 @@ export function createAddFlow(deps: AddFlowDeps, cb: AddFlowCallbacks = {}) {
     return { ...(w as unknown as WineDraft), ...(s.price ?? {}) };
   }
 
-  function undoer(): () => void {
+  function undoer(undo: () => Promise<unknown> = () => api.undoLast()): () => void {
     return () => {
       void (async () => {
         try {
-          await api.undoLast();
+          await undo();
           cb.onUndone?.();
         } catch (e) {
           toast.show(errorText(e instanceof AppError ? e.code : ''));
@@ -222,6 +235,17 @@ export function createAddFlow(deps: AddFlowDeps, cb: AddFlowCallbacks = {}) {
   }
   const photoSource = () => ({ photo: s.photo, photoPageUrl: s.photoPageUrl, box: s.labelBox ?? s.frameBox });
 
+  /** Adding a bottle or a scan never replaces a photo: only a wine without one gets it. */
+  function attachIfEmpty(wineId: string, source: ReturnType<typeof photoSource>): Promise<void> {
+    return (async () => {
+      try {
+        const w = await api.getWine(wineId);
+        if (w.photoPath) return;
+      } catch { return; }
+      await attachPhoto(wineId, source);
+    })();
+  }
+
   async function save(): Promise<void> {
     if (s.step === 'saving' || !canSave(s)) return;
     const from = s.step === 'duplicate' ? 'duplicate' : 'confirm';
@@ -250,16 +274,100 @@ export function createAddFlow(deps: AddFlowDeps, cb: AddFlowCallbacks = {}) {
       await api.addBottles({ quantity: 1, wineId: c.wine_id });
       toast.show(`Lisätty ${bottles(1)}: ${title(c)}`, { undo: undoer() });
       cb.onSaved?.();
-      // Adding a bottle never replaces a photo: only a wine without one gets it.
-      attaching = (async () => {
-        try {
-          const w = await api.getWine(c.wine_id);
-          if (w.photoPath) return;
-        } catch { return; }
-        await attachPhoto(c.wine_id, source);
-      })();
+      attaching = attachIfEmpty(c.wine_id, source);
     } catch (e) {
       patch({ step: 'duplicate', error: messageOf(e) });
+      if (isNetwork(e)) cb.onUncertain?.();
+    }
+  }
+
+  /** A wish or a tasting from the result screen: one write, one toast with undo, then the flow closes. */
+  async function scanSave(kind: 'wish' | 'tasting'): Promise<void> {
+    if (s.step !== 'result') return;
+    const match = s.match;
+    const target = match ? { wineId: match.wineId } : { wine: wineToSend() };
+    const source = photoSource();
+    patch({ step: 'saving', savingFrom: 'result', drinkChoice: false, error: null });
+    try {
+      const r = await api.saveScan(kind, target);
+      toast.show(kind === 'wish' ? 'Lisätty toiveisiin' : 'Lisätty juotuihin', {
+        undo: undoer(() => (kind === 'wish' ? api.removeWish(r.id) : api.undoTasting(r.id))),
+      });
+      cb.onSaved?.();
+      attaching = r.createdWine ? attachPhoto(r.wineId, source) : attachIfEmpty(r.wineId, source);
+    } catch (e) {
+      patch({ step: 'result', error: messageOf(e) });
+      if (isNetwork(e)) cb.onUncertain?.();
+    }
+  }
+
+  const toWish = () => scanSave('wish');
+
+  function drank(): Promise<void> | void {
+    if (s.step !== 'result') return;
+    if (s.match && s.match.inStock > 0) return patch({ drinkChoice: true });
+    return scanSave('tasting');
+  }
+
+  async function drankFrom(where: 'cellar' | 'elsewhere'): Promise<void> {
+    if (s.step !== 'result' || !s.drinkChoice) return;
+    if (where === 'elsewhere') return scanSave('tasting');
+    const match = s.match;
+    if (!match) return;
+    patch({ step: 'saving', savingFrom: 'result', drinkChoice: false, error: null });
+    try {
+      await api.drinkBottle(match.wineId);
+      toast.show('Otettu kellarista', { undo: undoer() });
+      cb.onSaved?.();
+    } catch (e) {
+      patch({ step: 'result', error: messageOf(e) });
+      if (isNetwork(e)) cb.onUncertain?.();
+    }
+  }
+
+  const closeDrinkChoice = () => patch({ drinkChoice: false });
+
+  async function toCellar(): Promise<void> {
+    if (s.step !== 'result') return;
+    const match = s.match;
+    if (!match) return patch({ step: s.candidates.length > 0 ? 'duplicate' : 'confirm', error: null });
+    if (match.inStock === 0) return patch({ step: 'quantity', quantity: 1, error: null });
+    const source = photoSource();
+    const name = title(s.draft);
+    patch({ step: 'saving', savingFrom: 'result', error: null });
+    try {
+      await api.addBottles({ quantity: 1, wineId: match.wineId });
+      toast.show(`Lisätty ${bottles(1)}: ${name}`, { undo: undoer() });
+      cb.onSaved?.();
+      attaching = attachIfEmpty(match.wineId, source);
+    } catch (e) {
+      patch({ step: 'result', error: messageOf(e) });
+      if (isNetwork(e)) cb.onUncertain?.();
+    }
+  }
+
+  /** Straight to the quantity step for a wine from its own page ("Ostettu"). */
+  function buy(wine: { wineId: string; title: string }): void {
+    run++;
+    confirmNew = false;
+    store.set({ ...initial(), buyWine: wine, quantity: 1, step: 'quantity' });
+  }
+
+  async function saveQuantity(): Promise<void> {
+    if (s.step !== 'quantity') return;
+    const wineId = s.buyWine?.wineId ?? s.match?.wineId;
+    if (!wineId) return;
+    const name = s.buyWine?.title ?? title(s.draft);
+    const quantity = s.quantity;
+    const source = s.buyWine ? null : photoSource();
+    patch({ step: 'saving', savingFrom: 'quantity', error: null });
+    try {
+      await api.addBottles({ quantity, wineId });
+      toast.show(`Lisätty: ${name} · ${bottles(quantity)}`, { undo: undoer() });
+      cb.onSaved?.();
+      if (source) attaching = attachIfEmpty(wineId, source);
+    } catch (e) {
+      patch({ step: 'quantity', error: messageOf(e) });
       if (isNetwork(e)) cb.onUncertain?.();
     }
   }
@@ -267,6 +375,7 @@ export function createAddFlow(deps: AddFlowDeps, cb: AddFlowCallbacks = {}) {
   return {
     subscribe: store.subscribe as Readable<AddFlowState>['subscribe'],
     capture, retake, fillManually, setField, setVintage, setType, setQuantity, notSame, addToExisting, save, cancel,
+    toWish, drank, drankFrom, closeDrinkChoice, toCellar, buy, saveQuantity,
     /** Resolves when the background photo work started by the last save has finished. */
     settled: () => attaching,
   };
