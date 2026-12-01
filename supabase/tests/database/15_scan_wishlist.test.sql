@@ -1,6 +1,6 @@
 begin;
 \ir _helpers.psql
-select plan(75);
+select plan(83);
 
 create temp table ids (a uuid, b uuid, n uuid, w uuid, wish uuid, t uuid);
 grant select, update on ids to anon, authenticated, service_role;
@@ -229,6 +229,28 @@ select is((public.get_wine((select w from ids)))->'open_wish'->>'by', 'Alice', '
 select is(jsonb_array_length((public.get_wine((select w from ids)))->'tastings'), 1, 'and the live tastings');
 select is((public.get_wine((select w from ids)))->'tastings'->0->'mine', 'true'::jsonb, 'marking the caller''s own');
 select is((public.get_wine((select v from x where k = 'cellar')))->'open_wish', 'null'::jsonb, 'no wish shows as null');
+
+-- merging moves tastings and wishes
+select public.add_bottles(1, null, '{"producer":"Merge Target","color":"red","vintage":2018}'::jsonb, true);
+insert into x select 'mt', (select id from public.wines where producer = 'Merge Target');
+insert into x select 'md', (public.save_scan('wish', null, '{"producer":"Merge Dup","color":"red","vintage":2018}'::jsonb)->>'wine_id')::uuid;
+select public.save_scan('tasting', (select v from x where k = 'md'));
+select public.merge_wines((select v from x where k = 'md'), (select v from x where k = 'mt'));
+select is(jsonb_array_length((public.get_wine((select v from x where k = 'mt')))->'tastings'), 1, 'the duplicate''s tasting is on the target');
+select is((public.get_wine((select v from x where k = 'mt')))->'open_wish'->>'by', 'Alice', 'and so is its open wish');
+select is((select count(*)::int from public.list_wishes() where wine_id = (select v from x where k = 'mt')), 1, 'list_wishes lists it against the target');
+select is((select count(*)::int from public.list_wishes() where wine_id = (select v from x where k = 'md')), 0, 'not against the merged row');
+select is((select count(*)::int from public.list_drunk() where producer = 'Merge Target'), 1, 'list_drunk names the target');
+select is((select count(*)::int from public.list_drunk() where producer = 'Merge Dup'), 0, 'not the duplicate');
+
+-- both with an open wish: the target's stays the only open one
+insert into x select 'mt2', (public.save_scan('wish', null, '{"producer":"Merge Target Two","color":"red"}'::jsonb)->>'wine_id')::uuid;
+insert into x select 'md2', (public.save_scan('wish', null, '{"producer":"Merge Dup Two","color":"red"}'::jsonb)->>'wine_id')::uuid;
+select public.merge_wines((select v from x where k = 'md2'), (select v from x where k = 'mt2'));
+select is((select count(*)::int from public.wishes where wine_id = (select v from x where k = 'mt2') and closed_at is null), 1,
+  'exactly one open wish remains on the target');
+select is((select count(*)::int from public.wishes where wine_id = (select v from x where k = 'mt2') and closed_reason = 'removed'), 1,
+  'and the duplicate''s wish is closed as removed');
 
 -- a tasting-only wine is reused when bought
 select is((public.add_bottles(1, null, '{"producer":"Scan Taste","color":"white","vintage":2021}'::jsonb, true))->>'wine_id',

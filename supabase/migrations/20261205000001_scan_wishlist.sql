@@ -580,3 +580,46 @@ revoke all on function public.scan_match(jsonb) from public, anon;
 grant execute on function public.list_wishes() to authenticated;
 grant execute on function public.list_drunk(timestamptz, int) to authenticated;
 grant execute on function public.scan_match(jsonb) to authenticated;
+
+-- ---------------------------------------------------------------- merge_wines (+ tastings and wishes)
+-- As before, plus the duplicate's tastings and wishes move to the target. Grants are kept.
+create or replace function public.merge_wines(p_duplicate_id uuid, p_target_id uuid) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_member uuid := private.current_member_id();
+  v_count int;
+begin
+  if p_duplicate_id is null or p_target_id is null or p_duplicate_id = p_target_id then
+    raise exception 'invalid_merge' using errcode = 'P0001';
+  end if;
+  -- Lock both rows in a stable order.
+  perform 1 from public.wines where id in (p_duplicate_id, p_target_id) order by id for update;
+  select count(*) into v_count from public.wines where id in (p_duplicate_id, p_target_id);
+  if v_count < 2 then
+    raise exception 'wine_not_found' using errcode = 'P0001';
+  end if;
+  if exists (select 1 from public.wines where id in (p_duplicate_id, p_target_id) and merged_into is not null) then
+    raise exception 'invalid_merge' using errcode = 'P0001';
+  end if;
+
+  update public.events set wine_id = p_target_id where wine_id = p_duplicate_id;
+  update public.reviews r set wine_id = p_target_id
+  where r.wine_id = p_duplicate_id
+    and (r.event_id is not null
+         or not exists (select 1 from public.reviews t
+                        where t.wine_id = p_target_id and t.member_id = r.member_id and t.event_id is null));
+  -- Tastings and wishes follow the wine; one open wish per wine, so the duplicate's open wish yields.
+  update public.tastings set wine_id = p_target_id where wine_id = p_duplicate_id;
+  update public.wishes set closed_at = now(), closed_by = v_member, closed_reason = 'removed'
+  where wine_id = p_duplicate_id and closed_at is null
+    and exists (select 1 from public.wishes o where o.wine_id = p_target_id and o.closed_at is null);
+  update public.wishes set wine_id = p_target_id where wine_id = p_duplicate_id;
+  update public.wines t set label_photo_path = d.label_photo_path, label_photo_kind = d.label_photo_kind
+  from public.wines d
+  where t.id = p_target_id and d.id = p_duplicate_id and t.label_photo_path is null;
+  update public.wines set merged_into = p_target_id where id = p_duplicate_id;
+  insert into public.wine_edits (wine_id, member_id, field, old_value, new_value)
+  values (p_duplicate_id, v_member, 'merged_into', 'null'::jsonb, to_jsonb(p_target_id));
+
+  return jsonb_build_object('target_id', p_target_id, 'in_stock', private.stock_of(p_target_id));
+end $$;
