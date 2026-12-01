@@ -14,6 +14,9 @@ async function login(page: Page, base = '') {
   await expect(page.getByRole('heading', { name: 'Tänään' })).toBeVisible();
 }
 
+/** On the scan result of a wine that is new to the household: on to the add form. */
+const toForm = (page: Page) => page.getByRole('button', { name: 'Lisää kellariin', exact: true }).click();
+
 const tab = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).last();
 
 /** A Supabase client signed in as the throwaway member, for checking the database directly. */
@@ -205,9 +208,11 @@ test.describe('signed in', () => {
       wine: { producer, name: 'Testiviini', vintage: 2021, color: 'red', country: 'Italia', region: 'Piemonte' },
       price: null,
       candidates: [],
+      match: null,
     });
-    await page.getByRole('button', { name: /Lisää viini/ }).click();
+    await page.getByRole('button', { name: /Kuvaa pullo/ }).click();
     await page.locator('input[type=file]').last().setInputFiles(env('E2E_JPEG'));
+    await toForm(page);
     await expect(page.getByRole('heading', { name: 'Uusi viini' })).toBeVisible();
     await expect(page.getByLabel('Tuottaja')).toHaveValue(producer);
     await page.getByRole('button', { name: 'Enemmän' }).click();
@@ -242,6 +247,7 @@ test.describe('signed in', () => {
       wine: { producer, name: 'Kuvaviini', vintage, color: 'white' },
       price: null,
       candidates: [],
+      match: null,
       photo_page_url: 'https://producer.example/kuvaviini',
       label_box: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 },
     });
@@ -252,8 +258,9 @@ test.describe('signed in', () => {
       await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"ok":true}' });
     });
     await page.route('**/functions/v1/wine-mcp/upload**', async (route) => { uploads++; await route.abort(); });
-    await page.getByRole('button', { name: /Lisää viini/ }).click();
+    await page.getByRole('button', { name: /Kuvaa pullo/ }).click();
     await page.locator('input[type=file]').last().setInputFiles(env('E2E_JPEG'));
+    await toForm(page);
     await expect(page.getByRole('heading', { name: 'Uusi viini' })).toBeVisible();
     await page.getByRole('button', { name: 'Lisää 1 pullo kellariin' }).click();
     await expect.poll(() => asked.url).toBe('https://producer.example/kuvaviini');
@@ -283,6 +290,7 @@ test.describe('signed in', () => {
       wine: { producer, name: 'Etikettiviini', vintage, color: 'red' },
       price: null,
       candidates: [],
+      match: null,
       photo_page_url: 'https://producer.example/etikettiviini',
       label_box: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 },
     });
@@ -293,8 +301,9 @@ test.describe('signed in', () => {
       await slow;
       await route.fulfill({ status: 502, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"error":"Kuvaa ei voitu hakea."}' });
     });
-    await page.getByRole('button', { name: /Lisää viini/ }).click();
+    await page.getByRole('button', { name: /Kuvaa pullo/ }).click();
     await page.locator('input[type=file]').last().setInputFiles(env('E2E_JPEG'));
+    await toForm(page);
     await expect(page.getByRole('heading', { name: 'Uusi viini' })).toBeVisible();
     await page.getByRole('button', { name: 'Lisää 1 pullo kellariin' }).click();
 
@@ -592,12 +601,142 @@ test.describe('signed in', () => {
 
   test('(f) an unreadable label offers the manual form', async ({ page }) => {
     await mockRead(page, { status: 'unreadable' });
-    await page.getByRole('button', { name: /Lisää viini/ }).click();
+    await page.getByRole('button', { name: /Kuvaa pullo/ }).click();
     await page.locator('input[type=file]').last().setInputFiles(env('E2E_JPEG'));
     await expect(page.getByRole('heading', { name: 'Etikettiä ei tunnistettu' })).toBeVisible();
     await page.getByRole('button', { name: 'Täytä tiedot itse' }).click();
     await expect(page.getByRole('heading', { name: 'Uusi viini' })).toBeVisible();
     await expect(page.getByLabel('Tuottaja')).toBeVisible();
+  });
+
+  /** A scan of `wine` whose reader answer carries `match`: Tänään, Kuvaa pullo, the photo, the result screen. */
+  async function scan(page: Page, wine: Record<string, unknown>, match: unknown = null) {
+    await mockRead(page, { status: 'read', wine, price: null, candidates: [], match });
+    await page.getByRole('button', { name: /Kuvaa pullo/ }).click();
+    await page.locator('input[type=file]').last().setInputFiles(env('E2E_JPEG'));
+  }
+
+  /** A producer name of its own, and a vintage no leftover wine shares. */
+  async function freshWine(info: { project: { name: string } }, tag: string) {
+    const producer = `E2E${env('E2E_RUN_ID')} ${tag} ${info.project.name} ${Math.random().toString(16).slice(2, 8)}`;
+    const vintage = await freeVintage(producer, 'Toiveviini');
+    return { producer, name: 'Toiveviini', vintage, color: 'red', country: 'Italia', region: 'Piemonte' };
+  }
+
+  const segment = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+  const toast = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
+  const row = (page: Page, producer: string) => page.getByRole('button').filter({ hasText: producer });
+
+  async function seededMatch(producer: string) {
+    const c = await db();
+    const { data } = await c.rpc('list_wines');
+    const w = (data as { wine_id: string; producer: string; in_stock: number }[]).find((x) => x.producer === producer)!;
+    return { wine_id: w.wine_id, in_stock: w.in_stock, open_wish: false, last_drunk_at: null };
+  }
+
+  test('(ab) a scanned wine goes to Toiveet, is bought, and moves to Kellarissa', async ({ page }, info) => {
+    const wine = await freshWine(info, 'Toive');
+    try {
+      await scan(page, wine);
+      await expect(page.getByText('Ei kellarissa')).toBeVisible();
+      await page.getByRole('button', { name: 'Toiveisiin' }).click();
+      await expect(toast(page, 'Lisätty toiveisiin')).toBeVisible();
+
+      await tab(page, 'Kellari').click();
+      await segment(page, 'Toiveet').click();
+      await expect(row(page, wine.producer)).toBeVisible();
+      await row(page, wine.producer).click();
+      await page.getByRole('button', { name: 'Ostettu – lisää kellariin' }).click();
+      await page.getByRole('button', { name: 'Enemmän' }).click();
+      await page.getByRole('button', { name: 'Lisää 2 pulloa kellariin' }).click();
+
+      await tab(page, 'Kellari').click();
+      await segment(page, 'Kellarissa').click();
+      await expect(tile(page, wine.producer)).toBeVisible();
+      await expect(tile(page, wine.producer).locator('.count')).toHaveText('2 pulloa');
+      await segment(page, 'Toiveet').click();
+      await expect(page.getByText(wine.producer)).toHaveCount(0);
+    } finally {
+      await undoAdd(wine.producer);
+    }
+  });
+
+  test('(ac) a scanned wine is drunk elsewhere and shows in Juodut; Kumoa removes it', async ({ page }, info) => {
+    const kept = await freshWine(info, 'Muualla');
+    await scan(page, kept);
+    await page.getByRole('button', { name: 'Joimme tämän' }).click();
+    await expect(toast(page, 'Lisätty juotuihin')).toBeVisible();
+    await tab(page, 'Kellari').click();
+    await segment(page, 'Juodut').click();
+    await expect(row(page, kept.producer)).toBeVisible();
+    await expect(row(page, kept.producer).locator('.tag')).toHaveText('Muualla');
+
+    const undone = await freshWine(info, 'Kumottu');
+    await tab(page, 'Tänään').click();
+    await scan(page, undone);
+    await page.getByRole('button', { name: 'Joimme tämän' }).click();
+    await toast(page, 'Lisätty juotuihin').getByRole('button', { name: 'Kumoa' }).click();
+    await tab(page, 'Kellari').click();
+    await segment(page, 'Juodut').click();
+    await expect(row(page, kept.producer)).toBeVisible();
+    await expect(row(page, undone.producer)).toHaveCount(0);
+  });
+
+  test('(ad) a wine from the cellar: Joimme tämän asks where, and Kellarista takes one bottle', async ({ page }) => {
+    const match = await seededMatch(env('E2E_RED'));
+    const c = await db();
+    try {
+      await scan(page, { producer: env('E2E_RED'), name: 'Rouge', vintage: 2019, color: 'red' }, match);
+      await expect(page.getByText(`Kellarissa ${match.in_stock === 1 ? '1 pullo' : `${match.in_stock} pulloa`}`)).toBeVisible();
+      await page.getByRole('button', { name: 'Joimme tämän' }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Kellarista' }).click();
+      await expect(toast(page, 'Otettu kellarista')).toBeVisible();
+
+      await expect.poll(async () => {
+        const { data } = await c.rpc('list_wines');
+        return (data as { producer: string; in_stock: number }[]).find((w) => w.producer === env('E2E_RED'))?.in_stock;
+      }).toBe(match.in_stock - 1);
+      await tab(page, 'Kellari').click();
+      await segment(page, 'Juodut').click();
+      await expect(row(page, env('E2E_RED')).first()).toBeVisible();
+      await expect(row(page, env('E2E_RED')).first().locator('.tag')).toHaveText('Kellarista');
+    } finally {
+      const { data } = await c.rpc('list_wines');
+      const now = (data as { producer: string; in_stock: number }[]).find((w) => w.producer === env('E2E_RED'))?.in_stock;
+      if (now === match.in_stock - 1) {
+        const r = await c.rpc('undo_last');
+        if (r.error) throw r.error;
+      }
+    }
+  });
+
+  test('(ag) "Avaa viinin sivu" opens the matched wine, and back returns to Tänään without the add modal', async ({ page }) => {
+    const match = await seededMatch(env('E2E_RED'));
+    await scan(page, { producer: env('E2E_RED'), name: 'Rouge', vintage: 2019, color: 'red' }, match);
+    await page.getByRole('button', { name: /Avaa viinin sivu/ }).click();
+    await expect(page.getByRole('heading', { name: /Rouge/ })).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole('heading', { name: 'Tänään' })).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('(ae) Toiveet and Juodut: no horizontal scroll and no English UI words', async ({ page }, info) => {
+    const wine = await freshWine(info, 'Näkymä');
+    await scan(page, wine);
+    await page.getByRole('button', { name: 'Toiveisiin' }).click();
+    await expect(toast(page, 'Lisätty toiveisiin')).toBeVisible();
+    const check = async () => {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      const text = await page.evaluate(() => document.body.innerText);
+      for (const w of FORBIDDEN) expect(text, `"${w}" on screen`).not.toMatch(new RegExp(`\\b${w}\\b`));
+    };
+    await tab(page, 'Kellari').click();
+    await segment(page, 'Toiveet').click();
+    await expect(row(page, wine.producer)).toBeVisible();
+    await check();
+    await segment(page, 'Juodut').click();
+    await expect(segment(page, 'Juodut')).toHaveAttribute('aria-current', 'page');
+    await check();
   });
 
   test('(k) no horizontal scroll on Tänään, Kellari and a wine page', async ({ page }) => {
@@ -638,7 +777,7 @@ test('(g) offline: the list still shows with the banner and adding is blocked', 
   await expect(page.getByText('Ei yhteyttä – näytetään viimeksi haetut tiedot')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Kellari', level: 1 })).toBeVisible();
   await page.getByRole('button', { name: 'Tänään', exact: true }).last().click();
-  await page.getByRole('button', { name: /Lisää viini/ }).click();
+  await page.getByRole('button', { name: /Kuvaa pullo/ }).click();
   await expect(page.getByText('Lisääminen vaatii yhteyden.')).toBeVisible();
 });
 
