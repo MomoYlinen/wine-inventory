@@ -444,3 +444,139 @@ end $$;
 
 
 -- create or replace keeps the existing grants of these four functions.
+
+-- ---------------------------------------------------------------- read RPCs
+
+create or replace function public.list_wishes()
+returns table (wish_id uuid, wine_id uuid, producer text, name text, vintage int, color text, region text,
+               label_photo_path text, label_photo_kind text, ref_price numeric, ref_price_source text,
+               ref_price_url text, note text, added_by text, created_at timestamptz, in_stock int)
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform private.current_member_id();
+  return query
+    select s.id, w.id, w.producer, w.name, w.vintage, w.color, w.region, w.label_photo_path, w.label_photo_kind,
+           w.ref_price, w.ref_price_source, w.ref_price_url, s.note, m.name, s.created_at,
+           private.stock_of(w.id)
+    from public.wishes s
+    join public.wines w on w.id = s.wine_id
+    join public.members m on m.id = s.member_id
+    where s.closed_at is null
+    order by s.created_at desc, s.id desc;
+end $$;
+
+create or replace function public.list_drunk(p_before timestamptz default null, p_limit int default 50)
+returns table (kind text, id uuid, wine_id uuid, producer text, name text, vintage int, color text,
+               label_photo_path text, label_photo_kind text, drunk_at timestamptz, member_name text,
+               rating smallint, mine boolean)
+language plpgsql stable security definer set search_path = '' as $$
+declare v_member uuid := private.current_member_id();
+begin
+  return query
+    select d.kind, d.id, w.id, w.producer, w.name, w.vintage, w.color, w.label_photo_path, w.label_photo_kind,
+           d.drunk_at, m.name, d.rating, d.member_id = v_member
+    from (
+      select 'cellar'::text as kind, e.id, e.wine_id, e.member_id, e.occurred_at as drunk_at,
+             coalesce(
+               (select r.rating from public.reviews r where r.event_id = e.id and r.member_id = e.member_id),
+               (select r.rating from public.reviews r
+                 where r.wine_id = e.wine_id and r.member_id = e.member_id and r.event_id is null)) as rating
+      from public.events e
+      where e.type = 'consume' and e.undone_at is null
+      union all
+      select 'elsewhere'::text, t.id, t.wine_id, t.member_id, t.drunk_at,
+             (select r.rating from public.reviews r
+               where r.wine_id = t.wine_id and r.member_id = t.member_id and r.event_id is null)
+      from public.tastings t
+      where t.undone_at is null
+    ) d
+    join public.wines w on w.id = d.wine_id
+    join public.members m on m.id = d.member_id
+    where d.drunk_at < coalesce(p_before, 'infinity'::timestamptz)
+    order by d.drunk_at desc, d.id desc
+    limit greatest(1, least(coalesce(p_limit, 50), 100));
+end $$;
+
+create or replace function public.scan_match(p_wine jsonb) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_wine_id uuid;
+begin
+  perform private.current_member_id();
+  if p_wine is null or jsonb_typeof(p_wine) <> 'object' or private.blank(p_wine->>'producer') then
+    return null;
+  end if;
+  select id into v_wine_id from public.wines
+  where merged_into is null
+    and identity_key = private.norm(trim(p_wine->>'producer')) || '|'
+                       || private.norm(trim(coalesce(p_wine->>'name', ''))) || '|'
+                       || coalesce((p_wine->>'vintage')::int::text, 'NV');
+  if v_wine_id is null then
+    return null;
+  end if;
+  return jsonb_build_object(
+    'wine_id', v_wine_id,
+    'in_stock', private.stock_of(v_wine_id),
+    'open_wish', exists (select 1 from public.wishes where wine_id = v_wine_id and closed_at is null),
+    'last_drunk_at', greatest(
+      (select max(e.occurred_at) from public.events e
+        where e.wine_id = v_wine_id and e.type = 'consume' and e.undone_at is null),
+      (select max(t.drunk_at) from public.tastings t where t.wine_id = v_wine_id and t.undone_at is null)));
+end $$;
+
+create or replace function public.get_wine(p_wine_id uuid) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_wine public.wines;
+  v_member uuid := private.current_member_id();
+begin
+  select * into v_wine from public.wines where id = p_wine_id;
+  if not found then
+    raise exception 'wine_not_found' using errcode = 'P0001';
+  end if;
+  return jsonb_build_object(
+    'wine', to_jsonb(v_wine) - 'identity_key',
+    'in_stock', private.stock_of(p_wine_id),
+    'merged_into', v_wine.merged_into,
+    'events', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'id', e.id, 'type', e.type, 'qty_delta', e.qty_delta, 'price', e.price, 'currency', e.currency,
+               'store', e.store, 'note', e.note, 'occurred_at', e.occurred_at, 'by', m.name,
+               'undone', e.undone_at is not null)
+             order by e.created_at desc, e.id desc)
+      from public.events e join public.members m on m.id = e.member_id
+      where e.wine_id = p_wine_id), '[]'::jsonb),
+    'reviews', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'id', r.id, 'by', m.name, 'rating', r.rating, 'note', r.note, 'event_id', r.event_id,
+               'created_at', r.created_at)
+             order by r.created_at desc, r.id desc)
+      from public.reviews r
+      join public.members m on m.id = r.member_id
+      left join public.events e on e.id = r.event_id
+      where r.wine_id = p_wine_id and (r.event_id is null or e.undone_at is null)), '[]'::jsonb),
+    'edits', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'field', x.field, 'old', x.old_value, 'new', x.new_value, 'by', m.name, 'at', x.created_at)
+             order by x.created_at desc, x.id desc)
+      from public.wine_edits x join public.members m on m.id = x.member_id
+      where x.wine_id = p_wine_id), '[]'::jsonb),
+    'open_wish', (
+      select jsonb_build_object('id', s.id, 'by', m.name, 'note', s.note, 'created_at', s.created_at)
+      from public.wishes s join public.members m on m.id = s.member_id
+      where s.wine_id = p_wine_id and s.closed_at is null),
+    'tastings', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'id', t.id, 'by', m.name, 'drunk_at', t.drunk_at, 'mine', t.member_id = v_member)
+             order by t.drunk_at desc, t.id desc)
+      from public.tastings t join public.members m on m.id = t.member_id
+      where t.wine_id = p_wine_id and t.undone_at is null), '[]'::jsonb)
+  );
+end $$;
+
+revoke all on function public.list_wishes() from public, anon;
+revoke all on function public.list_drunk(timestamptz, int) from public, anon;
+revoke all on function public.scan_match(jsonb) from public, anon;
+grant execute on function public.list_wishes() to authenticated;
+grant execute on function public.list_drunk(timestamptz, int) to authenticated;
+grant execute on function public.scan_match(jsonb) to authenticated;

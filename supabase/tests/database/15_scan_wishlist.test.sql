@@ -1,6 +1,6 @@
 begin;
 \ir _helpers.psql
-select plan(55);
+select plan(75);
 
 create temp table ids (a uuid, b uuid, n uuid, w uuid, wish uuid, t uuid);
 grant select, update on ids to anon, authenticated, service_role;
@@ -146,6 +146,93 @@ select isnt((select closed_at from public.wishes where id = (select wish from id
   'undo does not reopen a wish while another is open');
 select is((select count(*)::int from public.wishes where wine_id = (select w from ids) and closed_at is null), 1,
   'one open wish per wine');
+
+-- a wish-only wine that was bought and then undone stays out of the cellar list
+select is((select count(*)::int from public.list_wines(true) where wine_id = (select w from ids)), 0,
+  'a wish-only wine whose purchases were all undone is not in list_wines(true)');
+
+-- ---------------------------------------------------------------- read RPCs
+create temp table x (k text primary key, v uuid);
+grant select, insert, update on x to anon, authenticated, service_role;
+
+-- list_wishes
+insert into x select 'gone', (public.save_scan('wish', null, '{"producer":"Gone Wish","color":"white"}'::jsonb)->>'wine_id')::uuid;
+select public.remove_wish((select (public.save_scan('wish', (select v from x where k = 'gone'))->>'wish_id')::uuid));
+insert into x select 'newer', (public.save_scan('wish', null, '{"producer":"Newer Wish","color":"red"}'::jsonb)->>'wine_id')::uuid;
+select tests.act_as_postgres();
+update public.wishes set created_at = now() + interval '1 hour' where wine_id = (select v from x where k = 'newer');
+select tests.act_as((select b from ids));
+select is((select added_by from public.list_wishes() where wine_id = (select w from ids)), 'Alice',
+  'list_wishes names who added the wish');
+select is((select count(*)::int from public.list_wishes() where wine_id = (select v from x where k = 'gone')), 0,
+  'a removed wish is not listed');
+select is((select wine_id from public.list_wishes() limit 1), (select v from x where k = 'newer'),
+  'list_wishes is newest first');
+
+-- list_drunk
+select tests.act_as((select a from ids));
+select public.add_bottles(5, null, '{"producer":"Drunk Cellar","color":"red","vintage":2019}'::jsonb, true);
+insert into x select 'cellar', (select id from public.wines where producer = 'Drunk Cellar');
+insert into x select 'e1', (public.drink_bottle((select v from x where k = 'cellar'), 4)->>'event_id')::uuid;
+select tests.act_as((select b from ids));
+insert into x select 'e2', (public.drink_bottle((select v from x where k = 'cellar'), 2)->>'event_id')::uuid;
+select tests.act_as((select a from ids));
+insert into x select 'e3', (public.drink_bottle((select v from x where k = 'cellar'))->>'event_id')::uuid;
+insert into x select 'e4', (public.drink_bottle((select v from x where k = 'cellar'))->>'event_id')::uuid;
+select public.undo_last();
+insert into x select 'ta', (select id from public.tastings where wine_id = (select id from public.wines where producer = 'Scan Taste'));
+select tests.act_as((select b from ids));
+insert into x select 'tb', (public.save_scan('tasting', (select id from public.wines where producer = 'Scan Taste'))->>'tasting_id')::uuid;
+select tests.act_as((select a from ids));
+insert into x select 'tu', (public.save_scan('tasting', (select id from public.wines where producer = 'Scan Taste'))->>'tasting_id')::uuid;
+select public.undo_tasting((select v from x where k = 'tu'));
+select tests.act_as_postgres();
+update public.events set occurred_at = now() - interval '5 days' where id = (select v from x where k = 'e1');
+update public.events set occurred_at = now() - interval '4 days' where id = (select v from x where k = 'e2');
+update public.events set occurred_at = now() - interval '3 days' where id in (select v from x where k in ('e3', 'e4'));
+update public.tastings set drunk_at = now() - interval '2 days' where id = (select v from x where k = 'ta');
+update public.tastings set drunk_at = now() - interval '1 day' where id = (select v from x where k = 'tb');
+insert into public.reviews (wine_id, member_id, event_id, rating)
+  values ((select v from x where k = 'cellar'), (select a from ids), null, 3);
+insert into public.reviews (wine_id, member_id, event_id, rating)
+  values ((select id from public.wines where producer = 'Scan Taste'), (select b from ids), null, 5);
+select tests.act_as((select a from ids));
+select is((select array_agg(kind) from public.list_drunk() where producer in ('Drunk Cellar', 'Scan Taste')),
+  array['elsewhere', 'elsewhere', 'cellar', 'cellar', 'cellar'],
+  'list_drunk gives tastings as elsewhere and consumed bottles as cellar');
+select is((select array_agg(rating) from public.list_drunk() where producer in ('Drunk Cellar', 'Scan Taste')),
+  array[5, null, 3, 2, 4]::smallint[],
+  'the rating is the drinker''s: event review, else their general review, else null');
+select is((select array_agg(mine) from public.list_drunk() where producer in ('Drunk Cellar', 'Scan Taste')),
+  array[false, true, true, false, true],
+  'mine is true only for the caller');
+select is((select count(*)::int from public.list_drunk() where id in (select v from x where k in ('e4', 'tu'))), 0,
+  'undone consumes and tastings are left out');
+select is((select count(*)::int from public.list_drunk(now() - interval '3.5 days')), 2,
+  'p_before keeps only older rows');
+select is((select id from public.list_drunk(now() - interval '3.5 days', 1)), (select v from x where k = 'e2'),
+  'p_limit pages, newest first');
+select is((select id from public.list_drunk() where producer = 'Scan Taste' limit 1), (select v from x where k = 'tb'),
+  'the newest tasting comes first');
+
+-- scan_match
+select is((public.scan_match('{"producer":"Scan Wine","color":"red","vintage":2022}'::jsonb))->>'wine_id',
+  (select w::text from ids), 'scan_match finds the wine by identity');
+select is((public.scan_match('{"producer":"Scan Wine","color":"red","vintage":2022}'::jsonb))->'open_wish', 'true'::jsonb,
+  'and reports the open wish');
+select is(((public.scan_match('{"producer":"Scan Wine","color":"red","vintage":2022}'::jsonb))->>'last_drunk_at')::timestamptz, now(),
+  'and the latest tasting as last_drunk_at');
+select is(public.scan_match('{"producer":"Scan Wine","color":"red","vintage":2021}'::jsonb), null, 'another vintage is no match');
+
+-- get_wine
+select is((public.get_wine((select w from ids)))->'open_wish'->>'by', 'Alice', 'get_wine shows the open wish');
+select is(jsonb_array_length((public.get_wine((select w from ids)))->'tastings'), 1, 'and the live tastings');
+select is((public.get_wine((select w from ids)))->'tastings'->0->'mine', 'true'::jsonb, 'marking the caller''s own');
+select is((public.get_wine((select v from x where k = 'cellar')))->'open_wish', 'null'::jsonb, 'no wish shows as null');
+
+-- a tasting-only wine is reused when bought
+select is((public.add_bottles(1, null, '{"producer":"Scan Taste","color":"white","vintage":2021}'::jsonb, true))->>'wine_id',
+  (select id::text from public.wines where producer = 'Scan Taste'), 'buying a tasting-only wine reuses its row');
 
 select * from finish();
 rollback;
