@@ -1,6 +1,6 @@
 begin;
 \ir _helpers.psql
-select plan(83);
+select plan(92);
 
 create temp table ids (a uuid, b uuid, n uuid, w uuid, wish uuid, t uuid);
 grant select, update on ids to anon, authenticated, service_role;
@@ -255,6 +255,31 @@ select is((select count(*)::int from public.wishes where wine_id = (select v fro
 -- a tasting-only wine is reused when bought
 select is((public.add_bottles(1, null, '{"producer":"Scan Taste","color":"white","vintage":2021}'::jsonb, true))->>'wine_id',
   (select id::text from public.wines where producer = 'Scan Taste'), 'buying a tasting-only wine reuses its row');
+
+-- notes on scans
+insert into x select 'nw', (public.save_scan('wish', null, '{"producer":"Note Wish","color":"red"}'::jsonb, '  for Christmas  ')->>'wine_id')::uuid;
+select is((select note from public.wishes where wine_id = (select v from x where k = 'nw') and closed_at is null), 'for Christmas',
+  'a new wish stores the trimmed note');
+select public.save_scan('wish', (select v from x where k = 'nw'));
+select is((select note from public.wishes where wine_id = (select v from x where k = 'nw') and closed_at is null), 'for Christmas',
+  'an open wish keeps its note when no note is passed');
+select public.save_scan('wish', (select v from x where k = 'nw'), null, '   ');
+select is((select note from public.wishes where wine_id = (select v from x where k = 'nw') and closed_at is null), 'for Christmas',
+  'a blank note does not replace it');
+select public.save_scan('wish', (select v from x where k = 'nw'), null, 'for New Year');
+select is((select note from public.wishes where wine_id = (select v from x where k = 'nw') and closed_at is null), 'for New Year',
+  'a new note replaces the open wish note');
+select is((select count(*)::int from public.wishes where wine_id = (select v from x where k = 'nw')), 1, 'still one wish row');
+select public.save_scan('tasting', (select v from x where k = 'nw'), null, 'at Chez Louis');
+select is((select note from public.tastings where wine_id = (select v from x where k = 'nw') and note is not null), 'at Chez Louis',
+  'a tasting stores its note');
+select public.save_scan('tasting', (select v from x where k = 'nw'), null, '');
+select is((select count(*)::int from public.tastings where wine_id = (select v from x where k = 'nw') and note is null), 1,
+  'a blank tasting note is stored as null');
+select throws_ok($$ select public.save_scan('wish', (select v from x where k = 'nw'), null, repeat('a', 501)) $$,
+  'P0001', 'note_too_long', 'a note over 500 characters is refused (wish)');
+select throws_ok($$ select public.save_scan('tasting', (select v from x where k = 'nw'), null, repeat('a', 501)) $$,
+  'P0001', 'note_too_long', 'a note over 500 characters is refused (tasting)');
 
 select * from finish();
 rollback;

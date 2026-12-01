@@ -54,11 +54,13 @@ revoke all on function private.has_stock_events(uuid) from public;
 create or replace function public.save_scan(
   p_kind text,
   p_wine_id uuid default null,
-  p_wine jsonb default null
+  p_wine jsonb default null,
+  p_note text default null
 ) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
   v_member uuid := private.current_member_id();
+  v_note text := case when private.blank(p_note) then null else trim(p_note) end;
   v_allowed text[] := array['producer', 'name', 'vintage', 'color', 'country', 'region', 'appellation',
                             'grapes', 'abv', 'style', 'drink_from', 'drink_until', 'pairings', 'description',
                             'ref_price', 'ref_price_currency', 'ref_price_source', 'ref_price_url',
@@ -71,6 +73,9 @@ declare
 begin
   if p_kind is null or p_kind not in ('wish', 'tasting') then
     raise exception 'invalid_kind' using errcode = 'P0001';
+  end if;
+  if char_length(v_note) > 500 then
+    raise exception 'note_too_long' using errcode = 'P0001';
   end if;
 
   if v_wine is null then
@@ -134,15 +139,20 @@ begin
     select id into v_row from public.wishes where wine_id = v_wine and closed_at is null;
     if v_row is null then
       begin
-        insert into public.wishes (wine_id, member_id) values (v_wine, v_member) returning id into v_row;
+        insert into public.wishes (wine_id, member_id, note) values (v_wine, v_member, v_note) returning id into v_row;
       exception when unique_violation then
         select id into v_row from public.wishes where wine_id = v_wine and closed_at is null;
+        if v_note is not null then
+          update public.wishes set note = v_note where id = v_row;
+        end if;
       end;
+    elsif v_note is not null then
+      update public.wishes set note = v_note where id = v_row;
     end if;
     return jsonb_build_object('wine_id', v_wine, 'wish_id', v_row, 'created_wine', v_created);
   end if;
 
-  insert into public.tastings (wine_id, member_id) values (v_wine, v_member) returning id into v_row;
+  insert into public.tastings (wine_id, member_id, note) values (v_wine, v_member, v_note) returning id into v_row;
   return jsonb_build_object('wine_id', v_wine, 'tasting_id', v_row, 'created_wine', v_created);
 end $$;
 
@@ -218,12 +228,12 @@ end $$;
 
 -- ---------------------------------------------------------------- grants
 
-revoke all on function public.save_scan(text, uuid, jsonb) from public, anon;
+revoke all on function public.save_scan(text, uuid, jsonb, text) from public, anon;
 revoke all on function public.remove_wish(uuid) from public, anon;
 revoke all on function public.reopen_wish(uuid) from public, anon;
 revoke all on function public.set_wish_note(uuid, text) from public, anon;
 revoke all on function public.undo_tasting(uuid) from public, anon;
-grant execute on function public.save_scan(text, uuid, jsonb) to authenticated;
+grant execute on function public.save_scan(text, uuid, jsonb, text) to authenticated;
 grant execute on function public.remove_wish(uuid) to authenticated;
 grant execute on function public.reopen_wish(uuid) to authenticated;
 grant execute on function public.set_wish_note(uuid, text) to authenticated;

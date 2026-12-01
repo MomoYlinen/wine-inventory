@@ -349,21 +349,20 @@ Deno.test("a failing card lookup never fails the tool", async () => {
   assertEquals(r.isError, undefined);
 });
 
-Deno.test("add_to_wishlist saves a wish for a wine id, without a note call", async () => {
+Deno.test("add_to_wishlist saves a wish for a wine id", async () => {
   const { ctx, db } = ctxWith(ok({ wine_id: "w1", wish_id: "s1", created_wine: false }));
   const r = await runTool(ctx, tool("add_to_wishlist"), { wine_id: "w1" });
   assert(!r.isError);
   assertEquals(db.calls, [{ fn: "save_scan", args: { p_kind: "wish", p_wine_id: "w1" } }]);
 });
 
-Deno.test("add_to_wishlist with a new wine and a note saves, then sets the note", async () => {
+Deno.test("add_to_wishlist with a new wine and a note passes the note to save_scan", async () => {
   const { ctx, db } = ctxWith(ok({ wine_id: "w2", wish_id: "s2", created_wine: true }));
   const wine = { producer: "Domaine X", color: "red" };
   const r = await runTool(ctx, tool("add_to_wishlist"), { wine, note: "for Christmas" });
   assert(!r.isError);
   assertEquals(db.calls, [
-    { fn: "save_scan", args: { p_kind: "wish", p_wine: wine } },
-    { fn: "set_wish_note", args: { p_wish_id: "s2", p_note: "for Christmas" } },
+    { fn: "save_scan", args: { p_kind: "wish", p_wine: wine, p_note: "for Christmas" } },
   ]);
   assertEquals(r.structuredContent?.wish_id, "s2");
 });
@@ -418,6 +417,14 @@ Deno.test("log_tasting saves a tasting and leaves the stock alone", async () => 
   assert(!r.isError);
   assertEquals(db.calls, [{ fn: "save_scan", args: { p_kind: "tasting", p_wine_id: "w1" } }]);
   assertEquals(r.structuredContent?.tasting_id, "t1");
+});
+
+Deno.test("log_tasting passes the note to save_scan", async () => {
+  const { ctx, db } = ctxWith(ok({ wine_id: "w1", tasting_id: "t1", created_wine: false }));
+  await runTool(ctx, tool("log_tasting"), { wine_id: "w1", note: "at Chez Louis" });
+  assertEquals(db.calls, [
+    { fn: "save_scan", args: { p_kind: "tasting", p_wine_id: "w1", p_note: "at Chez Louis" } },
+  ]);
 });
 
 Deno.test("list_drunk passes the limit", async () => {

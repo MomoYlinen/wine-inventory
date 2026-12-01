@@ -307,20 +307,20 @@ export const tools: ToolDef[] = [
   {
     name: "add_to_wishlist",
     description:
-      "Put a wine on the household wishlist (wines we want to buy). Use find_wines first: pass wine_id for a wine already known, or `wine` with details for a new one (never both). Already wished wines are returned unchanged. Optional note, max 500 characters.",
+      "Put a wine on the household wishlist (wines we want to buy). Use find_wines first: pass wine_id for a wine already known, or `wine` with details for a new one (never both). A wine already on the list keeps its wish; a new note replaces the old one. Optional note, max 500 characters.",
     input: {
       wine_id: wineId.optional(),
       wine: wineDetails.optional().describe("Details for a new wine (only when find_wines found no match)."),
       note: z.string().optional().describe("Why, e.g. \"for Christmas dinner\"."),
     },
-    run: async (ctx, i) => {
-      const saved = await call(ctx.db, "save_scan", { p_kind: "wish", p_wine_id: i.wine_id, p_wine: i.wine }) as Record<
-        string,
-        unknown
-      >;
-      if (i.note !== undefined) await call(ctx.db, "set_wish_note", { p_wish_id: saved.wish_id, p_note: i.note });
-      return { json: saved };
-    },
+    run: async (ctx, i) => ({
+      json: await call(ctx.db, "save_scan", {
+        p_kind: "wish",
+        p_wine_id: i.wine_id,
+        p_wine: i.wine,
+        p_note: i.note,
+      }) as Record<string, unknown>,
+    }),
   },
   {
     name: "list_wishlist",
@@ -342,13 +342,19 @@ export const tools: ToolDef[] = [
   {
     name: "log_tasting",
     description:
-      "Record that the caller drank a wine somewhere else (a restaurant, a friend's home). Stock unchanged: use drink_bottle for a bottle from our own cellar. Use find_wines first: pass wine_id for a wine already known, or `wine` with details for a new one (never both). Add a rating or note afterwards with review_wine.",
+      "Record that the caller drank a wine somewhere else (a restaurant, a friend's home). Stock unchanged: use drink_bottle for a bottle from our own cellar. Use find_wines first: pass wine_id for a wine already known, or `wine` with details for a new one (never both). Optional note (max 500 characters), e.g. where it was; add a rating afterwards with review_wine.",
     input: {
       wine_id: wineId.optional(),
       wine: wineDetails.optional().describe("Details for a new wine (only when find_wines found no match)."),
+      note: z.string().optional().describe("E.g. where and with whom."),
     },
     run: async (ctx, i) => ({
-      json: await call(ctx.db, "save_scan", { p_kind: "tasting", p_wine_id: i.wine_id, p_wine: i.wine }) as Record<
+      json: await call(ctx.db, "save_scan", {
+        p_kind: "tasting",
+        p_wine_id: i.wine_id,
+        p_wine: i.wine,
+        p_note: i.note,
+      }) as Record<
         string,
         unknown
       >,
