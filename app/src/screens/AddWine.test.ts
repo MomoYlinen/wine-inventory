@@ -9,6 +9,8 @@ const h = vi.hoisted(() => ({
   closeAdd: vi.fn(),
   openWine: vi.fn(),
   refresh: vi.fn(),
+  refreshWishes: vi.fn(),
+  refreshDrunk: vi.fn(),
   offline: { set: (_: boolean) => {} },
 }));
 vi.mock('../lib/supabase', () => ({ api: h.api }));
@@ -24,6 +26,8 @@ vi.mock('../stores/wines', async () => {
   h.offline.set = (v) => offline.set(v);
   return { wines: { refresh: h.refresh }, offline: { subscribe: offline.subscribe } };
 });
+
+vi.mock('../stores/lists', () => ({ wishes: { refresh: h.refreshWishes }, drunk: { refresh: h.refreshDrunk } }));
 
 import { dismiss } from '../stores/toast';
 import AddWine from './AddWine.svelte';
@@ -53,6 +57,8 @@ describe('AddWine', () => {
     h.closeAdd.mockReset();
     h.openWine.mockReset();
     h.refresh.mockReset().mockResolvedValue(undefined);
+    h.refreshWishes.mockReset().mockResolvedValue(undefined);
+    h.refreshDrunk.mockReset().mockResolvedValue(undefined);
     h.offline.set(false);
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() }));
     Object.defineProperty(navigator, 'mediaDevices', { value: undefined, configurable: true });
@@ -188,6 +194,8 @@ describe('AddWine', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Lisää 1 pullo kellariin' }));
     await waitFor(() => expect(h.closeAdd).toHaveBeenCalledTimes(1));
     expect(h.refresh).toHaveBeenCalledTimes(1);
+    expect(h.refreshWishes).toHaveBeenCalledTimes(1);
+    expect(h.refreshDrunk).toHaveBeenCalledTimes(1);
     expect(h.api.addBottles.mock.calls[0][0].wine).toMatchObject({ producer: 'Château Laroque', color: 'red', vintage: 2019 });
   });
 

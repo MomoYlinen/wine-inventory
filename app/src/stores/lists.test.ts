@@ -63,7 +63,7 @@ describe('lists', () => {
     const listDrunk = vi.fn(async (b?: string) => (b ? page(PAGE, 7) : page(0, PAGE)));
     const { drunk: store } = setup({ listDrunk });
     await store.ensureLoaded();
-    await store.loadMore();
+    expect(await store.loadMore()).toBe(true);
     expect(listDrunk).toHaveBeenLastCalledWith(drunk(PAGE - 1).drunkAt);
     expect(get(store)).toHaveLength(PAGE + 7);
   });
@@ -100,9 +100,9 @@ describe('lists', () => {
     const listDrunk = vi.fn().mockResolvedValueOnce(page(0, PAGE)).mockRejectedValueOnce(netErr()).mockResolvedValueOnce(page(PAGE, 2));
     const { drunk: store } = setup({ listDrunk });
     await store.ensureLoaded();
-    await store.loadMore();
+    expect(await store.loadMore()).toBe(false);
     expect(get(store)).toHaveLength(PAGE);
-    await store.loadMore();
+    expect(await store.loadMore()).toBe(true);
     expect(get(store)).toHaveLength(PAGE + 2);
   });
 

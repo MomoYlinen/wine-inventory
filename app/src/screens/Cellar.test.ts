@@ -39,15 +39,6 @@ vi.mock('../stores/nav', async () => {
   h.view = writable({ view: 'cellar' });
   return { openWine: h.openWine, openAdd: h.openAdd, goTab: h.goTab, consumeFocusSearch: h.consumeFocusSearch, goView: h.goView, nav: h.view };
 });
-vi.mock('../stores/session', async () => {
-  const { writable } = await import('svelte/store');
-  return { session: writable({ status: 'ready', member: { id: '1', name: 'Momo' } }), signOut: vi.fn() };
-});
-vi.mock('../stores/nav', async () => {
-  const { writable } = await import('svelte/store');
-  h.view = writable({ view: 'cellar' });
-  return { openWine: h.openWine, openAdd: h.openAdd, goTab: h.goTab, consumeFocusSearch: h.consumeFocusSearch, goView: h.goView, nav: h.view };
-});
 
 import Cellar from './Cellar.svelte';
 

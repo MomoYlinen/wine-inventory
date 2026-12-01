@@ -28,7 +28,7 @@ export function createLists(api: { listWishes(): Promise<WishItem[]>; listDrunk(
   const drunkState = writable<DrunkState>({ status: 'idle', error: '', done: false });
   let wishFlight: Promise<void> | null = null;
   let drunkFlight: Promise<void> | null = null;
-  let moreFlight: Promise<void> | null = null;
+  let moreFlight: Promise<boolean> | null = null;
   let generation = 0; // bumped by reset() so an answer still in flight is dropped
 
   const code = (e: unknown) => (e as { code?: string }).code ?? 'network';
@@ -77,22 +77,27 @@ export function createLists(api: { listWishes(): Promise<WishItem[]>; listDrunk(
     return drunkFlight;
   }
 
-  /** Older rows, from the last one shown. Does nothing before the first load, while one runs, or at the end. */
-  function loadMore(): Promise<void> {
+  /**
+   * Older rows, from the last one shown. Resolves true only when rows were added; does nothing (false) before
+   * the first load, while one runs, or at the end, and a failed request is false too.
+   */
+  function loadMore(): Promise<boolean> {
     const s = get(drunkState);
     const rows = get(drunkRows);
     if (moreFlight) return moreFlight;
-    if (s.status !== 'ready' || s.done || drunkFlight || !rows.length) return Promise.resolve();
+    if (s.status !== 'ready' || s.done || drunkFlight || !rows.length) return Promise.resolve(false);
     const mine = generation;
     moreFlight = (async () => {
       try {
         const next = await api.listDrunk(rows[rows.length - 1].drunkAt);
-        if (mine !== generation) return;
+        if (mine !== generation) return false;
         const seen = new Set(get(drunkRows).map((r) => `${r.kind}:${r.id}`));
-        drunkRows.update((l) => [...l, ...next.filter((r) => !seen.has(`${r.kind}:${r.id}`))]);
+        const fresh = next.filter((r) => !seen.has(`${r.kind}:${r.id}`));
+        drunkRows.update((l) => [...l, ...fresh]);
         drunkState.update((st) => ({ ...st, done: next.length < PAGE }));
+        return fresh.length > 0;
       } catch {
-        // keep the rows; the next time the end comes into view it tries again
+        return false; // keep the rows; the next time the end comes into view it tries again
       } finally {
         if (mine === generation) moreFlight = null;
       }

@@ -12,15 +12,19 @@
 
   onMount(() => void drunk.ensureLoaded());
 
-  // The end of the list coming into view asks for the next page.
+  // The end of the list coming into view asks for the next page. The sentinel is armed again only once rows
+  // were added (loadMore says so, and a changed row count re-runs this effect); a failed or skipped load
+  // leaves it quiet instead of looping.
   $effect(() => {
     const el = sentinel;
+    void $drunk.length;
     if (!el || typeof IntersectionObserver === 'undefined') return;
     const io = new IntersectionObserver(async (entries) => {
       if (!entries.some((e) => e.isIntersecting)) return;
-      await drunk.loadMore();
-      io.unobserve(el); // observe again: the end may still be in view after the new rows
-      io.observe(el);
+      if (await drunk.loadMore()) {
+        io.unobserve(el);
+        io.observe(el); // the end may still be in view after the new rows
+      }
     });
     io.observe(el);
     return () => io.disconnect();
