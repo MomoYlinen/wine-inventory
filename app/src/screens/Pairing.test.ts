@@ -289,7 +289,7 @@ describe('Pairing screen', () => {
     const live = (c: HTMLElement) => c.querySelector('.sr[aria-live="polite"]') as HTMLElement;
     const FULL = 'Yhteen keskusteluun mahtuu neljä kuvaa. Aloita uusi keskustelu, niin voit lähettää lisää.';
     /** The four-photo line above the row, or null. */
-    const full = (c: HTMLElement) => c.querySelector('.composer [role="status"]');
+    const full = (c: HTMLElement) => c.querySelector('.composer .photo-full');
     const prepared = new Blob(['prepared'], { type: 'image/jpeg' });
     const file = (name = 'IMG_0001.HEIC') => new File(['raw'], name, { type: 'image/heic' });
     /** Chooses `f` in the photo chooser and lets the photo be prepared. */
@@ -319,7 +319,7 @@ describe('Pairing screen', () => {
       expect(h.chatPhoto).toHaveBeenCalledWith(f);
       expect(h.createUrl).toHaveBeenCalledWith(prepared);
       expect(preview(container)!.getAttribute('src')).toBe('blob:preview-1');
-      expect(preview(container)!.alt).toBe('');
+      expect(preview(container)!.alt).toBe('Lisätty kuva'); // named for screen readers
       expect(screen.getByRole('button', { name: 'Poista kuva' })).toBeTruthy();
       expect(field().placeholder).toBe('Kysymys kuvasta (ei pakollinen)');
       expect(sendButton().disabled).toBe(false);
@@ -491,6 +491,9 @@ describe('Pairing screen', () => {
       expect(open).not.toHaveBeenCalled();
       expect(full(container)!.textContent).toBe(FULL);
       expect(full(container)!.classList.contains('photo-error')).toBe(true);
+      // read aloud through the screen's one polite region; the line itself is not a second live region
+      expect(full(container)!.hasAttribute('role')).toBe(false);
+      expect(live(container).textContent).toBe(FULL);
       expect(get(toast)).toBeNull();
       await fireEvent.input(field(), { target: { value: 'Entä valkoinen?' } });
       expect(full(container)).toBeNull(); // typing is the next step, so the line goes
@@ -523,6 +526,7 @@ describe('Pairing screen', () => {
       await fireEvent.click(sendButton());
       expect(h.send).not.toHaveBeenCalled();
       expect(full(container)!.textContent).toBe(FULL);
+      expect(live(container).textContent).toBe(FULL);
       expect(get(toast)).toBeNull();
       expect(preview(container)).toBeTruthy();
     });

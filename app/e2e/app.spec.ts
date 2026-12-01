@@ -447,8 +447,15 @@ test.describe('signed in', () => {
     await expect(bubble).toHaveClass(/shot/);
     await expect(bubble.locator('img.pic')).toHaveAttribute('alt', 'Lähettämäsi kuva');
     await expect(bubble.locator('p.q')).toHaveText('Mitä juustoa tälle?');
-    const [img, q] = await Promise.all([bubble.locator('img.pic').boundingBox(), bubble.locator('p.q').boundingBox()]);
-    expect(img!.y + img!.height).toBeLessThanOrEqual(q!.y + 1);
+    // both boxes are read in one step, once the photo has its size: read one after the other, the photo
+    // can load (and push the text down) between the two readings
+    await expect.poll(() => bubble.locator('img.pic').evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
+    const gap = await bubble.evaluate((el) => {
+      const img = el.querySelector('img.pic')!.getBoundingClientRect();
+      const q = el.querySelector('p.q')!.getBoundingClientRect();
+      return q.top - img.bottom;
+    });
+    expect(gap).toBeGreaterThanOrEqual(-1);
     // a very narrow or very wide photo still has room to be cropped, not drawn as a sliver
     await expect(bubble.locator('img.pic')).toHaveCSS('min-width', '96px');
     await expect(bubble.locator('img.pic')).toHaveCSS('min-height', '96px');
@@ -510,7 +517,7 @@ test.describe('signed in', () => {
     await expect(photoButton).toHaveAttribute('aria-disabled', 'true');
     await photoButton.click({ force: true }); // aria-disabled, but it still takes the tap and says why
     // the text is a line in the field, above its row of controls; not the toast
-    const line = page.locator('.composer').getByRole('status');
+    const line = page.locator('.composer .photo-full');
     await expect(line).toHaveText('Yhteen keskusteluun mahtuu neljä kuvaa. Aloita uusi keskustelu, niin voit lähettää lisää.');
     await expect(line).toBeVisible();
     const [l, row] = await Promise.all([line.boundingBox(), page.locator('.composer .row').boundingBox()]);

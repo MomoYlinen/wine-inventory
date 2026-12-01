@@ -172,6 +172,7 @@ A failed message stores nothing, so its photo is not counted.
 | Status line, sending | Lähetän kuvaa |
 | Status line, first step | Katson kuvaa |
 | Photo in the member's bubble (alt text) | Lähettämäsi kuva |
+| Preview before sending (alt text) | Lisätty kuva |
 | The file cannot be read as an image | Kuvaa ei voitu lukea. Kokeile toista kuvaa. |
 | Photo button tapped after four photos | Yhteen keskusteluun mahtuu neljä kuvaa. Aloita uusi keskustelu, niin voit lähettää lisää. |
 
@@ -180,6 +181,8 @@ A failed message stores nothing, so its photo is not counted.
 - The photo button, the remove button and the preview are reachable by keyboard and named for screen
   readers. Removing the photo returns focus to the text field.
 - The live region announces "Kuva lisätty" and "Kuva poistettu".
+- The four-photo text is also read through the live region each time it is shown; the line itself is not a
+  second live region.
 - Touch targets at least 44 px, like the send button.
 
 ### Testing

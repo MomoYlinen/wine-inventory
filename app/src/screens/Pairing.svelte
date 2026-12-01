@@ -80,9 +80,18 @@
     spoken = text;
   }
 
+  /**
+   * Shows why no more photos fit, and says it: the line appears with its text already in it, which many
+   * screen readers do not read, so it goes through the polite region (again on every tap).
+   */
+  function showFull(): void {
+    fullShown = true;
+    void announce(errorText('chat_photos_full'));
+  }
+
   function choosePhoto(): void {
     if (photosFull) {
-      fullShown = true;
+      showFull();
       return;
     }
     picker?.click();
@@ -126,7 +135,7 @@
   function submit(): void {
     if (!canSend) return;
     if (photo && photosFull) {
-      fullShown = true; // the photo stays, so it is not lost
+      showFull(); // the photo stays, so it is not lost
       return;
     }
     const text = draft;
@@ -395,14 +404,14 @@
   <div class="glass composer" data-ask-composer>
     {#if preparing || photo}
       <div class="attached" in:drift={{ y: '0.375rem' }}>
-        {#if previewUrl && !preparing}<img src={previewUrl} alt="" />{:else}<span class="sh" aria-hidden="true"></span>{/if}
+        {#if previewUrl && !preparing}<img src={previewUrl} alt="Lisätty kuva" />{:else}<span class="sh" aria-hidden="true"></span>{/if}
         <button class="drop" aria-label="Poista kuva" onclick={removePhoto}>
           <span class="x" aria-hidden="true"><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m2 2 6 6M8 2 2 8"></path></svg></span>
         </button>
       </div>
     {/if}
     {#if photoError}<p class="photo-error" role="alert">{errorText('chat_photo')}</p>{/if}
-    {#if fullShown}<p class="photo-error" role="status">{errorText('chat_photos_full')}</p>{/if}
+    {#if fullShown}<p class="photo-error photo-full">{errorText('chat_photos_full')}</p>{/if}
     <div class="row">
       <input bind:this={picker} class="pick" type="file" accept="image/*" hidden onchange={photoChosen} />
       <button class="photo" aria-label="Lisää kuva" aria-disabled={photosFull ? 'true' : undefined} disabled={blocked} onclick={choosePhoto}>
