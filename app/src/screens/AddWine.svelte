@@ -1,13 +1,16 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import Chip from '../components/Chip.svelte';
+  import DrinkChoice from '../components/DrinkChoice.svelte';
   import LabelCamera from '../components/LabelCamera.svelte';
+  import ScanResult from '../components/ScanResult.svelte';
   import { canSave, createAddFlow } from '../lib/addFlow';
+  import { crop } from '../lib/image';
   import { fade } from '../lib/transitions';
   import { bottles } from '../lib/format';
   import { api } from '../lib/supabase';
   import { TYPES, TYPE_ORDER, typeToDb } from '../lib/wineTypes';
-  import { closeAdd } from '../stores/nav';
+  import { closeAdd, openWine } from '../stores/nav';
   import { show } from '../stores/toast';
   import { offline, wines } from '../stores/wines';
 
@@ -34,6 +37,37 @@
     previewUrl = u;
     return () => URL.revokeObjectURL(u);
   });
+
+  // The result screen's hero: the photo cropped to the label (the reader's box, else the camera's frame guide).
+  let heroUrl = $state<string | null>(null);
+  const heroBox = $derived($flow.labelBox ?? $flow.frameBox);
+  $effect(() => {
+    const p = $flow.photo, box = heroBox;
+    heroUrl = null;
+    if (!p || !box || typeof URL.createObjectURL !== 'function') return;
+    let url: string | null = null;
+    let stale = false;
+    void crop(p, box).then((b) => {
+      if (stale) return;
+      url = URL.createObjectURL(b);
+      heroUrl = url;
+    }).catch(() => {});
+    return () => {
+      stale = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  });
+
+  /** "Avaa viinin sivu": the modal closes first, then the wine opens once the navigation has settled. */
+  function openMatched() {
+    const id = $flow.match?.wineId;
+    if (!id || saving) return;
+    flow.cancel();
+    window.addEventListener('hashchange', () => openWine(id), { once: true });
+    closeAdd();
+  }
+
+  const quantityTitle = $derived($flow.buyWine?.title ?? [$flow.draft.producer, $flow.draft.name].filter(Boolean).join(' '));
 
   // Focus follows the step so keyboard and screen-reader users land in the new screen.
   $effect(() => {
@@ -135,6 +169,48 @@
       <button class="primary" onclick={flow.addToExisting} disabled={saving}>Lisää 1 pullo samaan viiniin</button>
       <button class="secondary" onclick={flow.notSame} disabled={saving}>Se on eri viini</button>
       <button class="quiet" onclick={cancel} disabled={saving}>Peruuta</button>
+    </div>
+  {:else if shown === 'result'}
+    <div class="step" in:fade inert={$flow.drinkChoice}>
+      <ScanResult
+        draft={$flow.draft}
+        price={$flow.price}
+        match={$flow.match}
+        preview={heroUrl}
+        busy={saving}
+        {blocked}
+        error={$flow.error}
+        onwish={() => void flow.toWish()}
+        ondrank={() => void flow.drank()}
+        oncellar={() => void flow.toCellar()}
+        onretake={flow.retake}
+        onopen={openMatched} />
+    </div>
+    {#if $flow.drinkChoice && !saving}
+      <DrinkChoice onpick={(w) => void flow.drankFrom(w)} onclose={flow.closeDrinkChoice} />
+    {/if}
+  {:else if shown === 'quantity'}
+    <div class="step form" in:fade>
+      <div class="bar">
+        {#if $flow.buyWine}
+          <button class="glass pillbtn" onclick={cancel} disabled={saving}>Peruuta</button>
+        {:else}
+          <button class="glass pillbtn" onclick={flow.retake} disabled={saving}>Kuvaa uusi</button>
+        {/if}
+      </div>
+      <h1 id="add-h" class="qtitle">{quantityTitle}</h1>
+      <div class="card qty">
+        <span class="qty-label">Määrä</span>
+        <span class="stepper">
+          <button onclick={() => flow.setQuantity($flow.quantity - 1)} disabled={$flow.quantity <= 1} aria-label="Vähemmän">−</button>
+          <span class="qty-n" aria-live="polite">{q}</span>
+          <button onclick={() => flow.setQuantity($flow.quantity + 1)} disabled={$flow.quantity >= 48} aria-label="Enemmän">+</button>
+        </span>
+      </div>
+      {#if $flow.error}<p class="err foot" role="alert">{$flow.error}</p>{/if}
+      <div class="savebar">
+        <button class="primary" onclick={() => void flow.saveQuantity()} disabled={saving || blocked}>Lisää {q} kellariin</button>
+      </div>
     </div>
   {:else}
     <div class="step form" in:fade>
@@ -249,6 +325,7 @@
   .bar { padding: 0.75rem 0 0.5rem; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; touch-action: none; }
   .bar-title { margin: 0; font-size: 1.0625rem; font-weight: 600; }
   .pillbtn { min-height: 2.75rem; padding: 0 1rem; border-radius: var(--r-pill); font-size: 0.9375rem; color: var(--fg); }
+  .qtitle { margin: 0.75rem 0.25rem 1rem; font-family: var(--font-display); font-size: 2rem; font-weight: 400; line-height: 1.15; overflow-wrap: anywhere; }
   .head { display: flex; gap: 0.875rem; align-items: center; margin: 0.375rem 0 1rem; }
   .headtext { min-width: 0; }
   .headtext p { margin: 0; }

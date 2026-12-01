@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bottles, fiDate, fiPercent, fiPrice, greeting, plural, wineCount } from './format';
+import { bottles, fiDate, fiShortDate, fiPercent, fiPrice, greeting, plural, wineCount } from './format';
 
 describe('format', () => {
   it('plural picks by count', () => {
@@ -22,6 +22,11 @@ describe('format', () => {
     expect(fiPrice(32.9)).toBe('32,90 €');
     expect(fiPrice(895)).toBe('895,00 €');
   });
+  it('fiShortDate formats d.m. and is empty for nothing', () => {
+    expect(fiShortDate('2026-12-01T10:00:00Z')).toBe('1.12.');
+    expect(fiShortDate(null)).toBe('');
+  });
+
   it('fiDate formats d.m.yyyy', () => {
     expect(fiDate('2026-11-30T10:00:00Z')).toBe('30.11.2026');
     expect(fiDate('2026-12-01T12:00:00Z')).toBe('1.12.2026');

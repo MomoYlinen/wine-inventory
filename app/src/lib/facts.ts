@@ -2,7 +2,7 @@ import { fiPercent, fiPrice } from './format';
 import type { WineDetail } from './types';
 import { TYPES } from './wineTypes';
 
-export interface Fact { label: string; value: string; sub: string }
+export interface Fact { label: string; value: string; sub: string; /** The sub text is a link. */ href?: string }
 export interface WindowView { range: string; status: 'ready' | 'young' | 'past'; text: string }
 
 const SOURCE = { alko: 'Alko', tallink_silja: 'Tallink Silja' } as const;
@@ -19,7 +19,11 @@ function priceFact(w: WineDetail): Fact | null {
 }
 
 function windowView(w: WineDetail, year: number): WindowView | null {
-  const { drinkFrom: from, drinkUntil: until } = w;
+  return drinkWindow(w.drinkFrom, w.drinkUntil, year);
+}
+
+/** The drinking window row: its range and whether it is open, young or past. */
+export function drinkWindow(from: number | null | undefined, until: number | null | undefined, year: number): WindowView | null {
   if (from == null && until == null) return null;
   const range = `${from ?? ''}–${until ?? ''}`;
   if (until != null && until < year) return { range, status: 'past', text: 'Ohi parhaan' };

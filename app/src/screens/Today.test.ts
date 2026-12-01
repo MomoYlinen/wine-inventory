@@ -98,9 +98,16 @@ describe('Today', () => {
     Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
   });
 
+  it('offers Kuvaa pullo with its sub text', async () => {
+    await show(demo);
+    expect(screen.getByText('Kuvaa pullo')).toBeTruthy();
+    expect(screen.getByText('Tunnista mikä tahansa viini')).toBeTruthy();
+    expect(screen.queryByText('Lisää viini')).toBeNull();
+  });
+
   it('runs both quick actions', async () => {
     await show(demo);
-    await fireEvent.click(screen.getByRole('button', { name: /Lisää viini/ }));
+    await fireEvent.click(screen.getByRole('button', { name: /Kuvaa pullo/ }));
     expect(h.openAdd).toHaveBeenCalled();
     await fireEvent.click(screen.getByRole('button', { name: /Onko meillä\?/ }));
     expect(h.goTab).toHaveBeenCalledWith('cellar', { focusSearch: true });

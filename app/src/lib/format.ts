@@ -20,6 +20,12 @@ export function fiDate(iso: string | null | undefined): string {
   return `${Number(p.day)}.${Number(p.month)}.${p.year}`;
 }
 
+/** d.m. in Helsinki time ("1.12."); '' for a missing or unparseable date. */
+export function fiShortDate(iso: string | null | undefined): string {
+  const d = fiDate(iso);
+  return d ? `${d.split('.').slice(0, 2).join('.')}.` : '';
+}
+
 export function greeting(hour: number): string {
   if (hour >= 5 && hour <= 9) return 'Hyvää huomenta';
   if (hour >= 10 && hour <= 16) return 'Hyvää päivää';
