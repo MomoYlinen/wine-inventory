@@ -17,6 +17,8 @@ export interface WineDetail extends WineListItem {
   abv: number | null; grapes: { grape: string; percent?: number }[]; style: string | null;
   drinkFrom: number | null; drinkUntil: number | null; pairings: string[]; description: string | null;
   refPrice: RefPrice | null; events: WineEvent[]; reviews: WineReview[];
+  openWish: { id: string; by: string; note: string | null; createdAt: string } | null;
+  tastings: { id: string; by: string; at: string; mine: boolean }[];
 }
 export interface WineDraft {                    // what the reader returns and add_bottles accepts
   producer: string; name?: string; vintage?: number; color: 'red' | 'white' | 'rosé' | 'sparkling' | 'sweet' | 'orange';
@@ -25,9 +27,21 @@ export interface WineDraft {                    // what the reader returns and a
 }
 export interface RefPriceFields { ref_price: number; ref_price_currency: 'EUR'; ref_price_source: 'alko' | 'tallink_silja'; ref_price_url: string; ref_price_checked_at: string }
 export interface Candidate { wine_id: string; producer: string; name: string; vintage: number | null; color: string; in_stock: number }
+/** The cellar wine a scan matched exactly: stock, whether it is on the wishlist, when it was last drunk. */
+export type ScanMatch = { wineId: string; inStock: number; openWish: boolean; lastDrunkAt: string | null };
 export type ReadLabelResponse =
-  | { status: 'read'; wine: WineDraft; price: RefPriceFields | null; candidates: Candidate[]; photo_page_url: string | null; label_box: Box | null }
+  | { status: 'read'; wine: WineDraft; price: RefPriceFields | null; candidates: Candidate[]; photo_page_url: string | null; label_box: Box | null; match: ScanMatch | null }
   | { status: 'unreadable' };
+export type WishItem = {
+  wishId: string; wineId: string; producer: string; name: string; vintage: number | null; type: WineType; region: string | null;
+  photoUrl: string | null; photoKind: PhotoKind | null;
+  price: { amount: number; source: string | null; url: string | null } | null;
+  note: string | null; addedBy: string; createdAt: string; inStock: number;
+};
+export type DrunkItem = {
+  kind: 'cellar' | 'elsewhere'; id: string; wineId: string; producer: string; name: string; vintage: number | null; type: WineType;
+  photoUrl: string | null; photoKind: PhotoKind | null; drunkAt: string; by: string; rating: number | null; mine: boolean;
+};
 export interface Member { id: string; name: string }
 
 /** A wine the pairing chat proposes; built by the server from the database, only `label` and `reason` come from the model. */

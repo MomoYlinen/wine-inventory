@@ -50,7 +50,7 @@ function wine(s: Src): WineDetail {
     drinkFrom: s.from ?? null, drinkUntil: s.until ?? null,
     pairings: Array.isArray(s.pairs) ? s.pairs : s.pairs ? s.pairs.split(', ') : [], description: s.description ?? null,
     refPrice: s.price != null && s.src ? { amount: s.price, source: s.src, checkedAt: '2026-11-30' } : null,
-    events, reviews,
+    events, reviews, openWish: null, tastings: [],
   };
 }
 

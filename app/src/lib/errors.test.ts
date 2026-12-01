@@ -5,7 +5,7 @@ const CODES = [
   'exact_duplicate', 'invalid_color', 'invalid_merge', 'invalid_quantity', 'invalid_rating', 'invalid_token',
   'invalid_value', 'invalid_vintage', 'missing_field', 'not_a_member', 'note_required', 'nothing_to_undo',
   'out_of_stock', 'read_limit', 'stock_would_go_negative', 'undo_would_go_negative', 'unknown_field',
-  'wine_merged', 'wine_not_found', 'network', 'session_expired',
+  'wine_merged', 'wine_not_found', 'wish_not_found', 'tasting_not_found', 'note_too_long', 'network', 'session_expired',
 ];
 
 describe('errorText', () => {
@@ -13,6 +13,14 @@ describe('errorText', () => {
     expect(errorText('out_of_stock')).toBe('Pulloja ei ole enää jäljellä.');
     expect(errorText('not_a_member')).toBe('Tällä tunnuksella ei ole pääsyä viinikellariin.');
     expect(errorText('network')).toBe('Yhteys katkesi. Yritä uudelleen.');
+  });
+  it('has the wishlist and tasting texts', () => {
+    expect(errorText('wish_not_found')).toBe('Toivetta ei löytynyt.');
+    expect(errorText('tasting_not_found')).toBe('Merkintää ei löytynyt.');
+    expect(errorText('note_too_long')).toBe('Muistiinpano on liian pitkä (enintään 500 merkkiä).');
+  });
+  it('has the same generic text for invalid_kind', () => {
+    expect(errorText('invalid_kind')).toBe('Jokin meni vikaan. Yritä uudelleen.');
   });
   it('has the chat photo texts', () => {
     expect(errorText('chat_photo')).toBe('Kuvaa ei voitu lukea. Kokeile toista kuvaa.');
