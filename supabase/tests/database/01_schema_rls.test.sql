@@ -24,7 +24,7 @@ select throws_ok($$ delete from public.events $$, '42501', null,
   'member cannot delete events (history is append-only)');
 -- The wine has no household rows yet, so a member no longer sees it; read it as postgres.
 select tests.act_as_postgres();
-select is((select count(*)::int from public.wines where producer = 'Domaine Test'), 1, 'member sees wines');
+select is((select count(*)::int from public.wines where producer = 'Domaine Test'), 1, 'the wine exists');
 
 -- Anon sees nothing.
 select tests.act_as_postgres();
