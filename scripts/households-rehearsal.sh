@@ -8,7 +8,7 @@
 # Needs: supabase CLI, docker (psql runs inside the local db container), the local stack running.
 # The dump is `--data-only` of every schema except Supabase's internal ones, so it includes auth.users
 # (the members FK needs them) and storage rows; it is loaded with triggers off (session_replication_role=replica).
-# WARNING: this resets the LOCAL database twice. At the end it runs `supabase db reset` to restore the full
+# WARNING: this resets the LOCAL database twice. At the end it runs `supabase db reset --local` to restore the full
 # current schema (with seed), so any local data is lost.
 set -euo pipefail
 umask 077   # the production dump holds emails and password hashes: owner-only
@@ -36,9 +36,9 @@ cleanup() {
   set +e
   msg="cleaned up:"
   if [ "$dirty" -eq 1 ]; then
-    echo "restoring the local stack: supabase db reset (full current schema)"
-    if supabase db reset >/dev/null 2>&1; then msg="$msg local database reset to the full current schema;"
-    else msg="$msg LOCAL RESET FAILED, run supabase db reset yourself;"; rc=1; fi
+    echo "restoring the local stack: supabase db reset --local (full current schema)"
+    if supabase db reset --local >/dev/null 2>&1; then msg="$msg local database reset to the full current schema;"
+    else msg="$msg LOCAL RESET FAILED, run supabase db reset --local yourself;"; rc=1; fi
   fi
   if [ -n "$created_dump" ] && [ -e "$created_dump" ]; then
     if [ "${KEEP:-}" = 1 ]; then msg="$msg KEEP=1, kept $created_dump (delete it yourself);"
@@ -65,7 +65,7 @@ fi
 
 dirty=1
 echo "2/4 local reset to the production schema (20261205000001), loading the dump"
-supabase db reset --version 20261205000001
+supabase db reset --local --version 20261205000001
 # Start from empty tables so the dump's rows (users, buckets, ...) do not collide with seed rows.
 sql -c "truncate auth.users, storage.buckets, public.members, public.wines cascade"
 sql < "$dump"
@@ -81,7 +81,7 @@ fi
 echo "3/4 snapshot, migrate, snapshot"
 snapshot > "$out/before.txt"
 echo "before.txt:"; grep '^count ' "$out/before.txt" | sed 's/^/    /'
-supabase migration up
+supabase migration up --local
 snapshot > "$out/after.txt"
 
 echo "4/4 compare"
