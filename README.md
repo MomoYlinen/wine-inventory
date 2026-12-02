@@ -160,11 +160,32 @@ Set by the owner in the Supabase dashboard → Edge Functions → Secrets, never
    - Authentication → Sign In / Providers: turn off "Allow new users to sign up".
 5. Members (each person runs it and types their own password):
    ```bash
+   # the first person of a household creates it:
    SUPABASE_SERVICE_ROLE_KEY=... deno run -A scripts/create-member.ts \
-     --url https://mavnjqkekhfvzpwdupmc.supabase.co --name <Name> --email <email>
+     --url https://mavnjqkekhfvzpwdupmc.supabase.co --name <Name> --email <email> \
+     --household-name "<Household name>"
+   # prints "Household <name>: <id>"; everyone else in it joins with that id:
+   SUPABASE_SERVICE_ROLE_KEY=... deno run -A scripts/create-member.ts \
+     --url https://mavnjqkekhfvzpwdupmc.supabase.co --name <Name> --email <email> \
+     --household <household-id>
    ```
+   Pass exactly one of `--household-name` and `--household`.
 6. Keep-awake: `.github/workflows/keep-awake.yml` pings the health endpoint every Monday so the free
    project doesn't pause.
+
+### Households
+
+Each member belongs to one household (it never changes). A household has its own cellar; the wine catalog is shared.
+
+| Data | Scope |
+| --- | --- |
+| Wines (facts, reference price, photo) and label photos | Shared catalog: any member finds and reads them |
+| Edit history of a wine | Shared through the wine page; another household's member shows as "Toinen talous" |
+| Members, stock and events, reviews, wishes, tastings | Private to the household |
+| Photo upload tokens, label-read counters, pairing chats | Private to the household |
+
+When another household also uses a wine, changing its producer, name or vintage is refused (`shared_identity`);
+other facts (grapes, region, price, photo) can still be edited by anyone.
 
 ## Connect Claude / ChatGPT
 

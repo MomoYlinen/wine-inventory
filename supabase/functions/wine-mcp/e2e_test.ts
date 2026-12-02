@@ -35,9 +35,13 @@ Deno.test({
     });
     if (cErr) throw cErr;
     const userId = created.user.id;
+    const { data: household, error: hErr } = await admin.from("households")
+      .insert({ name: `E2E ${rand}` }).select().single();
+    if (hErr) throw hErr;
     const { data: member, error: mErr } = await admin.from("members").insert({
       user_id: userId,
       name: "E2E",
+      household_id: household.id,
     })
       .select().single();
     if (mErr) throw mErr;
@@ -143,6 +147,7 @@ Deno.test({
         await admin.from("wines").delete().eq("id", wineId);
       }
       await admin.from("members").delete().eq("id", member.id);
+      await admin.from("households").delete().eq("id", household.id);
       await admin.auth.admin.deleteUser(userId);
     }
   },

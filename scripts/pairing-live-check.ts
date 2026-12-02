@@ -432,6 +432,7 @@ async function withLocalMember<T>(
   const email = `${label}-${suffix}@test.local`;
   let userId: string | null = null;
   let memberId: string | null = null;
+  let householdId: string | null = null;
   let cleaned = false;
   // Removes everything the run created; each step is checked and a failure names only the step.
   const cleanup = async () => {
@@ -451,6 +452,10 @@ async function withLocalMember<T>(
         ],
         ["members", () => admin.from("members").delete().eq("id", id)],
       );
+    }
+    if (householdId) {
+      const id = householdId;
+      steps.push(["households", () => admin.from("households").delete().eq("id", id)]);
     }
     if (userId) {
       const id = userId;
@@ -478,9 +483,15 @@ async function withLocalMember<T>(
     });
     if (created.error) throw created.error;
     userId = created.data.user.id;
+    const household = await admin.from("households").insert({
+      name: `${label} ${suffix}`,
+    }).select().single();
+    if (household.error) throw household.error;
+    householdId = household.data.id;
     const member = await admin.from("members").insert({
       user_id: userId,
       name: MEMBER_NAME,
+      household_id: householdId,
     }).select().single();
     if (member.error) throw member.error;
     memberId = member.data.id;

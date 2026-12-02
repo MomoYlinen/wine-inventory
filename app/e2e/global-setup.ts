@@ -39,7 +39,11 @@ export default async function globalSetup() {
   const admin = createClient(SUPABASE_URL, service, opts);
   const created = await admin.auth.admin.createUser({ email, password, email_confirm: true });
   if (created.error || !created.data.user) throw new Error(`createUser failed: ${created.error?.message}`);
-  const member = await admin.from('members').insert({ user_id: created.data.user.id, name: 'Testi' });
+  const household = await admin.from('households').insert({ name: `E2E ${runId}` }).select().single();
+  if (household.error) throw new Error(`households insert failed: ${household.error.message}`);
+  const member = await admin
+    .from('members')
+    .insert({ user_id: created.data.user.id, name: 'Testi', household_id: household.data.id });
   if (member.error) throw new Error(`members insert failed: ${member.error.message}`);
 
   const user = createClient(SUPABASE_URL, anon, opts);
