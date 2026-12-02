@@ -57,6 +57,29 @@ export default async function globalSetup() {
     if (r.error) throw new Error(`add_bottles failed: ${r.error.message}`);
   }
 
+  // The red wine is a catalog wine with a photo and facts that a second household will reuse.
+  const photoPath = `e2e/${runId}-red.png`;
+  const png = await sharp({ create: { width: 60, height: 120, channels: 3, background: { r: 120, g: 20, b: 40 } } }).png().toBuffer();
+  const uploaded = await admin.storage.from('labels').upload(photoPath, png, { contentType: 'image/png' });
+  if (uploaded.error) throw new Error(`photo upload failed: ${uploaded.error.message}`);
+  const facts = await admin.from('wines').update({
+    label_photo_path: photoPath, label_photo_kind: 'web', description: `Katalogin kuvaus ${runId}`,
+    grapes: [{ grape: 'Syrah', pct: 100 }], abv: 13.5,
+  }).eq('producer', red.producer);
+  if (facts.error) throw new Error(`wine facts update failed: ${facts.error.message}`);
+
+  // A second household with one member and no wines.
+  const email2 = `e2e-${runId}-b@example.test`;
+  const password2 = randomBytes(18).toString('base64url');
+  const created2 = await admin.auth.admin.createUser({ email: email2, password: password2, email_confirm: true });
+  if (created2.error || !created2.data.user) throw new Error(`createUser (second) failed: ${created2.error?.message}`);
+  const household2 = await admin.from('households').insert({ name: `E2E ${runId} B` }).select().single();
+  if (household2.error) throw new Error(`households insert (second) failed: ${household2.error.message}`);
+  const member2 = await admin
+    .from('members')
+    .insert({ user_id: created2.data.user.id, name: 'Toinen', household_id: household2.data.id });
+  if (member2.error) throw new Error(`members insert (second) failed: ${member2.error.message}`);
+
   const dir = mkdtempSync(join(tmpdir(), 'viinikellari-e2e-'));
   const jpeg = join(dir, 'label.jpg');
   await sharp({ create: { width: 320, height: 480, channels: 3, background: { r: 140, g: 30, b: 60 } } }).jpeg().toFile(jpeg);
@@ -67,6 +90,8 @@ export default async function globalSetup() {
     E2E_RUN_ID: runId,
     E2E_EMAIL: email,
     E2E_PASSWORD: password,
+    E2E_EMAIL2: email2,
+    E2E_PASSWORD2: password2,
     E2E_RED: red.producer,
     E2E_SPARK: spark.producer,
     E2E_JPEG: jpeg,
