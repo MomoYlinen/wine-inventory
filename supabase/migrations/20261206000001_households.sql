@@ -1042,3 +1042,126 @@ begin
     from (select u.id, min(u.ord) as ord from unnest(p_ids) with ordinality as u(id, ord) group by u.id) i
     join public.wines w on w.id = i.id and w.merged_into is null), '[]'::jsonb);
 end $$;
+
+-- ---------------------------------------------------------------- catalog writes
+-- update_wine and merge_wines change the shared wine for any member. An identity edit (producer, name or vintage)
+-- on a wine another household has rows on is refused with shared_identity, before anything changes. merge_wines
+-- moves every household's rows, each staying in its household; the response is the caller's household's.
+-- create or replace keeps the existing grants.
+create or replace function public.update_wine(p_wine_id uuid, p_changes jsonb) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_member uuid := private.current_member_id();
+  v_household uuid := private.current_household_id();
+  v_allowed text[] := array['producer', 'name', 'vintage', 'color', 'country', 'region', 'appellation',
+                            'grapes', 'abv', 'style', 'drink_from', 'drink_until', 'pairings', 'description',
+                            'specs_verified', 'ref_price', 'ref_price_currency', 'ref_price_source',
+                            'ref_price_url', 'ref_price_checked_at'];
+  v_key text;
+  v_old public.wines;
+  v_new public.wines;
+  v_after public.wines;
+  v_changed text[] := '{}';
+begin
+  if p_changes is null or jsonb_typeof(p_changes) <> 'object' then
+    raise exception 'missing_field' using errcode = 'P0001';
+  end if;
+  for v_key in select jsonb_object_keys(p_changes) loop
+    if not v_key = any (v_allowed) then
+      raise exception 'unknown_field' using errcode = 'P0001', detail = v_key;
+    end if;
+  end loop;
+  if p_changes ? 'color'
+     and coalesce(p_changes->>'color', '') <> all (array['red', 'white', 'rosé', 'sparkling', 'sweet', 'orange']) then
+    raise exception 'invalid_color' using errcode = 'P0001';
+  end if;
+  perform private.check_wine_values(p_changes);
+
+  perform private.lock_wine(p_wine_id);
+  select * into v_old from public.wines where id = p_wine_id;
+  v_new := jsonb_populate_record(v_old, p_changes);
+
+  -- The identity of a wine another household uses stays as it is (compared as the update below would store it).
+  if p_changes ?| array['producer', 'name', 'vintage']
+     and (trim(v_new.producer) is distinct from v_old.producer
+          or coalesce(v_new.name, '') is distinct from v_old.name
+          or v_new.vintage is distinct from v_old.vintage)
+     and private.other_household_uses_wine(p_wine_id, v_household) then
+    raise exception 'shared_identity' using errcode = 'P0001';
+  end if;
+
+  begin
+    update public.wines set
+      producer = trim(v_new.producer), name = coalesce(v_new.name, ''), vintage = v_new.vintage,
+      color = v_new.color, country = v_new.country, region = v_new.region, appellation = v_new.appellation,
+      grapes = coalesce(v_new.grapes, '[]'::jsonb), abv = v_new.abv, style = v_new.style,
+      drink_from = v_new.drink_from, drink_until = v_new.drink_until,
+      pairings = coalesce(v_new.pairings, '{}'), description = v_new.description,
+      specs_verified = coalesce(v_new.specs_verified, false),
+      ref_price = v_new.ref_price, ref_price_currency = v_new.ref_price_currency,
+      ref_price_source = v_new.ref_price_source, ref_price_url = v_new.ref_price_url,
+      ref_price_checked_at = v_new.ref_price_checked_at
+    where id = p_wine_id
+    returning * into v_after;
+  exception when unique_violation then
+    raise exception 'exact_duplicate' using errcode = 'P0001';
+  end;
+
+  for v_key in select jsonb_object_keys(p_changes) loop
+    if (to_jsonb(v_old)->v_key) is distinct from (to_jsonb(v_after)->v_key) then
+      insert into public.wine_edits (wine_id, member_id, field, old_value, new_value)
+      values (p_wine_id, v_member, v_key, to_jsonb(v_old)->v_key, to_jsonb(v_after)->v_key);
+      v_changed := v_changed || v_key;
+    end if;
+  end loop;
+
+  return jsonb_build_object('changed', to_jsonb(v_changed));
+end $$;
+
+-- As before, but per household: a duplicate's open wish yields only to an open wish of its own household on the
+-- target, and a yielding wish of another household is closed by nobody (the caller is not its member).
+-- in_stock is the caller's household stock (private.stock_of).
+create or replace function public.merge_wines(p_duplicate_id uuid, p_target_id uuid) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_member uuid := private.current_member_id();
+  v_household uuid := private.current_household_id();
+  v_count int;
+begin
+  if p_duplicate_id is null or p_target_id is null or p_duplicate_id = p_target_id then
+    raise exception 'invalid_merge' using errcode = 'P0001';
+  end if;
+  -- Lock both rows in a stable order.
+  perform 1 from public.wines where id in (p_duplicate_id, p_target_id) order by id for update;
+  select count(*) into v_count from public.wines where id in (p_duplicate_id, p_target_id);
+  if v_count < 2 then
+    raise exception 'wine_not_found' using errcode = 'P0001';
+  end if;
+  if exists (select 1 from public.wines where id in (p_duplicate_id, p_target_id) and merged_into is not null) then
+    raise exception 'invalid_merge' using errcode = 'P0001';
+  end if;
+
+  -- Only wine_id changes: every row keeps its household_id.
+  update public.events set wine_id = p_target_id where wine_id = p_duplicate_id;
+  update public.reviews r set wine_id = p_target_id
+  where r.wine_id = p_duplicate_id
+    and (r.event_id is not null
+         or not exists (select 1 from public.reviews t
+                        where t.wine_id = p_target_id and t.member_id = r.member_id and t.event_id is null));
+  update public.tastings set wine_id = p_target_id where wine_id = p_duplicate_id;
+  update public.wishes d
+  set closed_at = now(), closed_by = case when d.household_id = v_household then v_member end,
+      closed_reason = 'removed'
+  where d.wine_id = p_duplicate_id and d.closed_at is null
+    and exists (select 1 from public.wishes o
+                where o.wine_id = p_target_id and o.household_id = d.household_id and o.closed_at is null);
+  update public.wishes set wine_id = p_target_id where wine_id = p_duplicate_id;
+  update public.wines t set label_photo_path = d.label_photo_path, label_photo_kind = d.label_photo_kind
+  from public.wines d
+  where t.id = p_target_id and d.id = p_duplicate_id and t.label_photo_path is null;
+  update public.wines set merged_into = p_target_id where id = p_duplicate_id;
+  insert into public.wine_edits (wine_id, member_id, field, old_value, new_value)
+  values (p_duplicate_id, v_member, 'merged_into', 'null'::jsonb, to_jsonb(p_target_id));
+
+  return jsonb_build_object('target_id', p_target_id, 'in_stock', private.stock_of(p_target_id));
+end $$;

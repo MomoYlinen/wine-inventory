@@ -460,3 +460,20 @@ Deno.test("the wishlist and tasting error codes have their own texts", () => {
     assert(!friendlyError(code).startsWith("Something went wrong"), code);
   }
 });
+
+Deno.test("update_wine on a wine another household uses says shared_identity", async () => {
+  const { ctx } = ctxWith(() => ({
+    data: null,
+    error: { message: "shared_identity" },
+  }));
+  const r = await runTool(ctx, tool("update_wine"), {
+    wine_id: "w1",
+    changes: { vintage: 2019 },
+  });
+  assertEquals(r.isError, true);
+  assertEquals(r.content[0], {
+    type: "text",
+    text:
+      "Another household also uses this wine, so its producer, name and vintage can't be changed. Nothing was changed.",
+  });
+});

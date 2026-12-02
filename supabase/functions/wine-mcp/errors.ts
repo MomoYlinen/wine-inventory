@@ -13,6 +13,8 @@ const MESSAGES: Record<string, string> = {
   missing_field: "A new wine needs at least a producer and a color.",
   unknown_field: "One of the fields isn't part of a wine's details. Remove it and try again.",
   exact_duplicate: "This exact wine (same producer, name and vintage) already exists. Use its wine_id instead.",
+  shared_identity:
+    "Another household also uses this wine, so its producer, name and vintage can't be changed. Nothing was changed.",
   nothing_to_undo: "You have nothing left to undo.",
   undo_would_go_negative:
     "Can't undo that: those bottles were already drunk. Use adjust_stock with a reason if the count is wrong.",
