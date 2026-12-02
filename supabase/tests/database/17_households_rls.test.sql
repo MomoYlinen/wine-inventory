@@ -1,6 +1,6 @@
 begin;
 \ir _helpers.psql
-select plan(21);
+select plan(23);
 
 create temp table ids (alice uuid, aaro uuid, bea uuid, ha uuid, hb uuid, wine uuid);
 grant select on ids to anon, authenticated;
@@ -48,6 +48,19 @@ select is(private.household_stock((select wine from ids), (select hb from ids)),
 
 select tests.act_as((select bea from ids));
 select is(private.stock_of((select wine from ids)), 0, 'stock_of is the caller''s household stock');
+
+select tests.act_as_anon();
+select throws_ok($$ select private.stock_of((select wine from ids)) $$, '42501', null, 'anon cannot execute stock_of');
+
+-- A role other than the owner inserting without household_id gets the member's household from the trigger.
+-- label_reads has had no insert in this transaction, so its trigger runs first as service_role here.
+select tests.act_as_postgres();
+grant select on ids to service_role;
+set local role service_role;
+insert into public.label_reads (member_id, day) select aaro, current_date from ids;
+select tests.act_as_postgres();
+select is((select household_id from public.label_reads where member_id = (select aaro from ids)), (select ha from ids),
+  'a non-owner insert without household_id gets the member''s household');
 
 select * from finish();
 rollback;

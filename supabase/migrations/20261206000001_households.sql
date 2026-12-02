@@ -40,9 +40,10 @@ language sql stable security definer set search_path = '' as $$
 $$;
 
 -- Fills household_id from the member when the insert gives none. A given value is kept, and the
--- composite foreign key below refuses it if it is not the member's household.
+-- composite foreign key below refuses it if it is not the member's household. Security definer, so an insert by a
+-- role that cannot execute member_household still gets its household.
 create or replace function private.set_household_from_member() returns trigger
-language plpgsql set search_path = '' as $$
+language plpgsql security definer set search_path = '' as $$
 begin
   if new.household_id is null then
     new.household_id := private.member_household(new.member_id);
@@ -143,7 +144,9 @@ $$;
 revoke all on function private.my_household() from public;
 revoke all on function private.household_stock(uuid, uuid) from public;
 revoke all on function private.household_uses_wine(uuid, uuid) from public;
+revoke all on function private.stock_of(uuid) from public;
 grant execute on function private.my_household() to authenticated;
+grant execute on function private.stock_of(uuid) to authenticated;
 
 -- Read policies: a member sees their own household's rows.
 create policy "members can read their household" on public.households for select to authenticated
