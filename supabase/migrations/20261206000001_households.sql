@@ -269,3 +269,546 @@ begin
       and s.in_stock > 0
     order by w.id;
 end $$;
+
+
+-- ---------------------------------------------------------------- write and lookup RPCs
+-- Writes and lookups act only on the caller's household; an event, wish or tasting id of another household
+-- behaves like a missing id. Catalog searches (find_wines, scan_match, the duplicate check) still see every wine.
+-- find_wines, drink_bottle, adjust_stock, create_photo_upload_token, count_label_read, count_photo_fetch and
+-- pairing_chat_save need no change: their stock comes from the scoped private.stock_of, and the rest are per member.
+-- create or replace keeps every existing grant.
+
+-- Policy helpers that only ever ask about the caller's own household (ruling R3). The two-argument helpers stay
+-- for security definer functions, which call them as owner.
+create or replace function private.my_household_uses_wine(p_wine_id uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select private.household_uses_wine(p_wine_id, private.my_household())
+$$;
+
+create or replace function private.is_my_household_member(p_member_id uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select private.member_household(p_member_id) = private.my_household()
+$$;
+
+-- Does any household other than p_household have a row (event, review, wish or tasting) on the wine?
+create or replace function private.other_household_uses_wine(p_wine_id uuid, p_household uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.events where wine_id = p_wine_id and household_id <> p_household)
+      or exists (select 1 from public.reviews where wine_id = p_wine_id and household_id <> p_household)
+      or exists (select 1 from public.wishes where wine_id = p_wine_id and household_id <> p_household)
+      or exists (select 1 from public.tastings where wine_id = p_wine_id and household_id <> p_household)
+$$;
+
+revoke all on function private.my_household_uses_wine(uuid) from public;
+revoke all on function private.is_my_household_member(uuid) from public;
+revoke all on function private.other_household_uses_wine(uuid, uuid) from public;
+grant execute on function private.my_household_uses_wine(uuid) to authenticated;
+grant execute on function private.is_my_household_member(uuid) to authenticated;
+revoke execute on function private.household_uses_wine(uuid, uuid) from authenticated;
+revoke execute on function private.member_household(uuid) from authenticated;
+
+drop policy "members can read wines" on public.wines;
+create policy "members can read wines" on public.wines for select to authenticated
+  using (private.my_household_uses_wine(id));
+
+drop policy "members can read wine_edits" on public.wine_edits;
+create policy "members can read wine_edits" on public.wine_edits for select to authenticated
+  using (private.is_my_household_member(member_id));
+
+-- ---------------------------------------------------------------- add_bottles
+-- A new wine whose identity is already in the catalog is reused. exact_duplicate only when the caller's household
+-- has it in the cellar (a live event). Its facts are replaced, as before, only when no other household has a row
+-- on it; otherwise they are kept and the bottles are added ('added').
+
+create or replace function public.add_bottles(
+  p_quantity int,
+  p_wine_id uuid default null,
+  p_wine jsonb default null,
+  p_confirm_new boolean default false,
+  p_price numeric default null,
+  p_currency text default 'EUR',
+  p_store text default null
+) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_member uuid := private.current_member_id();
+  v_household uuid := private.current_household_id();
+  v_allowed text[] := array['producer', 'name', 'vintage', 'color', 'country', 'region', 'appellation',
+                            'grapes', 'abv', 'style', 'drink_from', 'drink_until', 'pairings', 'description',
+                            'ref_price', 'ref_price_currency', 'ref_price_source', 'ref_price_url',
+                            'ref_price_checked_at'];
+  v_key text;
+  v_vintage int;
+  v_candidates jsonb;
+  v_new public.wines;
+  v_old uuid;
+  v_status text := 'created';
+  v_event uuid;
+  v_wish uuid;
+begin
+  if p_quantity is null or p_quantity < 1 or p_quantity > 48 then
+    raise exception 'invalid_quantity' using errcode = 'P0001';
+  end if;
+
+  if p_wine_id is null then
+    if p_wine is null or jsonb_typeof(p_wine) <> 'object' then
+      raise exception 'missing_field' using errcode = 'P0001';
+    end if;
+    for v_key in select jsonb_object_keys(p_wine) loop
+      if not v_key = any (v_allowed) then
+        raise exception 'unknown_field' using errcode = 'P0001', detail = v_key;
+      end if;
+    end loop;
+    if private.blank(p_wine->>'producer') or private.blank(p_wine->>'color') then
+      raise exception 'missing_field' using errcode = 'P0001';
+    end if;
+    if not (p_wine->>'color') = any (array['red', 'white', 'rosé', 'sparkling', 'sweet', 'orange']) then
+      raise exception 'invalid_color' using errcode = 'P0001';
+    end if;
+    perform private.check_wine_values(p_wine);
+    v_vintage := (p_wine->>'vintage')::int;
+
+    if not coalesce(p_confirm_new, false) then
+      select jsonb_agg(to_jsonb(c)) into v_candidates
+      from public.find_wines(trim((p_wine->>'producer') || ' ' || coalesce(p_wine->>'name', '')), v_vintage, 5) c
+      where c.vintage is null or v_vintage is null or c.vintage = v_vintage;
+      if v_candidates is not null then
+        return jsonb_build_object('status', 'possible_duplicates', 'candidates', v_candidates);
+      end if;
+    end if;
+
+    begin
+      insert into public.wines (producer, name, vintage, color, country, region, appellation, grapes, abv,
+                                style, drink_from, drink_until, pairings, description,
+                                ref_price, ref_price_currency, ref_price_source, ref_price_url,
+                                ref_price_checked_at)
+      values (trim(p_wine->>'producer'), trim(coalesce(p_wine->>'name', '')), v_vintage, p_wine->>'color',
+              p_wine->>'country', p_wine->>'region', p_wine->>'appellation',
+              coalesce(p_wine->'grapes', '[]'::jsonb), (p_wine->>'abv')::numeric, p_wine->>'style',
+              (p_wine->>'drink_from')::int, (p_wine->>'drink_until')::int,
+              coalesce(array(select jsonb_array_elements_text(p_wine->'pairings')), '{}'),
+              p_wine->>'description',
+              (p_wine->>'ref_price')::numeric, p_wine->>'ref_price_currency', p_wine->>'ref_price_source',
+              p_wine->>'ref_price_url', (p_wine->>'ref_price_checked_at')::date)
+      returning * into v_new;
+    exception when unique_violation then
+      -- Same identity as an existing wine. In this household's cellar already (a live event): exact_duplicate.
+      -- Otherwise reuse it (withdrawn, never stocked here, or stocked only by another household).
+      select id into v_old from public.wines
+      where merged_into is null
+        and identity_key = private.norm(trim(p_wine->>'producer')) || '|'
+                           || private.norm(trim(coalesce(p_wine->>'name', ''))) || '|'
+                           || coalesce(v_vintage::text, 'NV')
+      for update;
+      if v_old is null or exists (select 1 from public.events
+                                  where wine_id = v_old and household_id = v_household and undone_at is null) then
+        raise exception 'exact_duplicate' using errcode = 'P0001';
+      end if;
+      if private.other_household_uses_wine(v_old, v_household) then
+        -- shared with another household: its facts stay as they are
+        select * into v_new from public.wines where id = v_old;
+        v_status := 'added';
+      else
+        update public.wines set
+          producer = trim(p_wine->>'producer'), name = trim(coalesce(p_wine->>'name', '')), vintage = v_vintage,
+          color = p_wine->>'color', country = p_wine->>'country', region = p_wine->>'region',
+          appellation = p_wine->>'appellation', grapes = coalesce(p_wine->'grapes', '[]'::jsonb),
+          abv = (p_wine->>'abv')::numeric, style = p_wine->>'style',
+          drink_from = (p_wine->>'drink_from')::int, drink_until = (p_wine->>'drink_until')::int,
+          pairings = coalesce(array(select jsonb_array_elements_text(p_wine->'pairings')), '{}'),
+          description = p_wine->>'description', specs_verified = false,
+          ref_price = (p_wine->>'ref_price')::numeric, ref_price_currency = p_wine->>'ref_price_currency',
+          ref_price_source = p_wine->>'ref_price_source', ref_price_url = p_wine->>'ref_price_url',
+          ref_price_checked_at = (p_wine->>'ref_price_checked_at')::date
+        where id = v_old
+        returning * into v_new;
+      end if;
+    end;
+
+    insert into public.events (wine_id, member_id, type, qty_delta, price, currency, store)
+    values (v_new.id, v_member, 'purchase', p_quantity, p_price,
+            case when p_price is null then null else coalesce(p_currency, 'EUR') end, p_store)
+    returning id into v_event;
+    update public.wishes set closed_at = now(), closed_by = v_member, closed_reason = 'bought', closed_by_event = v_event
+    where wine_id = v_new.id and household_id = v_household and closed_at is null
+    returning id into v_wish;
+    return jsonb_build_object('status', v_status, 'wine_id', v_new.id, 'in_stock', private.stock_of(v_new.id),
+                              'closed_wish_id', v_wish);
+  end if;
+
+  perform private.lock_wine(p_wine_id);
+  insert into public.events (wine_id, member_id, type, qty_delta, price, currency, store)
+  values (p_wine_id, v_member, 'purchase', p_quantity, p_price,
+          case when p_price is null then null else coalesce(p_currency, 'EUR') end, p_store)
+  returning id into v_event;
+  update public.wishes set closed_at = now(), closed_by = v_member, closed_reason = 'bought', closed_by_event = v_event
+  where wine_id = p_wine_id and household_id = v_household and closed_at is null
+  returning id into v_wish;
+  return jsonb_build_object('status', 'added', 'wine_id', p_wine_id, 'in_stock', private.stock_of(p_wine_id),
+                            'closed_wish_id', v_wish);
+end $$;
+
+-- ---------------------------------------------------------------- undo_last
+create or replace function public.undo_last() returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_member uuid := private.current_member_id();
+  v_ev public.events;
+  v_wine public.wines;
+begin
+  select * into v_ev from public.events
+  where member_id = v_member and undone_at is null
+  order by created_at desc, id desc
+  limit 1
+  for update;
+  if not found then
+    raise exception 'nothing_to_undo' using errcode = 'P0001';
+  end if;
+  select * into v_wine from public.wines where id = v_ev.wine_id for update;
+  if private.stock_of(v_ev.wine_id) - v_ev.qty_delta < 0 then
+    raise exception 'undo_would_go_negative' using errcode = 'P0001';
+  end if;
+  update public.events set undone_at = now() where id = v_ev.id;
+  -- Undoing the purchase that closed a wish reopens it, unless another wish of the wine is open by now
+  -- in the same household.
+  begin
+    update public.wishes set closed_at = null, closed_by = null, closed_reason = null, closed_by_event = null
+    where closed_by_event = v_ev.id
+      and not exists (select 1 from public.wishes o
+                      where o.wine_id = v_ev.wine_id and o.household_id = v_ev.household_id and o.closed_at is null);
+  exception when unique_violation then
+    null;
+  end;
+  return jsonb_build_object(
+    'undone', jsonb_build_object(
+      'event_id', v_ev.id, 'type', v_ev.type, 'qty_delta', v_ev.qty_delta, 'occurred_at', v_ev.occurred_at,
+      'wine_id', v_ev.wine_id, 'producer', v_wine.producer, 'name', v_wine.name, 'vintage', v_wine.vintage),
+    'in_stock', private.stock_of(v_ev.wine_id));
+end $$;
+
+-- ---------------------------------------------------------------- review_wine
+create or replace function public.review_wine(
+  p_wine_id uuid,
+  p_rating int default null,
+  p_note text default null,
+  p_event_id uuid default null
+) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_member uuid := private.current_member_id();
+  v_household uuid := private.current_household_id();
+  v_event uuid := p_event_id;
+  v_note text := nullif(trim(p_note), '');
+  v_review uuid;
+begin
+  perform private.check_rating(p_rating);
+  if p_rating is null and v_note is null then
+    raise exception 'invalid_rating' using errcode = 'P0001';
+  end if;
+  perform private.lock_wine(p_wine_id);
+
+  if v_event is null then
+    select id into v_event from public.events
+    where wine_id = p_wine_id and household_id = v_household and type = 'consume' and undone_at is null
+    order by created_at desc, id desc limit 1;
+  elsif not exists (select 1 from public.events
+                    where id = v_event and household_id = v_household and wine_id = p_wine_id
+                      and type = 'consume') then
+    raise exception 'wine_not_found' using errcode = 'P0001';
+  end if;
+
+  if v_event is not null then
+    insert into public.reviews (wine_id, member_id, event_id, rating, note)
+    values (p_wine_id, v_member, v_event, p_rating, v_note)
+    on conflict (event_id, member_id) where event_id is not null do update
+      set rating = coalesce(excluded.rating, public.reviews.rating),
+          note = coalesce(excluded.note, public.reviews.note),
+          updated_at = now()
+    returning id into v_review;
+  else
+    insert into public.reviews (wine_id, member_id, event_id, rating, note)
+    values (p_wine_id, v_member, null, p_rating, v_note)
+    on conflict (wine_id, member_id) where event_id is null do update
+      set rating = coalesce(excluded.rating, public.reviews.rating),
+          note = coalesce(excluded.note, public.reviews.note),
+          updated_at = now()
+    returning id into v_review;
+  end if;
+  return jsonb_build_object('review_id', v_review, 'event_id', v_event);
+end $$;
+
+-- ---------------------------------------------------------------- save_scan
+-- The catalog lookup is shared; the open wish is the caller's household's own.
+create or replace function public.save_scan(
+  p_kind text,
+  p_wine_id uuid default null,
+  p_wine jsonb default null,
+  p_note text default null
+) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_member uuid := private.current_member_id();
+  v_household uuid := private.current_household_id();
+  v_note text := case when private.blank(p_note) then null else trim(p_note) end;
+  v_allowed text[] := array['producer', 'name', 'vintage', 'color', 'country', 'region', 'appellation',
+                            'grapes', 'abv', 'style', 'drink_from', 'drink_until', 'pairings', 'description',
+                            'ref_price', 'ref_price_currency', 'ref_price_source', 'ref_price_url',
+                            'ref_price_checked_at'];
+  v_key text;
+  v_vintage int;
+  v_wine uuid := p_wine_id;
+  v_created boolean := false;
+  v_created_wish boolean := false;
+  v_row uuid;
+begin
+  if p_kind is null or p_kind not in ('wish', 'tasting') then
+    raise exception 'invalid_kind' using errcode = 'P0001';
+  end if;
+  if char_length(v_note) > 500 then
+    raise exception 'note_too_long' using errcode = 'P0001';
+  end if;
+
+  if v_wine is null then
+    if p_wine is null or jsonb_typeof(p_wine) <> 'object' then
+      raise exception 'missing_field' using errcode = 'P0001';
+    end if;
+    for v_key in select jsonb_object_keys(p_wine) loop
+      if not v_key = any (v_allowed) then
+        raise exception 'unknown_field' using errcode = 'P0001', detail = v_key;
+      end if;
+    end loop;
+    if private.blank(p_wine->>'producer') or private.blank(p_wine->>'color') then
+      raise exception 'missing_field' using errcode = 'P0001';
+    end if;
+    if not (p_wine->>'color') = any (array['red', 'white', 'rosé', 'sparkling', 'sweet', 'orange']) then
+      raise exception 'invalid_color' using errcode = 'P0001';
+    end if;
+    perform private.check_wine_values(p_wine);
+    v_vintage := (p_wine->>'vintage')::int;
+
+    select id into v_wine from public.wines
+    where merged_into is null
+      and identity_key = private.norm(trim(p_wine->>'producer')) || '|'
+                         || private.norm(trim(coalesce(p_wine->>'name', ''))) || '|'
+                         || coalesce(v_vintage::text, 'NV');
+
+    if v_wine is null then
+      begin
+        insert into public.wines (producer, name, vintage, color, country, region, appellation, grapes, abv,
+                                  style, drink_from, drink_until, pairings, description,
+                                  ref_price, ref_price_currency, ref_price_source, ref_price_url,
+                                  ref_price_checked_at)
+        values (trim(p_wine->>'producer'), trim(coalesce(p_wine->>'name', '')), v_vintage, p_wine->>'color',
+                p_wine->>'country', p_wine->>'region', p_wine->>'appellation',
+                coalesce(p_wine->'grapes', '[]'::jsonb), (p_wine->>'abv')::numeric, p_wine->>'style',
+                (p_wine->>'drink_from')::int, (p_wine->>'drink_until')::int,
+                coalesce(array(select jsonb_array_elements_text(p_wine->'pairings')), '{}'),
+                p_wine->>'description',
+                (p_wine->>'ref_price')::numeric, p_wine->>'ref_price_currency', p_wine->>'ref_price_source',
+                p_wine->>'ref_price_url', (p_wine->>'ref_price_checked_at')::date)
+        returning id into v_wine;
+        v_created := true;
+        insert into public.wine_edits (wine_id, member_id, field, old_value, new_value)
+        values (v_wine, v_member, 'created', null, p_wine);
+      exception when unique_violation then
+        select id into v_wine from public.wines
+        where merged_into is null
+          and identity_key = private.norm(trim(p_wine->>'producer')) || '|'
+                             || private.norm(trim(coalesce(p_wine->>'name', ''))) || '|'
+                             || coalesce(v_vintage::text, 'NV');
+        if v_wine is null then
+          raise exception 'exact_duplicate' using errcode = 'P0001';
+        end if;
+      end;
+    end if;
+  elsif not exists (select 1 from public.wines where id = v_wine and merged_into is null) then
+    raise exception 'wine_not_found' using errcode = 'P0001';
+  end if;
+
+  if p_kind = 'wish' then
+    select id into v_row from public.wishes
+    where wine_id = v_wine and household_id = v_household and closed_at is null;
+    if v_row is null then
+      begin
+        insert into public.wishes (wine_id, member_id, note) values (v_wine, v_member, v_note) returning id into v_row;
+        v_created_wish := true;
+      exception when unique_violation then
+        select id into v_row from public.wishes
+        where wine_id = v_wine and household_id = v_household and closed_at is null;
+        if v_note is not null then
+          update public.wishes set note = v_note where id = v_row;
+        end if;
+      end;
+    elsif v_note is not null then
+      update public.wishes set note = v_note where id = v_row;
+    end if;
+    return jsonb_build_object('wine_id', v_wine, 'wish_id', v_row, 'created_wine', v_created,
+                              'created_wish', v_created_wish);
+  end if;
+
+  insert into public.tastings (wine_id, member_id, note) values (v_wine, v_member, v_note) returning id into v_row;
+  return jsonb_build_object('wine_id', v_wine, 'tasting_id', v_row, 'created_wine', v_created);
+end $$;
+
+-- ---------------------------------------------------------------- wish and tasting RPCs
+create or replace function public.remove_wish(p_wish_id uuid) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_member uuid := private.current_member_id();
+  v_wine uuid;
+begin
+  update public.wishes
+  set closed_at = now(), closed_by = v_member, closed_reason = 'removed'
+  where id = p_wish_id and household_id = private.current_household_id() and closed_at is null
+  returning wine_id into v_wine;
+  if v_wine is null then
+    raise exception 'wish_not_found' using errcode = 'P0001';
+  end if;
+  return jsonb_build_object('wish_id', p_wish_id, 'wine_id', v_wine);
+end $$;
+
+create or replace function public.reopen_wish(p_wish_id uuid) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_household uuid := private.current_household_id();
+  v_wine uuid;
+begin
+  perform private.current_member_id();
+  select wine_id into v_wine from public.wishes
+  where id = p_wish_id and household_id = v_household and closed_reason = 'removed' for update;
+  if v_wine is null or exists (select 1 from public.wishes
+                               where wine_id = v_wine and household_id = v_household and closed_at is null) then
+    raise exception 'wish_not_found' using errcode = 'P0001';
+  end if;
+  begin
+    update public.wishes set closed_at = null, closed_by = null, closed_reason = null, closed_by_event = null
+    where id = p_wish_id;
+  exception when unique_violation then
+    raise exception 'wish_not_found' using errcode = 'P0001';
+  end;
+  return jsonb_build_object('wish_id', p_wish_id, 'wine_id', v_wine);
+end $$;
+
+create or replace function public.set_wish_note(p_wish_id uuid, p_note text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_note text := case when private.blank(p_note) then null else trim(p_note) end;
+begin
+  perform private.current_member_id();
+  if char_length(v_note) > 500 then
+    raise exception 'note_too_long' using errcode = 'P0001';
+  end if;
+  update public.wishes set note = v_note
+  where id = p_wish_id and household_id = private.current_household_id() and closed_at is null;
+  if not found then
+    raise exception 'wish_not_found' using errcode = 'P0001';
+  end if;
+end $$;
+
+-- A tasting is already the caller's own (member_id); the household filter states the rule explicitly.
+create or replace function public.undo_tasting(p_tasting_id uuid) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_member uuid := private.current_member_id();
+  v_wine uuid;
+begin
+  update public.tastings set undone_at = now()
+  where id = p_tasting_id and household_id = private.current_household_id() and member_id = v_member
+    and undone_at is null
+  returning wine_id into v_wine;
+  if v_wine is null then
+    raise exception 'tasting_not_found' using errcode = 'P0001';
+  end if;
+  return jsonb_build_object('tasting_id', p_tasting_id, 'wine_id', v_wine);
+end $$;
+
+create or replace function public.restore_tasting(p_tasting_id uuid) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_member uuid := private.current_member_id();
+  v_wine uuid;
+begin
+  update public.tastings set undone_at = null
+  where id = p_tasting_id and household_id = private.current_household_id() and member_id = v_member
+    and undone_at is not null
+  returning wine_id into v_wine;
+  if v_wine is null then
+    raise exception 'tasting_not_found' using errcode = 'P0001';
+  end if;
+  return jsonb_build_object('tasting_id', p_tasting_id, 'wine_id', v_wine);
+end $$;
+
+-- ---------------------------------------------------------------- scan_match
+-- Finds any catalog wine; stock, open wish and last drunk are the caller's household's.
+create or replace function public.scan_match(p_wine jsonb) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_household uuid := private.current_household_id();
+  v_wine_id uuid;
+begin
+  perform private.current_member_id();
+  if p_wine is null or jsonb_typeof(p_wine) <> 'object' or private.blank(p_wine->>'producer') then
+    return null;
+  end if;
+  select id into v_wine_id from public.wines
+  where merged_into is null
+    and identity_key = private.norm(trim(p_wine->>'producer')) || '|'
+                       || private.norm(trim(coalesce(p_wine->>'name', ''))) || '|'
+                       || coalesce((p_wine->>'vintage')::int::text, 'NV');
+  if v_wine_id is null then
+    return null;
+  end if;
+  return jsonb_build_object(
+    'wine_id', v_wine_id,
+    'in_stock', private.stock_of(v_wine_id),
+    'open_wish', exists (select 1 from public.wishes
+                         where wine_id = v_wine_id and household_id = v_household and closed_at is null),
+    'last_drunk_at', greatest(
+      (select max(e.occurred_at) from public.events e
+        where e.wine_id = v_wine_id and e.household_id = v_household and e.type = 'consume' and e.undone_at is null),
+      (select max(t.drunk_at) from public.tastings t
+        where t.wine_id = v_wine_id and t.household_id = v_household and t.undone_at is null)));
+end $$;
+
+-- ---------------------------------------------------------------- pairing_chat_open
+-- others: the members of the caller's household Viiniapuri may name. The idle-chat cleanup stays global.
+create or replace function public.pairing_chat_open(p_id uuid default null, p_photo boolean default false) returns json
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_member uuid := private.current_member_id();
+  v_household uuid := private.current_household_id();
+  v_day date := (now() at time zone 'utc')::date;
+  v_chat public.pairing_chats;
+  v_count int;
+begin
+  delete from public.pairing_chats where updated_at < now() - interval '24 hours';
+
+  select * into v_chat from public.pairing_chats where id = p_id and member_id = v_member for update;
+  -- 20 user messages, a stored history already near the save cap (400000 bytes plus 700000 per photo),
+  -- or a fifth photo: no further paid run
+  if found and (v_chat.user_messages >= 20
+                or octet_length(v_chat.history::text) > 300000 + v_chat.photos * 700000
+                or (p_photo and v_chat.photos >= 4)) then
+    raise exception 'chat_too_long' using errcode = 'P0001';
+  end if;
+
+  insert into public.label_reads (member_id, day) values (v_member, v_day)
+  on conflict (member_id, day) do nothing;
+  select chat_messages into v_count from public.label_reads
+  where member_id = v_member and day = v_day for update;
+  if v_count >= 60 then
+    raise exception 'chat_limit' using errcode = 'P0001';
+  end if;
+  update public.label_reads set chat_messages = chat_messages + 1 where member_id = v_member and day = v_day;
+
+  if v_chat.id is null then
+    insert into public.pairing_chats (member_id) values (v_member) returning * into v_chat;
+  end if;
+
+  return json_build_object(
+    'id', v_chat.id, 'cellar', v_chat.cellar, 'history', v_chat.history, 'user_messages', v_chat.user_messages,
+    'member_id', v_member,
+    'member', (select name from public.members where id = v_member),
+    'others', coalesce((select json_agg(name order by name, id) from public.members
+                        where household_id = v_household and id <> v_member), '[]'::json));
+end $$;
