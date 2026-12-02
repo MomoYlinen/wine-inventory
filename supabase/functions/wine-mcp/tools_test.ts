@@ -350,19 +350,32 @@ Deno.test("a failing card lookup never fails the tool", async () => {
 });
 
 Deno.test("add_to_wishlist saves a wish for a wine id", async () => {
-  const { ctx, db } = ctxWith(ok({ wine_id: "w1", wish_id: "s1", created_wine: false }));
+  const { ctx, db } = ctxWith(
+    ok({ wine_id: "w1", wish_id: "s1", created_wine: false }),
+  );
   const r = await runTool(ctx, tool("add_to_wishlist"), { wine_id: "w1" });
   assert(!r.isError);
-  assertEquals(db.calls, [{ fn: "save_scan", args: { p_kind: "wish", p_wine_id: "w1" } }]);
+  assertEquals(db.calls, [{
+    fn: "save_scan",
+    args: { p_kind: "wish", p_wine_id: "w1" },
+  }]);
 });
 
 Deno.test("add_to_wishlist with a new wine and a note passes the note to save_scan", async () => {
-  const { ctx, db } = ctxWith(ok({ wine_id: "w2", wish_id: "s2", created_wine: true }));
+  const { ctx, db } = ctxWith(
+    ok({ wine_id: "w2", wish_id: "s2", created_wine: true }),
+  );
   const wine = { producer: "Domaine X", color: "red" };
-  const r = await runTool(ctx, tool("add_to_wishlist"), { wine, note: "for Christmas" });
+  const r = await runTool(ctx, tool("add_to_wishlist"), {
+    wine,
+    note: "for Christmas",
+  });
   assert(!r.isError);
   assertEquals(db.calls, [
-    { fn: "save_scan", args: { p_kind: "wish", p_wine: wine, p_note: "for Christmas" } },
+    {
+      fn: "save_scan",
+      args: { p_kind: "wish", p_wine: wine, p_note: "for Christmas" },
+    },
   ]);
   assertEquals(r.structuredContent?.wish_id, "s2");
 });
@@ -378,7 +391,11 @@ Deno.test("wishlist and tasting tools need exactly one of wine_id and wine", asy
       const { ctx, db } = ctxWith(ok({}));
       const r = await runTool(ctx, tool(name), input);
       assert(r.isError, name);
-      assert(r.content[0].type === "text" && r.content[0].text.startsWith("Invalid input"), name);
+      assert(
+        r.content[0].type === "text" &&
+          r.content[0].text.startsWith("Invalid input"),
+        name,
+      );
       assertEquals(db.calls.length, 0);
     }
   }
@@ -394,7 +411,13 @@ Deno.test("list_wishlist calls list_wishes", async () => {
 Deno.test("remove_from_wishlist finds the open wish of the wine and removes it", async () => {
   const { ctx, db } = ctxWith((fn) =>
     fn === "list_wishes"
-      ? { data: [{ wish_id: "s0", wine_id: "w9" }, { wish_id: "s1", wine_id: "w1" }], error: null }
+      ? {
+        data: [{ wish_id: "s0", wine_id: "w9" }, {
+          wish_id: "s1",
+          wine_id: "w1",
+        }],
+        error: null,
+      }
       : { data: { wish_id: "s1", wine_id: "w1" }, error: null }
   );
   const r = await runTool(ctx, tool("remove_from_wishlist"), { wine_id: "w1" });
@@ -407,23 +430,39 @@ Deno.test("remove_from_wishlist without an open wish says wish_not_found", async
   const { ctx, db } = ctxWith(ok([{ wish_id: "s0", wine_id: "w9" }]));
   const r = await runTool(ctx, tool("remove_from_wishlist"), { wine_id: "w1" });
   assert(r.isError);
-  assertEquals(r.content[0], { type: "text", text: friendlyError("wish_not_found") });
+  assertEquals(r.content[0], {
+    type: "text",
+    text: friendlyError("wish_not_found"),
+  });
   assertEquals(db.calls.map((c) => c.fn), ["list_wishes"]);
 });
 
 Deno.test("log_tasting saves a tasting and leaves the stock alone", async () => {
-  const { ctx, db } = ctxWith(ok({ wine_id: "w1", tasting_id: "t1", created_wine: false }));
+  const { ctx, db } = ctxWith(
+    ok({ wine_id: "w1", tasting_id: "t1", created_wine: false }),
+  );
   const r = await runTool(ctx, tool("log_tasting"), { wine_id: "w1" });
   assert(!r.isError);
-  assertEquals(db.calls, [{ fn: "save_scan", args: { p_kind: "tasting", p_wine_id: "w1" } }]);
+  assertEquals(db.calls, [{
+    fn: "save_scan",
+    args: { p_kind: "tasting", p_wine_id: "w1" },
+  }]);
   assertEquals(r.structuredContent?.tasting_id, "t1");
 });
 
 Deno.test("log_tasting passes the note to save_scan", async () => {
-  const { ctx, db } = ctxWith(ok({ wine_id: "w1", tasting_id: "t1", created_wine: false }));
-  await runTool(ctx, tool("log_tasting"), { wine_id: "w1", note: "at Chez Louis" });
+  const { ctx, db } = ctxWith(
+    ok({ wine_id: "w1", tasting_id: "t1", created_wine: false }),
+  );
+  await runTool(ctx, tool("log_tasting"), {
+    wine_id: "w1",
+    note: "at Chez Louis",
+  });
   assertEquals(db.calls, [
-    { fn: "save_scan", args: { p_kind: "tasting", p_wine_id: "w1", p_note: "at Chez Louis" } },
+    {
+      fn: "save_scan",
+      args: { p_kind: "tasting", p_wine_id: "w1", p_note: "at Chez Louis" },
+    },
   ]);
 });
 
@@ -450,13 +489,27 @@ Deno.test("remove_tasting refuses an id that is not a uuid before touching the d
 });
 
 Deno.test("add_to_wishlist passes created_wish through unchanged", async () => {
-  const { ctx } = ctxWith(ok({ wine_id: "w1", wish_id: "s1", created_wine: false, created_wish: false }));
+  const { ctx } = ctxWith(
+    ok({
+      wine_id: "w1",
+      wish_id: "s1",
+      created_wine: false,
+      created_wish: false,
+    }),
+  );
   const r = await runTool(ctx, tool("add_to_wishlist"), { wine_id: "w1" });
   assertEquals(r.structuredContent?.created_wish, false);
 });
 
 Deno.test("the wishlist and tasting error codes have their own texts", () => {
-  for (const code of ["wish_not_found", "tasting_not_found", "note_too_long", "invalid_kind"]) {
+  for (
+    const code of [
+      "wish_not_found",
+      "tasting_not_found",
+      "note_too_long",
+      "invalid_kind",
+    ]
+  ) {
     assert(!friendlyError(code).startsWith("Something went wrong"), code);
   }
 });

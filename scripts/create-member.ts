@@ -33,7 +33,9 @@ async function readHidden(label: string): Promise<string> {
   return typedText(new Uint8Array(typed));
 }
 
-const args = parseArgs(Deno.args, { string: ["url", "name", "email", "household-name", "household"] });
+const args = parseArgs(Deno.args, {
+  string: ["url", "name", "email", "household-name", "household"],
+});
 const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const choice = householdChoice(args);
 if (!args.url || !args.name || !args.email || !key || !choice) {
@@ -57,22 +59,32 @@ if (password.length < 10) {
 
 const admin = createClient(args.url, key, { auth: { persistSession: false } });
 if (choice.kind === "existing") {
-  const { data: found, error: fErr } = await admin.from("households").select("id").eq("id", choice.id).maybeSingle();
+  const { data: found, error: fErr } = await admin.from("households").select(
+    "id",
+  ).eq("id", choice.id).maybeSingle();
   if (fErr || !found) {
     console.error("No household with that id.");
     Deno.exit(1);
   }
 }
-const { data, error } = await admin.auth.admin.createUser({ email: args.email, password, email_confirm: true });
+const { data, error } = await admin.auth.admin.createUser({
+  email: args.email,
+  password,
+  email_confirm: true,
+});
 if (error) {
   console.error(`Could not create the login: ${error.message}`);
   Deno.exit(1);
 }
 let householdId: string;
 if (choice.kind === "new") {
-  const { data: h, error: hErr } = await admin.from("households").insert({ name: choice.name }).select().single();
+  const { data: h, error: hErr } = await admin.from("households").insert({
+    name: choice.name,
+  }).select().single();
   if (hErr) {
-    console.error(`Login created, but adding the household failed: ${hErr.message}`);
+    console.error(
+      `Login created, but adding the household failed: ${hErr.message}`,
+    );
     Deno.exit(1);
   }
   householdId = h.id;

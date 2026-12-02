@@ -455,7 +455,10 @@ async function withLocalMember<T>(
     }
     if (householdId) {
       const id = householdId;
-      steps.push(["households", () => admin.from("households").delete().eq("id", id)]);
+      steps.push([
+        "households",
+        () => admin.from("households").delete().eq("id", id),
+      ]);
     }
     if (userId) {
       const id = userId;
