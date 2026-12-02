@@ -91,10 +91,12 @@ rejected: one missed join leaks data and nothing in the database would catch it.
 The app reads everything through RPCs except its own `members` row (`app/src/lib/api.ts`). Policies still matter as the
 second wall.
 
-- `wines`, `wine_edits`: no direct select any more (the app and the Edge Function read them only through RPCs). This
-  keeps the full catalog list and other households' `member_id`s and timestamps out of reach; the catalog is reachable
-  only by searching it (`find_wines`, `scan_match`) or by a wine id. *(Builder's call, reviewed: confirm no direct
-  `.from('wines')` / `.from('wine_edits')` exists in `app/`, `web/` or the function before revoking.)*
+- `wines`: a member may select a wine only if their household has a row on it (event, review, wish or tasting).
+  `wine_edits`: a member may select only rows written by their own
+  household's members. This keeps the full catalog list and other households' `member_id`s and timestamps out of
+  direct reach; the rest of the catalog is reachable only by searching it (`find_wines`, `scan_match`) or by a wine id
+  through `get_wine`. (The app and the function read neither table directly; existing pgTAP tests do, and stay
+  valid with a single household.)
 - `members`, `households`, `events`, `reviews`, `wishes`, `tastings`: select only where `household_id` is the caller's.
 - `photo_upload_tokens`, `label_reads`, `pairing_chats`: no access, as today.
 - Storage `labels` read policy: unchanged (any member).
