@@ -12,11 +12,27 @@ begin
   return v_id;
 end $$;
 
-create or replace function tests.create_member(p_name text) returns uuid
+create or replace function tests.create_household(p_name text) returns uuid
 language plpgsql security definer set search_path = '' as $$
-declare v_user uuid := tests.create_non_member(); v_member uuid;
+declare v_id uuid;
 begin
-  insert into public.members (user_id, name) values (v_user, p_name) returning id into v_member;
+  insert into public.households (name) values (p_name) returning id into v_id;
+  return v_id;
+end $$;
+
+-- No household given: the one named Test in this transaction, created on first use.
+create or replace function tests.create_member(p_name text, p_household uuid default null) returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare v_user uuid := tests.create_non_member(); v_member uuid; v_household uuid := p_household;
+begin
+  if v_household is null then
+    select id into v_household from public.households where name = 'Test' order by created_at, id limit 1;
+    if v_household is null then
+      v_household := tests.create_household('Test');
+    end if;
+  end if;
+  insert into public.members (user_id, name, household_id) values (v_user, p_name, v_household)
+  returning id into v_member;
   return v_member;
 end $$;
 
