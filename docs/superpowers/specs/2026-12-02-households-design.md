@@ -126,9 +126,13 @@ for the service-role functions that take `p_member_id`, by that member's househo
 - **Shared fact writes:** `update_wine`, `set_label_photo`, `clear_label_photo`, `restore_label_photo` change the
   shared wine for any member. These touch only `wines` and `wine_edits`, which have no household, so they need no
   scoping. The exception is an identity edit (below).
-- **`update_wine` changing identity (producer, name or vintage) — decided by Momo: it becomes a new entry.**
-  - If no other household has any row (event, review, wish, tasting) on the wine, it is edited in place, as today.
-  - Otherwise the shared wine is left as it is. The edit creates a new catalog wine: a copy of the facts and photo path
+- **`update_wine` changing identity (producer, name or vintage), this release:** if no other household has any row
+  (event, review, wish, tasting) on the wine, it is edited in place, as today. Otherwise the edit is refused with a new
+  error `shared_identity` ("Viiniä käyttää myös toinen talous; tuottajaa, nimeä tai vuosikertaa ei voi muuttaa."), and
+  nothing changes. Momo chose this because the households' first wines are not expected to overlap.
+- **Later phase, not in this release — decided by Momo: an identity edit on a shared wine becomes a new entry.**
+  Build it when overlap actually happens:
+  - The shared wine is left as it is. The edit creates a new catalog wine: a copy of the facts and photo path
     with the changed fields applied. All of the caller's household's rows on the old wine move to the new one. The
     other household keeps the old wine untouched. Both wines get a `wine_edits` row noting the split.
   - If the new identity already exists in the catalog, no new wine is made: the caller's household's rows move to that
