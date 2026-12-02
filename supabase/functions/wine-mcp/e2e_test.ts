@@ -35,9 +35,13 @@ Deno.test({
     });
     if (cErr) throw cErr;
     const userId = created.user.id;
+    const { data: household, error: hErr } = await admin.from("households")
+      .insert({ name: `E2E ${rand}` }).select().single();
+    if (hErr) throw hErr;
     const { data: member, error: mErr } = await admin.from("members").insert({
       user_id: userId,
       name: "E2E",
+      household_id: household.id,
     })
       .select().single();
     if (mErr) throw mErr;
@@ -115,7 +119,9 @@ Deno.test({
       );
 
       // an upload marked "only if the wine has no photo" leaves the existing one in place
-      const link2 = await callTool("get_photo_upload_link", { wine_id: wineId });
+      const link2 = await callTool("get_photo_upload_link", {
+        wine_id: wineId,
+      });
       const t2 = new URL(link2.url).searchParams.get("t");
       const up2 = await fetch(`${fnUrl}/upload?t=${t2}&only_if_empty=1`, {
         method: "POST",
@@ -143,6 +149,7 @@ Deno.test({
         await admin.from("wines").delete().eq("id", wineId);
       }
       await admin.from("members").delete().eq("id", member.id);
+      await admin.from("households").delete().eq("id", household.id);
       await admin.auth.admin.deleteUser(userId);
     }
   },
