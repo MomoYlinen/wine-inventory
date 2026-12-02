@@ -812,3 +812,233 @@ begin
     'others', coalesce((select json_agg(name order by name, id) from public.members
                         where household_id = v_household and id <> v_member), '[]'::json));
 end $$;
+
+-- ---------------------------------------------------------------- read RPCs
+-- Listings show only the caller's household: a wine is listed by the household's own live events, never by the
+-- whole catalog ("has events and not withdrawn" for one household is "has a live event"). get_wine and
+-- pairing_wine_details show the shared facts of any catalog wine; events, reviews, wishes, tastings and stock are
+-- the caller's household's. Replaces the minimal patch of list_wines, list_inventory and pairing_cellar above.
+-- create or replace keeps every existing grant.
+
+create or replace function public.list_wines(p_include_finished boolean default false)
+returns table (wine_id uuid, producer text, name text, vintage int, color text, country text,
+               region text, appellation text, in_stock int, specs_verified boolean,
+               label_photo_path text, label_photo_kind text, last_purchase_at timestamptz)
+language plpgsql stable security definer set search_path = '' as $$
+declare v_household uuid := private.current_household_id();
+begin
+  return query
+    select w.id, w.producer, w.name, w.vintage, w.color, w.country, w.region, w.appellation,
+           s.in_stock, w.specs_verified, w.label_photo_path, w.label_photo_kind, s.last_purchase_at
+    from (select e.wine_id, sum(e.qty_delta)::int as in_stock,
+                 max(e.occurred_at) filter (where e.type = 'purchase') as last_purchase_at
+          from public.events e
+          where e.household_id = v_household and e.undone_at is null
+          group by e.wine_id) s
+    join public.wines w on w.id = s.wine_id
+    where w.merged_into is null
+      and (coalesce(p_include_finished, false) or s.in_stock > 0)
+    order by w.producer, w.name, w.vintage;
+end $$;
+
+create or replace function public.list_inventory(
+  p_color text default null,
+  p_region text default null,
+  p_grape text default null,
+  p_ready_now boolean default false
+) returns table (wine_id uuid, producer text, name text, vintage int, color text, region text,
+                 in_stock int, drink_from int, drink_until int)
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_household uuid := private.current_household_id();
+  v_year int := extract(year from now())::int;
+begin
+  return query
+    select w.id, w.producer, w.name, w.vintage, w.color, w.region, s.in_stock, w.drink_from, w.drink_until
+    from (select e.wine_id, sum(e.qty_delta)::int as in_stock
+          from public.events e
+          where e.household_id = v_household and e.undone_at is null
+          group by e.wine_id) s
+    join public.wines w on w.id = s.wine_id
+    where w.merged_into is null
+      and s.in_stock > 0
+      and (p_color is null or w.color = p_color)
+      and (p_region is null or private.norm(concat_ws(' ', w.country, w.region, w.appellation))
+                                 like '%' || private.norm(p_region) || '%')
+      and (p_grape is null or exists (
+             select 1 from jsonb_array_elements(w.grapes) g
+             where private.norm(coalesce(g->>'grape', g#>>'{}')) like '%' || private.norm(p_grape) || '%'))
+      and (not coalesce(p_ready_now, false)
+           or ((w.drink_from is null or w.drink_from <= v_year)
+               and (w.drink_until is null or w.drink_until >= v_year)))
+    order by w.color, w.producer, w.vintage;
+end $$;
+
+create or replace function public.list_wishes()
+returns table (wish_id uuid, wine_id uuid, producer text, name text, vintage int, color text, region text,
+               label_photo_path text, label_photo_kind text, ref_price numeric, ref_price_source text,
+               ref_price_url text, note text, added_by text, created_at timestamptz, in_stock int)
+language plpgsql stable security definer set search_path = '' as $$
+declare v_household uuid := private.current_household_id();
+begin
+  return query
+    select s.id, w.id, w.producer, w.name, w.vintage, w.color, w.region, w.label_photo_path, w.label_photo_kind,
+           w.ref_price, w.ref_price_source, w.ref_price_url, s.note, m.name, s.created_at,
+           private.household_stock(w.id, v_household)
+    from public.wishes s
+    join public.wines w on w.id = s.wine_id
+    join public.members m on m.id = s.member_id
+    where s.household_id = v_household and s.closed_at is null
+    order by s.created_at desc, s.id desc;
+end $$;
+
+create or replace function public.list_drunk(p_before timestamptz default null, p_limit int default 50)
+returns table (kind text, id uuid, wine_id uuid, producer text, name text, vintage int, color text,
+               label_photo_path text, label_photo_kind text, drunk_at timestamptz, member_name text,
+               rating smallint, mine boolean)
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_member uuid := private.current_member_id();
+  v_household uuid := private.current_household_id();
+begin
+  return query
+    select d.kind, d.id, w.id, w.producer, w.name, w.vintage, w.color, w.label_photo_path, w.label_photo_kind,
+           d.drunk_at, m.name, d.rating, d.member_id = v_member
+    from (
+      select 'cellar'::text as kind, e.id, e.wine_id, e.member_id, e.occurred_at as drunk_at,
+             coalesce(
+               (select r.rating from public.reviews r
+                 where r.event_id = e.id and r.member_id = e.member_id and r.household_id = v_household),
+               (select r.rating from public.reviews r
+                 where r.wine_id = e.wine_id and r.member_id = e.member_id and r.event_id is null
+                   and r.household_id = v_household)) as rating
+      from public.events e
+      where e.household_id = v_household and e.type = 'consume' and e.undone_at is null
+      union all
+      select 'elsewhere'::text, t.id, t.wine_id, t.member_id, t.drunk_at,
+             (select r.rating from public.reviews r
+               where r.wine_id = t.wine_id and r.member_id = t.member_id and r.event_id is null
+                 and r.household_id = v_household)
+      from public.tastings t
+      where t.household_id = v_household and t.undone_at is null
+    ) d
+    join public.wines w on w.id = d.wine_id
+    join public.members m on m.id = d.member_id
+    where d.drunk_at < coalesce(p_before, 'infinity'::timestamptz)
+    order by d.drunk_at desc, d.id desc
+    limit greatest(1, least(coalesce(p_limit, 50), 100));
+end $$;
+
+-- edits are the shared history: a member of another household is named "Toinen talous".
+create or replace function public.get_wine(p_wine_id uuid) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_wine public.wines;
+  v_member uuid := private.current_member_id();
+  v_household uuid := private.current_household_id();
+begin
+  select * into v_wine from public.wines where id = p_wine_id;
+  if not found then
+    raise exception 'wine_not_found' using errcode = 'P0001';
+  end if;
+  return jsonb_build_object(
+    'wine', to_jsonb(v_wine) - 'identity_key',
+    'in_stock', private.household_stock(p_wine_id, v_household),
+    'merged_into', v_wine.merged_into,
+    'events', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'id', e.id, 'type', e.type, 'qty_delta', e.qty_delta, 'price', e.price, 'currency', e.currency,
+               'store', e.store, 'note', e.note, 'occurred_at', e.occurred_at, 'by', m.name,
+               'undone', e.undone_at is not null)
+             order by e.created_at desc, e.id desc)
+      from public.events e join public.members m on m.id = e.member_id
+      where e.wine_id = p_wine_id and e.household_id = v_household), '[]'::jsonb),
+    'reviews', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'id', r.id, 'by', m.name, 'rating', r.rating, 'note', r.note, 'event_id', r.event_id,
+               'created_at', r.created_at)
+             order by r.created_at desc, r.id desc)
+      from public.reviews r
+      join public.members m on m.id = r.member_id
+      left join public.events e on e.id = r.event_id
+      where r.wine_id = p_wine_id and r.household_id = v_household
+        and (r.event_id is null or e.undone_at is null)), '[]'::jsonb),
+    'edits', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'field', x.field, 'old', x.old_value, 'new', x.new_value,
+               'by', case when m.household_id = v_household then m.name else 'Toinen talous' end,
+               'at', x.created_at)
+             order by x.created_at desc, x.id desc)
+      from public.wine_edits x join public.members m on m.id = x.member_id
+      where x.wine_id = p_wine_id), '[]'::jsonb),
+    'open_wish', (
+      select jsonb_build_object('id', s.id, 'by', m.name, 'note', s.note, 'created_at', s.created_at)
+      from public.wishes s join public.members m on m.id = s.member_id
+      where s.wine_id = p_wine_id and s.household_id = v_household and s.closed_at is null),
+    'tastings', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'id', t.id, 'by', m.name, 'drunk_at', t.drunk_at, 'mine', t.member_id = v_member)
+             order by t.drunk_at desc, t.id desc)
+      from public.tastings t join public.members m on m.id = t.member_id
+      where t.wine_id = p_wine_id and t.household_id = v_household and t.undone_at is null), '[]'::jsonb)
+  );
+end $$;
+
+create or replace function public.pairing_cellar()
+returns table (wine_id uuid, producer text, name text, vintage int, color text, country text, region text,
+               appellation text, grapes jsonb, drink_from int, drink_until int, in_stock int,
+               label_photo_path text, label_photo_kind text, style text, pairings text[], ratings jsonb)
+language plpgsql stable security definer set search_path = '' as $$
+declare v_household uuid := private.current_household_id();
+begin
+  return query
+    select w.id, w.producer, w.name, w.vintage, w.color, w.country, w.region, w.appellation, w.grapes,
+           w.drink_from, w.drink_until, s.in_stock, w.label_photo_path, w.label_photo_kind, w.style, w.pairings,
+           -- each household member's most recent rating (reviews whose event is undone left out, as in get_wine)
+           coalesce((
+             select jsonb_agg(jsonb_build_object('by', l.name, 'rating', l.rating) order by l.name, l.member_id)
+             from (select distinct on (r.member_id) r.member_id, m.name, r.rating
+                   from public.reviews r
+                   join public.members m on m.id = r.member_id
+                   left join public.events e on e.id = r.event_id
+                   where r.wine_id = w.id and r.household_id = v_household and r.rating is not null
+                     and (r.event_id is null or e.undone_at is null)
+                   order by r.member_id, r.created_at desc, r.id desc) l), '[]'::jsonb)
+    from (select e.wine_id, sum(e.qty_delta)::int as in_stock
+          from public.events e
+          where e.household_id = v_household and e.undone_at is null
+          group by e.wine_id) s
+    join public.wines w on w.id = s.wine_id
+    where w.merged_into is null
+      and s.in_stock > 0
+    order by w.id;
+end $$;
+
+create or replace function public.pairing_wine_details(p_ids uuid[]) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare v_household uuid := private.current_household_id();
+begin
+  if p_ids is null or cardinality(p_ids) not between 1 and 8 then
+    raise exception 'invalid_value' using errcode = 'P0001', detail = 'ids';
+  end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object(
+             'wine_id', w.id, 'style', w.style, 'pairings', to_jsonb(w.pairings), 'description', w.description,
+             'abv', w.abv, 'ref_price', w.ref_price, 'ref_price_currency', w.ref_price_currency,
+             'drink_from', w.drink_from, 'drink_until', w.drink_until,
+             'in_stock', private.household_stock(w.id, v_household),
+             'reviews', coalesce((
+               select jsonb_agg(jsonb_build_object('by', m.name, 'rating', r.rating, 'note', r.note, 'at', r.created_at)
+                                order by r.created_at desc, r.id desc)
+               from public.reviews r
+               join public.members m on m.id = r.member_id
+               left join public.events e on e.id = r.event_id
+               where r.wine_id = w.id and r.household_id = v_household
+                 and (r.event_id is null or e.undone_at is null)), '[]'::jsonb),
+             'last_drunk_at', (select max(e.occurred_at) from public.events e
+                               where e.wine_id = w.id and e.household_id = v_household
+                                 and e.type = 'consume' and e.undone_at is null))
+           order by i.ord)
+    from (select u.id, min(u.ord) as ord from unnest(p_ids) with ordinality as u(id, ord) group by u.id) i
+    join public.wines w on w.id = i.id and w.merged_into is null), '[]'::jsonb);
+end $$;
