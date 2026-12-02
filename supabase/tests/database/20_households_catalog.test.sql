@@ -1,14 +1,16 @@
 begin;
 \ir _helpers.psql
-select plan(31);
+select plan(35);
 
 -- Household A: Alice and Aaro. Household B: Bea and Bertta.
 -- w: both hold it. w2: only A holds it. wfree: nobody has a row on it.
 -- d (duplicate) and t (target) for the merge: A has 2 on d, 1 on t, an open wish on d and on t, a tasting on d;
 -- B has 1 on d, a review on d and an open wish on d.
+-- d2 and t2 for a second merge: A and B each have an open wish on both, so each household's d2 wish yields.
 create temp table ids (alice uuid, aaro uuid, bea uuid, bertta uuid, ha uuid, hb uuid,
                        w uuid, w2 uuid, wfree uuid, d uuid, t uuid,
-                       wish_a_d uuid, wish_a_t uuid, wish_b_d uuid, review_b uuid, tasting_a uuid);
+                       wish_a_d uuid, wish_a_t uuid, wish_b_d uuid, review_b uuid, tasting_a uuid,
+                       d2 uuid, t2 uuid, wish_a_d2 uuid, wish_b_d2 uuid);
 grant select, update on ids to anon, authenticated, service_role;
 create temp table r (k text, j jsonb);
 grant select, insert on r to anon, authenticated, service_role;
@@ -22,12 +24,16 @@ insert into public.wines (producer, name, vintage, color, region) values
   ('Aonly', 'A', 2018, 'red', 'Rioja'),
   ('Nobody', 'N', 2018, 'red', 'Rioja'),
   ('Dup', 'D', 2015, 'red', 'Rioja'),
-  ('Target', 'T', 2015, 'red', 'Rioja');
+  ('Target', 'T', 2015, 'red', 'Rioja'),
+  ('Dup2', 'D', 2016, 'red', 'Rioja'),
+  ('Target2', 'T', 2016, 'red', 'Rioja');
 update ids set w = (select id from public.wines where producer = 'Shared'),
                w2 = (select id from public.wines where producer = 'Aonly'),
                wfree = (select id from public.wines where producer = 'Nobody'),
                d = (select id from public.wines where producer = 'Dup'),
-               t = (select id from public.wines where producer = 'Target');
+               t = (select id from public.wines where producer = 'Target'),
+               d2 = (select id from public.wines where producer = 'Dup2'),
+               t2 = (select id from public.wines where producer = 'Target2');
 
 insert into public.events (wine_id, member_id, type, qty_delta) select w, alice, 'purchase', 2 from ids;
 insert into public.events (wine_id, member_id, type, qty_delta) select w, bea, 'purchase', 1 from ids;
@@ -48,6 +54,14 @@ with x as (insert into public.wishes (wine_id, member_id) select d, bertta from 
 with x as (insert into public.reviews (wine_id, member_id, rating, note) select d, bertta, 4, 'B on d' from ids
            returning id)
   update ids set review_b = (select id from x);
+
+-- Second merge fixture
+with x as (insert into public.wishes (wine_id, member_id) select d2, aaro from ids returning id)
+  update ids set wish_a_d2 = (select id from x);
+insert into public.wishes (wine_id, member_id) select t2, alice from ids;
+with x as (insert into public.wishes (wine_id, member_id) select d2, bertta from ids returning id)
+  update ids set wish_b_d2 = (select id from x);
+insert into public.wishes (wine_id, member_id) select t2, bea from ids;
 
 -- ---------------------------------------------------------------- update_wine on a shared wine
 select tests.act_as((select bea from ids));
@@ -90,6 +104,15 @@ select is(public.update_wine((select wfree from ids), '{"producer": "Somebody"}'
   'a wine no household has rows on can be renamed');
 
 -- ---------------------------------------------------------------- merge_wines across households
+-- Every row on d before the merge, with its household.
+select tests.act_as_postgres();
+create temp table moved (tbl text, id uuid, household_id uuid);
+insert into moved
+  select 'events', id, household_id from public.events where wine_id = (select d from ids)
+  union all select 'reviews', id, household_id from public.reviews where wine_id = (select d from ids)
+  union all select 'wishes', id, household_id from public.wishes where wine_id = (select d from ids)
+  union all select 'tastings', id, household_id from public.tastings where wine_id = (select d from ids);
+
 select tests.act_as((select bea from ids));
 insert into r select 'merge', public.merge_wines((select d from ids), (select t from ids));
 select is((select (j->>'in_stock')::int from r where k = 'merge'), 1, 'the response stock is B''s only');
@@ -99,9 +122,15 @@ select tests.act_as_postgres();
 select is(private.household_stock((select t from ids), (select ha from ids)), 3, 'A stock on t: 1 + 2');
 select is(private.household_stock((select t from ids), (select hb from ids)), 1, 'B stock on t: 0 + 1');
 select is((select count(*)::int from public.events where wine_id = (select d from ids)), 0, 'no events left on d');
-select is((select count(*)::int from public.events e join ids on e.wine_id = ids.t
-           where e.household_id <> private.member_household(e.member_id)), 0,
-  'every moved event kept its member''s household');
+select is((select count(distinct household_id)::int from moved), 2, 'rows of both households were on d');
+select is_empty($$
+  select m.tbl, m.id from moved m
+  where m.household_id is distinct from case m.tbl
+          when 'events' then (select household_id from public.events where id = m.id)
+          when 'reviews' then (select household_id from public.reviews where id = m.id)
+          when 'wishes' then (select household_id from public.wishes where id = m.id)
+          when 'tastings' then (select household_id from public.tastings where id = m.id) end $$,
+  'every moved row has the household it had before the merge');
 select is((select count(*)::int from public.events e join ids on e.wine_id = ids.t and e.household_id = ids.hb), 1,
   'B''s event is on t in B');
 
@@ -124,6 +153,17 @@ select is((select (wine_id, household_id)::text from public.tastings where id = 
   (select (t, ha)::text from ids), 'A''s tasting moved to t in A');
 select is((select merged_into from public.wines where id = (select d from ids)), (select t from ids),
   'd is merged into t');
+
+-- Both households yield an open wish in one merge: the caller's is closed by the caller, the other's by nobody.
+select tests.act_as((select bea from ids));
+select is(public.merge_wines((select d2 from ids), (select t2 from ids))->>'target_id', (select t2::text from ids),
+  'Bea merges d2 into t2');
+select tests.act_as_postgres();
+select is((select (wine_id, closed_reason, closed_by)::text from public.wishes where id = (select wish_b_d2 from ids)),
+  (select (t2, 'removed', bea)::text from ids), 'B''s yielded wish is closed as removed by Bea, the caller');
+select is((select (wine_id, closed_reason, closed_by is null)::text from public.wishes
+           where id = (select wish_a_d2 from ids)),
+  (select (t2, 'removed', true)::text from ids), 'A''s yielded wish is closed as removed by nobody');
 
 select tests.act_as((select alice from ids));
 select is((public.get_wine((select t from ids))->>'in_stock')::int, 3, 'Alice sees 3 on t');

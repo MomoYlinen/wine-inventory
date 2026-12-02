@@ -1,6 +1,6 @@
 begin;
 \ir _helpers.psql
-select plan(23);
+select plan(24);
 
 select has_table('public', 'households', 'households table exists');
 select col_not_null('public', t, 'household_id', t || '.household_id is not null')
@@ -53,10 +53,17 @@ select throws_ok(
   $$ insert into public.wishes (wine_id, member_id) select wine, a2 from ids $$,
   '23505', null, 'two open wishes for a wine in one household are refused');
 select throws_ok(
+  $$ update public.wishes set closed_at = now(), closed_by = (select b from ids), closed_reason = 'bought',
+       closed_by_event = (select ev from ids)
+     where member_id = (select b from ids) $$,
+  '23503', 'insert or update on table "wishes" violates foreign key constraint "wishes_event_household_fk"',
+  'a wish closed by another household''s event is refused');
+select throws_ok(
   $$ update public.wishes set closed_at = now(), closed_by = (select a from ids), closed_reason = 'bought',
        closed_by_event = (select ev_b from ids)
      where member_id = (select b from ids) $$,
-  '23503', null, 'a wish closed by another household''s event is refused');
+  '23503', 'insert or update on table "wishes" violates foreign key constraint "wishes_closed_by_household_fk"',
+  'a wish closed by another household''s member is refused');
 
 select tests.act_as((select a from ids));
 select is(private.current_household_id(), (select ha from ids), 'current_household_id is the member''s household');
