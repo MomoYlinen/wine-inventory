@@ -20,7 +20,8 @@ const MESSAGES: Record<string, string> = {
     "Can't undo that: those bottles were already drunk. Use adjust_stock with a reason if the count is wrong.",
   stock_would_go_negative: "That correction would make the stock negative. Nothing was changed.",
   note_required: "A stock correction needs a short reason in the note.",
-  invalid_merge: "Those two wines can't be merged (same wine, or one is already merged).",
+  invalid_merge:
+    "Those two wines can't be merged (same wine, one is already merged, or your household has neither).",
   invalid_token: "This upload link has expired or was already used. Ask for a new one.",
   url_not_allowed: "That address isn't allowed. Use a normal public web page or image link.",
   no_image_found: "That page has no product photo. Try another page, or offer the upload link.",

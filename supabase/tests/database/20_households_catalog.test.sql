@@ -1,6 +1,6 @@
 begin;
 \ir _helpers.psql
-select plan(35);
+select plan(40);
 
 -- Household A: Alice and Aaro. Household B: Bea and Bertta.
 -- w: both hold it. w2: only A holds it. wfree: nobody has a row on it.
@@ -169,6 +169,31 @@ select tests.act_as((select alice from ids));
 select is((public.get_wine((select t from ids))->>'in_stock')::int, 3, 'Alice sees 3 on t');
 select is((public.get_wine((select t from ids))->'open_wish'->>'id')::uuid, (select wish_a_t from ids),
   'Alice sees her open wish on t');
+
+-- A merge where the caller's household uses neither wine is refused (ruling R8); one it uses is merged as before.
+select tests.act_as_postgres();
+insert into public.wines (producer, name, vintage, color) values ('Dup3', 'D', 2017, 'red'), ('Target3', 'T', 2017, 'red');
+alter table ids add column d3 uuid, add column t3 uuid;
+update ids set d3 = (select id from public.wines where producer = 'Dup3'),
+               t3 = (select id from public.wines where producer = 'Target3');
+insert into public.events (wine_id, member_id, type, qty_delta) select d3, alice, 'purchase', 1 from ids;
+insert into public.events (wine_id, member_id, type, qty_delta) select t3, alice, 'purchase', 1 from ids;
+
+select tests.act_as((select bea from ids));
+select throws_ok(
+  $$ select public.merge_wines((select d3 from ids), (select t3 from ids)) $$,
+  'P0001', 'invalid_merge', 'Bea cannot merge two wines only A uses');
+select tests.act_as_postgres();
+select ok((select merged_into is null from public.wines where id = (select d3 from ids)), 'Dup3 is not merged');
+select is((select count(*)::int from public.events where wine_id = (select d3 from ids)), 1,
+  'A''s event is still on Dup3');
+
+select tests.act_as((select bea from ids));
+select is(public.merge_wines((select d3 from ids), (select w from ids))->>'target_id',
+  (select w::text from ids), 'Bea can merge A''s Dup3 into w, which B uses');
+select tests.act_as_postgres();
+select is((select count(*)::int from public.events e join ids on e.wine_id = ids.w and e.household_id = ids.ha), 2,
+  'A''s Dup3 event moved to w in A');
 
 select * from finish();
 rollback;

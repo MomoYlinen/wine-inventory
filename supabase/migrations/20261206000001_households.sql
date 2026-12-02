@@ -1010,6 +1010,7 @@ end $$;
 
 -- As before, but per household: a duplicate's open wish yields only to an open wish of its own household on the
 -- target, and a yielding wish of another household is closed by nobody (the caller is not its member).
+-- Refused with invalid_merge when the caller's household uses neither wine.
 -- in_stock is the caller's household stock (private.stock_of).
 create or replace function public.merge_wines(p_duplicate_id uuid, p_target_id uuid) returns jsonb
 language plpgsql security definer set search_path = '' as $$
@@ -1028,6 +1029,11 @@ begin
     raise exception 'wine_not_found' using errcode = 'P0001';
   end if;
   if exists (select 1 from public.wines where id in (p_duplicate_id, p_target_id) and merged_into is not null) then
+    raise exception 'invalid_merge' using errcode = 'P0001';
+  end if;
+  -- The caller's household must use at least one of the two wines (ruling R8).
+  if not private.household_uses_wine(p_duplicate_id, v_household)
+     and not private.household_uses_wine(p_target_id, v_household) then
     raise exception 'invalid_merge' using errcode = 'P0001';
   end if;
 

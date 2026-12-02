@@ -153,7 +153,8 @@ for the service-role functions that take `p_member_id`, by that member's househo
 - **`merge_wines`:** merges the shared wine. All households' rows on the duplicate move to the target, each staying in
   its own household. Two open wishes of the same household after the move are resolved as today, except that a wish
   of another household is closed with `closed_by` null (the caller is not a member of that household, and the
-  composite key would refuse them). The response reports only the caller's household numbers.
+  composite key would refuse them). The response reports only the caller's household numbers. A merge where the
+  caller's household has no row on either wine is refused with `invalid_merge`.
 - **`private.is_withdrawn` / `has_stock_events`:** stay global for catalog decisions. A wine counts as withdrawn only
   when no household has a live event for it, because withdrawal is about the catalog entry having been created by
   mistake. Where today's code uses them to decide what a household sees (listings), the household-scoped variant is
