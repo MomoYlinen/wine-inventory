@@ -180,7 +180,7 @@ Each member belongs to one household (it never changes). A household has its own
 | Data | Scope |
 | --- | --- |
 | Wines (facts, reference price, photo) and label photos | Shared catalog: any member finds and reads them |
-| Edit history of a wine | Shared through the wine page; another household's member shows as "Toinen talous" |
+| Edit history of a wine | Shared through the MCP `get_wine` tool (the app's wine page shows none); another household's edits appear as "Toinen talous" |
 | Members, stock and events, reviews, wishes, tastings | Private to the household |
 | Photo upload tokens, label-read counters, pairing chats | Private to the household |
 
