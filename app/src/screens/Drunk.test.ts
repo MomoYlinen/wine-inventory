@@ -53,6 +53,12 @@ describe('Drunk', () => {
     expect(screen.getByText('Kellarista')).toBeTruthy();
   });
 
+  it('reads one star out as "1 tähti", not "1 tähteä"', () => {
+    h.rows.set([item({ rating: 1 })]);
+    render(Drunk);
+    expect(screen.getByRole('img', { name: '1 tähti' }).textContent).toBe('★');
+  });
+
   it('no rating says Ei arviota; a tasting is tagged Muualla', () => {
     h.rows.set([item({ kind: 'elsewhere', rating: null })]);
     render(Drunk);

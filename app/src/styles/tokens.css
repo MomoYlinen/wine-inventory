@@ -10,8 +10,9 @@
   --bg: #f2f2f7;
   --card: #fff;
   --fg: #000;
-  --fg2: rgba(60, 60, 67, 0.72);
-  --fg3: rgba(60, 60, 67, 0.5);
+  --fg2: rgba(60, 60, 67, 0.76); /* 4.5:1 also on --bg and on --sep over a card */
+  --fg3: rgba(60, 60, 67, 0.5); /* placeholders and icons; too pale for text that has to be read */
+  --label: var(--fg2); /* the small headings of cards and facts */
   --sep: rgba(60, 60, 67, 0.16);
   --on-bg: #000;
   --on-fg: #fff;
@@ -64,6 +65,7 @@
     --fg: #fff;
     --fg2: rgba(235, 235, 245, 0.72);
     --fg3: rgba(235, 235, 245, 0.5);
+    --label: var(--fg3);
     --sep: rgba(84, 84, 88, 0.65);
     --on-bg: #fff;
     --on-fg: #000;

@@ -217,7 +217,7 @@
   .desc { margin: 0.25rem 0.25rem 1.25rem; }
   .desc p { margin: 0; font-size: 1.0625rem; line-height: 1.5; overflow-wrap: anywhere; }
   .sec { padding: 0.875rem 1rem; margin-bottom: 0.75rem; }
-  .sec h2 { margin: 0 0 0.5rem; font-size: 0.8125rem; font-weight: 600; color: var(--fg3); }
+  .sec h2 { margin: 0 0 0.5rem; font-size: 0.8125rem; font-weight: 600; color: var(--label); }
   .kv { padding: 0.25rem 0; font-size: 0.9375rem; overflow-wrap: anywhere; }
   .err { color: var(--err); margin: 0.5rem 0.25rem 0; font-size: 0.875rem; }
   .drinkbar {

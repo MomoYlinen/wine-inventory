@@ -7,7 +7,7 @@
   import TiedotCard from '../components/TiedotCard.svelte';
   import { errorText } from '../lib/errors';
   import { factsView } from '../lib/facts';
-  import { bottles, fiShortDate } from '../lib/format';
+  import { bottles, fiShortDate, starCount } from '../lib/format';
   import { historyView, reviewsView } from '../lib/history';
   import { origin, title, vintageLabel } from '../lib/names';
   import { read, save } from '../lib/offline';
@@ -414,7 +414,7 @@
           <div class="avatar" aria-hidden="true">{r.initial}</div>
           <div class="rbody">
             <div class="rname">{r.name}</div>
-            {#if r.stars}<div class="rstars" role="img" aria-label="{r.stars.length} tähteä">{r.stars}</div>{/if}
+            {#if r.stars}<div class="rstars" role="img" aria-label={starCount(r.stars.length)}>{r.stars}</div>{/if}
             {#if r.note}<div class="rnote">{r.note}</div>{/if}
           </div>
         </div>
@@ -620,7 +620,7 @@
   }
   .card { background: var(--card); border-radius: var(--r-card); }
   .sec { padding: 0.875rem 1rem; margin-bottom: 0.75rem; }
-  .sec h2 { margin: 0 0 0.5rem; font-size: 0.8125rem; font-weight: 600; color: var(--fg3); }
+  .sec h2 { margin: 0 0 0.5rem; font-size: 0.8125rem; font-weight: 600; color: var(--label); }
   .none { margin: 0; font-size: 0.875rem; }
   .review { display: flex; gap: 0.625rem; align-items: flex-start; padding: 0.375rem 0; font-size: 0.9375rem; }
   .avatar {
@@ -650,7 +650,7 @@
   .ev:first-of-type { border-top: 0; }
   .evtext { min-width: 0; overflow-wrap: anywhere; }
   .evright { display: flex; align-items: center; gap: 0.75rem; flex-shrink: 0; }
-  .evdate { color: var(--fg3); white-space: nowrap; }
+  .evdate { color: var(--label); white-space: nowrap; }
   .link.small { font-size: 0.875rem; font-weight: 500; color: var(--fg2); min-width: 2.75rem; }
   .wish { margin-top: 1rem; }
   .wish h2 { overflow-wrap: anywhere; }

@@ -20,13 +20,14 @@
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
 }
 
-/* Smoked glass for controls floating over photos/artwork */
+/* Smoked glass for controls floating over photos/artwork. The tint is dark enough for the white text to read
+   (4.5:1) on the lightest wine colour. */
 .glass.glass-smoked,
 .glass.floating,
 .hero .glass {
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 58%),
-    rgba(22, 22, 24, 0.34);
+    rgba(22, 22, 24, 0.6);
   -webkit-backdrop-filter: blur(0.875rem) saturate(140%);
   backdrop-filter: blur(0.875rem) saturate(140%);
   box-shadow:
