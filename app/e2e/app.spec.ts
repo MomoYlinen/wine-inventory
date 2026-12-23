@@ -319,6 +319,7 @@ test.describe('signed in', () => {
     const sent = await upload;
     expect(sent.headers()['content-type']).toBe('image/jpeg');
     expect(sent.url()).toContain('only_if_empty=1');
+    expect((await sent.response())!.status()).toBe(200); // the local server's first upload after a pause takes ~8 s
     await expect(page.locator('.hero.studio img.own')).toBeVisible();
 
     // the stored photo is the member's own (cropped) one
@@ -364,6 +365,7 @@ test.describe('signed in', () => {
       await tab(page, 'Kellari').click();
       await tile(page, env('E2E_RED')).click();
       await expect(bottle).toBeVisible();
+      await expect(page.locator('.layer .evdate').first()).toBeVisible(); // until its details come the page is too short to scroll
     };
 
     await open();
@@ -687,6 +689,7 @@ test.describe('signed in', () => {
     await expect(row(page, kept.producer).locator('.tag')).toHaveText('Muualla');
 
     const undone = await freshWine(info, 'Kumottu');
+    await expect(toast(page, 'Lisätty juotuihin')).toHaveCount(0); // the next one reads the same: do not undo the first wine
     await tab(page, 'Tänään').click();
     await scan(page, undone);
     await page.getByRole('button', { name: 'Joimme tämän' }).click();
