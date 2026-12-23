@@ -15,8 +15,8 @@ const MAX_BYTES = 10 * 1024 * 1024;
 
 export type PhotoKind = "web" | "own";
 
-/** When the photo may be stored: always, only on a wine without one, or only over the photo `expected`. */
-type When = "always" | "if_empty" | { expected: string | null };
+/** When the photo may be stored: always, only on a wine without one, or only while the wine is at `version`. */
+type When = "always" | "if_empty" | { version: string };
 
 /**
  * Uploads the file and points the wine at it. Every upload gets its own file: a replaced photo stays
@@ -50,7 +50,7 @@ async function put(
   const res = typeof when === "object"
     ? await admin.rpc("replace_label_photo", {
       ...photo,
-      p_expected: when.expected,
+      p_version: when.version,
     })
     : await admin.rpc("set_label_photo", {
       ...photo,
@@ -81,7 +81,7 @@ export async function storeLabelPhoto(
 
 /**
  * Store a photo only for a wine that has none (the automatic photo after adding a wine must not
- * replace one the member chose meanwhile). Answers whether it was stored.
+ * replace one the member chose meanwhile). Returns its object key, or null when the wine kept the one it has.
  */
 export async function storeLabelPhotoIfEmpty(
   admin: Db,
@@ -90,13 +90,14 @@ export async function storeLabelPhotoIfEmpty(
   bytes: Uint8Array,
   contentType: string,
   kind: PhotoKind,
-): Promise<boolean> {
-  return (await put(admin, wineId, memberId, bytes, contentType, kind, "if_empty")) !== null;
+): Promise<string | null> {
+  return await put(admin, wineId, memberId, bytes, contentType, kind, "if_empty");
 }
 
 /**
- * Store a photo only while the wine's photo is still `expected` (its path, or null for none): the
- * studio photo that was searched for in the background must not replace one a member chose meanwhile.
+ * Store a photo only while the wine is still at `version` (from `label_photo_version`): the studio photo that
+ * was searched for in the background must not replace one a member chose, removed or put back meanwhile, nor
+ * land on a wine that was corrected to another one. Answers whether it was stored.
  */
 export async function storeLabelPhotoIfUnchanged(
   admin: Db,
@@ -105,9 +106,9 @@ export async function storeLabelPhotoIfUnchanged(
   bytes: Uint8Array,
   contentType: string,
   kind: PhotoKind,
-  expected: string | null,
+  version: string,
 ): Promise<boolean> {
-  return (await put(admin, wineId, memberId, bytes, contentType, kind, { expected })) !== null;
+  return (await put(admin, wineId, memberId, bytes, contentType, kind, { version })) !== null;
 }
 
 export async function handleUpload(req: Request, env: Env): Promise<Response> {
@@ -152,7 +153,7 @@ export async function handleUpload(req: Request, env: Env): Promise<Response> {
     });
     if (error) throw new Error(error.message);
     const row = (data as { wine_id: string; member_id: string }[])[0];
-    await (onlyIfEmpty ? storeLabelPhotoIfEmpty : storeLabelPhoto)(
+    const path = await (onlyIfEmpty ? storeLabelPhotoIfEmpty : storeLabelPhoto)(
       admin as unknown as Db,
       row.wine_id,
       row.member_id,
@@ -160,7 +161,8 @@ export async function handleUpload(req: Request, env: Env): Promise<Response> {
       contentType,
       "own",
     );
-    return reply({ ok: true }, 200);
+    // null: the wine kept the photo it has (only_if_empty)
+    return reply({ ok: true, path }, 200);
   } catch (e) {
     return reply({ error: friendlyError((e as Error).message) }, 400);
   }

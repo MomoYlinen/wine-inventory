@@ -12,6 +12,7 @@ const CROPPED = new Blob(['c'], { type: 'image/jpeg' });
 const FRAME = { x: 0.19, y: 0.2, w: 0.62, h: 0.6 };
 const LABEL = { x: 0.3, y: 0.4, w: 0.4, h: 0.3 };
 const PAGE = 'https://producer.example/wine';
+const LABEL_PATH = 'new1-1.jpg';
 const read = (o: Record<string, unknown> = {}) => ({ status: 'read', wine: draft, price: null, candidates: [], photo_page_url: null, label_box: null, ...o });
 const REF_KEYS = ['ref_price', 'ref_price_currency', 'ref_price_source', 'ref_price_url', 'ref_price_checked_at'];
 
@@ -19,7 +20,7 @@ function setup(over: Record<string, unknown> = {}) {
   const api = {
     readLabel: vi.fn().mockResolvedValue({ status: 'read', wine: draft, price: null, candidates: [] }),
     addBottles: vi.fn().mockResolvedValue({ status: 'created', wineId: 'new1', inStock: 1 }),
-    uploadLabel: vi.fn().mockResolvedValue(undefined),
+    uploadLabel: vi.fn().mockResolvedValue(LABEL_PATH),
     studioPhoto: vi.fn().mockResolvedValue(false),
     undoLast: vi.fn().mockResolvedValue({ wineId: 'new1', inStock: 0 }),
     getWine: vi.fn().mockResolvedValue({ photoPath: null }),
@@ -154,7 +155,7 @@ describe('addFlow manual entry', () => {
     await flow.save();
     await flow.settled();
     expect(api.uploadLabel).not.toHaveBeenCalled();
-    expect(api.studioPhoto).toHaveBeenCalledWith('new1', null);
+    expect(api.studioPhoto).toHaveBeenCalledWith('new1', null, null);
   });
 });
 
@@ -406,7 +407,7 @@ describe('addFlow addToExisting', () => {
     await flow.addToExisting();
     await flow.settled();
     expect(api.uploadLabel).toHaveBeenCalledWith('w1', CROPPED, { onlyIfEmpty: true });
-    expect(api.studioPhoto).toHaveBeenCalledWith('w1', PAGE);
+    expect(api.studioPhoto).toHaveBeenCalledWith('w1', PAGE, LABEL_PATH);
   });
 
   it('ignores a second call while saving', async () => {
@@ -434,7 +435,7 @@ describe('addFlow photo choice after saving', () => {
     const { api, flow, crop, onPhoto } = setup({ studioPhoto: vi.fn(() => studio.promise), readLabel: vi.fn().mockResolvedValue(read({ photo_page_url: PAGE, label_box: LABEL })) });
     await flow.capture(photo, FRAME);
     await flow.save();
-    await vi.waitFor(() => expect(api.studioPhoto).toHaveBeenCalledWith('new1', PAGE));
+    await vi.waitFor(() => expect(api.studioPhoto).toHaveBeenCalledWith('new1', PAGE, LABEL_PATH));
     expect(crop).toHaveBeenCalledWith(photo, LABEL); // the label box wins over the frame guide
     expect(api.uploadLabel).toHaveBeenCalledWith('new1', CROPPED, { onlyIfEmpty: true });
     expect(onPhoto).toHaveBeenCalledTimes(1);
@@ -444,15 +445,24 @@ describe('addFlow photo choice after saving', () => {
   });
 
   it('asks for the studio photo only after the label is stored, so the server sees it', async () => {
-    const upload = deferred<void>();
+    const upload = deferred<string>();
     const { api, flow } = setup({ uploadLabel: vi.fn(() => upload.promise), readLabel: vi.fn().mockResolvedValue(read({ label_box: LABEL })) });
     await flow.capture(photo);
     await flow.save();
     await vi.waitFor(() => expect(api.uploadLabel).toHaveBeenCalled());
     expect(api.studioPhoto).not.toHaveBeenCalled();
-    upload.resolve();
+    upload.resolve(LABEL_PATH);
     await flow.settled();
-    expect(api.studioPhoto).toHaveBeenCalledWith('new1', null);
+    expect(api.studioPhoto).toHaveBeenCalledWith('new1', null, LABEL_PATH);
+  });
+
+  it('leaves a photo the member chose before the label was stored, and asks for no other', async () => {
+    const { api, flow, onPhoto } = setup({ uploadLabel: vi.fn().mockResolvedValue(null), studioPhoto: vi.fn().mockResolvedValue(true), readLabel: vi.fn().mockResolvedValue(read({ photo_page_url: PAGE, label_box: LABEL })) });
+    await flow.capture(photo);
+    await flow.save();
+    await flow.settled();
+    expect(api.studioPhoto).not.toHaveBeenCalled();
+    expect(onPhoto).not.toHaveBeenCalled();
   });
 
   it('does not make the toast wait for the photos', async () => {
@@ -483,7 +493,7 @@ describe('addFlow photo choice after saving', () => {
     await flow.capture(photo);
     await flow.save();
     await flow.settled();
-    expect(api.studioPhoto).toHaveBeenCalledWith('new1', null);
+    expect(api.studioPhoto).toHaveBeenCalledWith('new1', null, null);
     expect(onPhoto).toHaveBeenCalledTimes(1);
   });
 
@@ -501,7 +511,7 @@ describe('addFlow photo choice after saving', () => {
     await flow.capture(photo);
     await flow.save();
     await flow.settled();
-    expect(api.studioPhoto).toHaveBeenCalledWith('new1', null);
+    expect(api.studioPhoto).toHaveBeenCalledWith('new1', null, null);
     expect(api.uploadLabel).not.toHaveBeenCalled();
     expect(onPhoto).not.toHaveBeenCalled();
   });
@@ -525,7 +535,7 @@ describe('addFlow photo choice after saving', () => {
       change(flow);
       await flow.save();
       await flow.settled();
-      expect(api.studioPhoto).toHaveBeenCalledWith('new1', null);
+      expect(api.studioPhoto).toHaveBeenCalledWith('new1', null, LABEL_PATH);
       expect(api.uploadLabel).toHaveBeenCalledWith('new1', CROPPED, { onlyIfEmpty: true }); // the member's own label is still theirs
     }
   });
@@ -536,7 +546,7 @@ describe('addFlow photo choice after saving', () => {
     flow.setField('region', 'Muu alue');
     await flow.save();
     await flow.settled();
-    expect(api.studioPhoto).toHaveBeenCalledWith('new1', PAGE);
+    expect(api.studioPhoto).toHaveBeenCalledWith('new1', PAGE, null);
   });
 });
 

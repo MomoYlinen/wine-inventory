@@ -66,7 +66,7 @@ function ctxWith(
     studio: () => Promise.resolve({ error: "not_plain" }),
     findPhoto: (id: string) => {
       searched.push(id);
-      return true;
+      return Promise.resolve(true);
     },
     // deno-lint-ignore no-explicit-any
   } as any as ToolCtx;
@@ -177,7 +177,7 @@ Deno.test("no search for a known wine, a possible duplicate, or when the server 
   await runTool(known.ctx, tool("add_to_wishlist"), { wine_id: "w1" });
   assertEquals(known.searched, []);
   const off = ctxWith(ok({ status: "created", wine_id: "w9" }));
-  off.ctx.findPhoto = () => false;
+  off.ctx.findPhoto = () => Promise.resolve(false);
   const r = await runTool(off.ctx, tool("add_bottles"), { quantity: 1, wine: { producer: "P", color: "red" } });
   assertEquals("studio_photo" in r.structuredContent!, false);
 });

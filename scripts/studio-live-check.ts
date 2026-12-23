@@ -1,4 +1,4 @@
-// Paid check of the automatic studio photos (about $0.10–0.20 per wine): adds each wine of a JSON list to the
+// Paid check of the automatic studio photos (about $0.15 per wine): adds each wine of a JSON list to the
 // local stack as a throwaway member, asks for its studio photo exactly as the app does, and saves what was stored.
 // The local stack must be running and both functions served with an ANTHROPIC_API_KEY:
 //

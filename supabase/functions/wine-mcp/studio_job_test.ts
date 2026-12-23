@@ -1,7 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { assert, assertEquals } from "@std/assert";
 import type { Create } from "./photo_search.ts";
-import { type JobDeps, runStudioJob } from "./studio_job.ts";
+import { type JobDeps, runStudioJob, startStudioJob } from "./studio_job.ts";
 import type { Db } from "./tools.ts";
 
 const WINE = "11111111-2222-3333-4444-555555555555";
@@ -49,7 +49,11 @@ function setup(w: World = {}) {
     },
   } as unknown as Db;
   const admin = {
-    rpc: () => Promise.resolve({ data: [{ wine_id: WINE, member_id: "m1" }], error: null }),
+    rpc: (fn: string) =>
+      Promise.resolve({
+        data: fn === "label_photo_version" ? "v1" : [{ wine_id: WINE, member_id: "m1" }],
+        error: null,
+      }),
   } as unknown as Db;
   const prompts: string[] = [];
   const reports = [...(w.reports ?? [])], verdicts = [...(w.verdicts ?? [])];
@@ -100,21 +104,70 @@ function setup(w: World = {}) {
   return { deps, log, prompts };
 }
 const p = (n: number) => `https://shop${n}.example/w`;
+const from = (pageUrl: string | null = null, replaces: string | null = null) => ({ pageUrl, replaces });
+/** What `f` writes to the log, which must not name the wine or a page. */
+async function logged(f: () => Promise<unknown>): Promise<string[]> {
+  const lines: string[] = [];
+  const orig = console.log;
+  console.log = (...a: unknown[]) => void lines.push(a.join(" "));
+  try {
+    await f();
+  } finally {
+    console.log = orig;
+  }
+  for (const l of lines) assert(!/Pfaff|Black Tie|example|11111111/.test(l), l);
+  return lines;
+}
 
 Deno.test("job: the page the label reader found is tried first, without a search", async () => {
-  const { deps, log } = setup({ pages: { [p(1)]: "ok" }, photo: "old.jpg" });
-  assertEquals(await runStudioJob(WINE, p(1), deps), "stored");
+  const { deps, log } = setup({ pages: { [p(1)]: "ok" }, photo: "label.jpg" });
+  assertEquals(await runStudioJob(WINE, from(p(1), "label.jpg"), deps), "stored");
   assertEquals(log.searches, 0);
   assertEquals(log.checks, 1);
-  assertEquals(log.stored, [[WINE, "m1", new Uint8Array([1]), "image/webp", "web", "old.jpg"]]);
+  assertEquals(log.stored, [[WINE, "m1", new Uint8Array([1]), "image/webp", "web", "v1"]]);
+});
+
+Deno.test("job: a photo that isn't the app's own label stays, and nothing is searched, counted or paid", async () => {
+  for (const [photo, replaces] of [["chosen.jpg", null], ["chosen.jpg", "label.jpg"], [null, "label.jpg"]] as const) {
+    const { deps, log } = setup({ pages: { [p(1)]: "ok" }, reports: [[p(1)]], photo });
+    assertEquals(await logged(() => runStudioJob(WINE, from(p(1), replaces), deps)), ["studio-photo: none (has_photo)"]);
+    assertEquals([log.fetched, log.searches, log.stored], [[], 0, []]);
+    assertEquals(log.rpc, ["get_wine"]);
+  }
+});
+
+Deno.test("job: a slow or broken site doesn't end the search", async () => {
+  const { deps, log } = setup({ pages: { [p(2)]: "ok" }, reports: [[p(1), p(2)]] });
+  const fetchFn = deps.fetchFn;
+  deps.fetchFn = ((u: string, init?: RequestInit) =>
+    u === p(1)
+      ? Promise.resolve(
+        new Response(new ReadableStream({ pull: (c) => c.error(new DOMException("slow", "TimeoutError")) }), {
+          headers: { "content-type": "text/html" },
+        }),
+      )
+      : fetchFn(u, init)) as typeof fetch;
+  assertEquals(await runStudioJob(WINE, from(), deps), "stored");
+  assertEquals(log.stored.length, 1);
+});
+
+Deno.test("start: says whether a search began, and leaves it running", async () => {
+  const good = setup({ pages: { [p(1)]: "ok" }, reports: [[p(1)]] });
+  const kept: Promise<unknown>[] = [];
+  assertEquals(await startStudioJob(WINE, good.deps, (j) => void kept.push(j)), true);
+  assertEquals(await Promise.all(kept), ["stored"]);
+  for (const w of [{ limit: true }, { missing: true }, { noKey: true }, { photo: "chosen.jpg" }]) {
+    const { deps, log } = setup({ ...w, reports: [[p(1)]] });
+    assertEquals(await startStudioJob(WINE, deps, () => assert(false, "nothing to keep running")), false);
+    assertEquals(log.searches, 0);
+  }
 });
 
 Deno.test("job: without a page, or when it doesn't work, Claude searches", async () => {
   for (const [first, tried] of [[null, [p(2)]], [p(1), [p(1), p(2)]]] as const) {
     const { deps, log, prompts } = setup({ pages: { [p(1)]: "not_plain", [p(2)]: "ok" }, reports: [[p(2)]] });
-    assertEquals(await runStudioJob(WINE, first, deps), "stored");
+    assertEquals(await runStudioJob(WINE, from(first), deps), "stored");
     assertEquals(log.fetched, [...tried]);
-    assertEquals(log.stored[0].at(-1), null, "the wine had no photo when it began");
     assert(prompts[0].includes("Black Tie") && !prompts[0].includes("private notes"), "only what the label says");
   }
 });
@@ -122,7 +175,7 @@ Deno.test("job: without a page, or when it doesn't work, Claude searches", async
 Deno.test("job: a photo of another wine is not stored; at most three are checked", async () => {
   const pages = Object.fromEntries([1, 2, 3, 4, 5].map((n) => [p(n), "ok"]));
   const { deps, log } = setup({ pages, reports: [[1, 2, 3, 4, 5].map(p), [p(6)]], verdicts: [false, false, false, true] });
-  assertEquals(await runStudioJob(WINE, null, deps), "none");
+  assertEquals(await runStudioJob(WINE, from(), deps), "none");
   assertEquals([log.checks, log.studio], [3, 3]);
   assertEquals(log.stored, []);
   assertEquals(log.searches, 1, "nothing more to try: no second search is paid for");
@@ -130,52 +183,36 @@ Deno.test("job: a photo of another wine is not stored; at most three are checked
 
 Deno.test("job: a photo the member chose meanwhile stays, and the search ends there", async () => {
   const { deps, log } = setup({ pages: { [p(1)]: "ok", [p(2)]: "ok" }, reports: [[p(1), p(2)]], changed: true });
-  assertEquals(await runStudioJob(WINE, null, deps), "none");
+  assertEquals(await runStudioJob(WINE, from(), deps), "none");
   assertEquals(log.stored.length, 1);
 });
 
 Deno.test("job: does nothing over the daily limit, for an unknown wine, or without a key", async () => {
   for (const w of [{ limit: true }, { missing: true }, { noKey: true }]) {
     const { deps, log } = setup({ ...w, pages: { [p(1)]: "ok" }, reports: [[p(1)]] });
-    assertEquals(await runStudioJob(WINE, p(1), deps), "none");
+    assertEquals(await runStudioJob(WINE, from(p(1)), deps), "none");
     assertEquals([log.fetched, log.searches, log.stored], [[], 0, []]);
   }
 });
 
 Deno.test("job: gives up at its deadline and never throws", async () => {
   const slow = setup({ pages: { [p(1)]: "hang" }, reports: [[p(1)], [p(2)]], timeoutMs: 50 });
-  assertEquals(await runStudioJob(WINE, null, slow.deps), "none");
+  assertEquals(await runStudioJob(WINE, from(), slow.deps), "none");
   assertEquals(slow.log.searches, 1, "nothing new begins after the deadline");
 });
 
-Deno.test("job: the log says how each page went, without its address", async () => {
-  const lines: string[] = [];
-  const orig = console.log;
-  console.log = (...a: unknown[]) => void lines.push(a.join(" "));
-  try {
-    const { deps } = setup({ pages: { [p(1)]: "not_plain", [p(3)]: "ok" }, reports: [[p(1), p(2), p(3)]] });
-    assertEquals(await runStudioJob(WINE, null, deps), "stored");
-  } finally {
-    console.log = orig;
-  }
-  assert(lines[0].startsWith("studio-photo: stored pages=not_plain,fetch_failed,ok checks=1 calls=2 "), lines[0]);
-  assert(!lines[0].includes("example"));
+Deno.test("job: the log says that it began and how each page went", async () => {
+  const { deps } = setup({ pages: { [p(1)]: "not_plain", [p(3)]: "ok" }, reports: [[p(1), p(2), p(3)]] });
+  const [start, end] = await logged(() => runStudioJob(WINE, from(), deps));
+  assertEquals(start, "studio-photo: started");
+  assert(end.startsWith("studio-photo: stored pages=not_plain,fetch_failed,ok checks=1 calls=2 "), end);
 });
 
-Deno.test("job: when the model can't be reached the log says why, without the wine", async () => {
+Deno.test("job: when the model can't be reached the log says why", async () => {
   const refused = Object.assign(new Error("400 {…}"), {
     status: 400,
     error: { error: { type: "invalid_request_error", message: "that setting is not allowed" } },
   });
-  const lines: string[] = [];
-  const orig = console.log;
-  console.log = (...a: unknown[]) => void lines.push(a.join(" "));
-  try {
-    assertEquals(await runStudioJob(WINE, null, setup({ modelFails: refused }).deps), "none");
-  } finally {
-    console.log = orig;
-  }
-  assertEquals(lines.length, 1);
-  assert(lines[0].includes("none (HTTP 400 invalid_request_error: that setting is not allowed)"), lines[0]);
-  assert(!lines[0].includes("Pfaff") && !lines[0].includes(WINE));
+  const lines = await logged(() => runStudioJob(WINE, from(), setup({ modelFails: refused }).deps));
+  assert(lines[1].includes("none (HTTP 400 invalid_request_error: that setting is not allowed) pages=- "), lines[1]);
 });

@@ -225,16 +225,21 @@ Deno.test("fetchPhotos takes a direct picture address, and says why nothing came
 });
 
 Deno.test("a page built to be slow is read in one pass: the server has 2 s of computing time", () => {
-  const n = 300_000;
+  const n = 3_000_000; // the largest page that is read
+  const product = (image: string[]) =>
+    `<script type="application/ld+json">${JSON.stringify({ "@type": "Product", image })}</script>`;
   const pages = {
+    "one product with one picture over and over": product(Array(Math.floor(n / 28)).fill("https://x.example/1.jpg")),
+    "one product with broken addresses": product(Array(Math.floor(n / 14)).fill("https://[").map((u, i) => u + i)),
+    "endless small tags": "<meta a=b>".repeat(n / 10),
     "tags that never end": "<meta property=".repeat(n / 15),
     "script tags that never end": "<script type=application/ld+json ".repeat(n / 33),
     "scripts that never end": '<script type="application/ld+json">'.repeat(n / 35),
     "a tag of one long word": `<meta ${"a".repeat(n)}>`,
     "a tag of spaces": `<meta a${" ".repeat(n)}>`,
-    "one product with endless pictures": `<script type="application/ld+json">${
-      JSON.stringify({ "@type": "Product", image: Array.from({ length: n / 30 }, (_, i) => `https://x.example/${i}.jpg`) })
-    }</script>`,
+    "one product with endless pictures": product(
+      Array.from({ length: n / 30 }, (_, i) => `https://x.example/${i}.jpg`),
+    ),
   };
   for (const [name, html] of Object.entries(pages)) {
     const began = performance.now();
@@ -251,4 +256,21 @@ Deno.test("findImageUrls reads tags in any case, over several lines, after a bro
     <SCRIPT type='application/ld+json'>{broken</SCRIPT>
     <script async type="application/ld+json">{"@type":"Product","image":"/b.jpg"}</script>`;
   assertEquals(findImageUrls(html, "https://x.example/w"), ["https://x.example/b.jpg", "https://x.example/a.jpg"]);
+});
+
+Deno.test("a site that stalls, hangs up or sends nonsense is just a site that failed", async () => {
+  const body = (stream: UnderlyingSource) =>
+    new Response(new ReadableStream(stream), { headers: { "content-type": "text/html" } });
+  const broken: Record<string, () => Response> = {
+    "too slow": () => body({ pull: (c) => c.error(new DOMException("slow", "TimeoutError")) }),
+    "cut off": () => body({ pull: (c) => c.error(new TypeError("connection reset")) }),
+    "bad redirect": () => new Response(null, { status: 302, headers: { location: "https://[" } }),
+  };
+  for (const [name, res] of Object.entries(broken)) {
+    const f = (() => Promise.resolve(res())) as unknown as typeof fetch;
+    const run = async () => {
+      for await (const _ of fetchPhotos("https://shop.example/w", f));
+    };
+    await assertRejects(run, Error, "fetch_failed", name);
+  }
 });

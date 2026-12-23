@@ -244,15 +244,15 @@ describe('Edge Function routes', () => {
   });
   it('uploadLabel can ask the server to keep a photo the wine already has', async () => {
     const f = fake({ rpc: { create_photo_upload_token: { data: 'tok' } } });
-    const fetchFn = vi.fn(async () => reply(200, { ok: true }));
-    await createApi(f.client, cfg, fetchFn as unknown as typeof fetch).uploadLabel('w1', blob, { onlyIfEmpty: true });
+    const fetchFn = vi.fn(async () => reply(200, { ok: true, path: null }));
+    expect(await createApi(f.client, cfg, fetchFn as unknown as typeof fetch).uploadLabel('w1', blob, { onlyIfEmpty: true })).toBeNull();
     expect((fetchFn.mock.calls[0] as unknown as [string])[0]).toBe('http://fn/wine-mcp/upload?t=tok&only_if_empty=1');
   });
 
   it('uploadLabel gets a token then posts the blob to /upload?t=', async () => {
     const f = fake({ rpc: { create_photo_upload_token: { data: 'a b/c' } } });
-    const fetchFn = vi.fn(async () => reply(200, { ok: true }));
-    await createApi(f.client, cfg, fetchFn as unknown as typeof fetch).uploadLabel('w1', blob);
+    const fetchFn = vi.fn(async () => reply(200, { ok: true, path: 'w1-1.png' }));
+    expect(await createApi(f.client, cfg, fetchFn as unknown as typeof fetch).uploadLabel('w1', blob)).toBe('w1-1.png');
     expect(f.calls[0]).toEqual({ fn: 'create_photo_upload_token', args: { p_wine_id: 'w1' } });
     const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('http://fn/wine-mcp/upload?t=a%20b%2Fc');
@@ -348,7 +348,7 @@ describe('timeouts', () => {
   it('studioPhoto waits longer than the server looks for a photo (110 s)', async () => {
     fakeTimeoutSignals();
     expect(STUDIO_PHOTO_TIMEOUT_MS).toBe(130_000);
-    const box = settled(createApi(fake().client, cfg, hang() as unknown as typeof fetch).studioPhoto('w1', null));
+    const box = settled(createApi(fake().client, cfg, hang() as unknown as typeof fetch).studioPhoto('w1', null, null));
     await vi.advanceTimersByTimeAsync(STUDIO_PHOTO_TIMEOUT_MS - 1);
     expect(box.done).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
@@ -415,22 +415,22 @@ describe('photos', () => {
   it('studioPhoto posts the wine, and the page when there is one, with the bearer token', async () => {
     const fetchFn = vi.fn(async () => reply(200, { stored: true }));
     const api = createApi(fake().client, cfg, fetchFn as unknown as typeof fetch);
-    expect(await api.studioPhoto('w1', 'https://producer.example/wine')).toBe(true);
-    await api.studioPhoto('w1', null);
+    expect(await api.studioPhoto('w1', 'https://producer.example/wine', 'w1-1.jpg')).toBe(true);
+    await api.studioPhoto('w1', null, null);
     const calls = fetchFn.mock.calls as unknown as [string, RequestInit][];
     expect(calls[0][0]).toBe('http://fn/wine-mcp/studio-photo');
     expect(calls[0][1].method).toBe('POST');
     expect(calls[0][1].headers).toMatchObject({ Authorization: 'Bearer tok', 'content-type': 'application/json' });
     expect(calls.map(([, init]) => JSON.parse(init.body as string))).toEqual([
-      { wine_id: 'w1', page_url: 'https://producer.example/wine' }, { wine_id: 'w1' },
+      { wine_id: 'w1', page_url: 'https://producer.example/wine', replaces: 'w1-1.jpg' }, { wine_id: 'w1', replaces: null },
     ]);
   });
 
   it('studioPhoto says when no photo was stored, and rejects when the server failed', async () => {
     const none = vi.fn(async () => reply(200, { stored: false }));
-    expect(await createApi(fake().client, cfg, none as unknown as typeof fetch).studioPhoto('w1', null)).toBe(false);
+    expect(await createApi(fake().client, cfg, none as unknown as typeof fetch).studioPhoto('w1', null, null)).toBe(false);
     const failed = vi.fn(async () => reply(400, { error: 'Kuvaa ei voitu hakea.' }));
-    await expect(createApi(fake().client, cfg, failed as unknown as typeof fetch).studioPhoto('w1', null))
+    await expect(createApi(fake().client, cfg, failed as unknown as typeof fetch).studioPhoto('w1', null, null))
       .rejects.toMatchObject({ message: 'Kuvaa ei voitu hakea.' });
   });
 

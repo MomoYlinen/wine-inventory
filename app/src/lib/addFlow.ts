@@ -43,8 +43,8 @@ export interface AddFlowDeps {
     }): Promise<
       { status: 'created' | 'added'; wineId: string; inStock: number } | { status: 'possible_duplicates'; candidates: Candidate[] }
     >;
-    uploadLabel(wineId: string, blob: Blob, opts?: { onlyIfEmpty?: boolean }): Promise<void>;
-    studioPhoto(wineId: string, pageUrl: string | null): Promise<boolean>;
+    uploadLabel(wineId: string, blob: Blob, opts?: { onlyIfEmpty?: boolean }): Promise<string | null>;
+    studioPhoto(wineId: string, pageUrl: string | null, replaces: string | null): Promise<boolean>;
     undoLast(): Promise<unknown>;
     getWine(id: string): Promise<{ photoPath: string | null }>;
     saveScan(
@@ -216,19 +216,21 @@ export function createAddFlow(deps: AddFlowDeps, cb: AddFlowCallbacks = {}) {
   /**
    * Gives the saved wine a picture, in the background: at once the member's photo cropped to the label, then
    * the studio photo when the server finds one, which takes up to two minutes. The uncropped photo is never
-   * uploaded, and neither replaces a photo the member chose in the meantime (the server checks).
+   * uploaded. Neither replaces a photo the member chose: the label goes only on a wine without one, and the
+   * studio photo only on a wine that still has none or that label (the server checks both).
    * Every failure is swallowed: the wine is saved, and a photo can be added from its page.
    */
   async function attachPhoto(wineId: string, from: { photo: Blob | null; photoPageUrl: string | null; box: Box | null }): Promise<void> {
+    let label: string | null = null;
     if (from.photo && from.box) {
       try {
-        await api.uploadLabel(wineId, await crop(from.photo, from.box), { onlyIfEmpty: true });
+        label = await api.uploadLabel(wineId, await crop(from.photo, from.box), { onlyIfEmpty: true });
+        if (label === null) return; // the member was faster: their photo stays
         cb.onPhoto?.();
       } catch { /* the studio photo may still come */ }
     }
-    // Asked only now: the server replaces the photo it sees at this point, and no other.
     try {
-      if (await api.studioPhoto(wineId, from.photoPageUrl)) cb.onPhoto?.();
+      if (await api.studioPhoto(wineId, from.photoPageUrl, label)) cb.onPhoto?.();
     } catch { /* the label stays */ }
   }
   const photoSource = () => ({ photo: s.photo, photoPageUrl: s.photoPageUrl, box: s.labelBox ?? s.frameBox });

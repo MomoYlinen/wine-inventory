@@ -32,7 +32,8 @@ cleanly, including the four that had needed Apple Vision. Not yet measured on th
 
 ## Design
 **One job per wine**, `runStudioJob`:
-1. Count it against the member's 30 photo fetches a day. Remember the wine's current photo.
+1. Stop if the wine has a photo other than the label the app just stored. Count the search against the member's 30
+   photo fetches a day. Remember the wine's version: its photo, every change of it, producer, name and colour.
 2. Try the page the label reader found, if any. Otherwise (or if that fails) Claude searches the web and reports up to
    5 pages. If none works, Claude is told why for each and may report once more. At most 8 pages in all.
 3. For each page, up to 4 picture addresses: JSON-LD product image, `og:image`, `twitter:image`; the full-size original is tried
@@ -41,11 +42,11 @@ cleanly, including the four that had needed Apple Vision. Not yet measured on th
    the source, or the shape is not one bottle (height/width outside 2.2 to 5.5). At most 3 pictures go further.
 5. Claude sees the original and a small preview of the result, and answers whether it is this wine (another vintage is
    fine), one whole standard bottle, and cleanly cut.
-6. Store it only if the wine's photo is still the one from step 1, so a photo chosen meanwhile stays.
+6. Store it only if the wine is still at the version from step 1, so a photo chosen, removed or put back stays.
 - The job stops after 110 s. Any failure leaves the photo as it was.
 
 **App:** after saving, upload the cropped label first (as today, only if the wine has none), then ask
-`POST /studio-photo { wine_id, page_url? }`. The server finishes the job even if the app is closed. The open app
+`POST /studio-photo { wine_id, page_url?, replaces }`, where `replaces` is that label. The server finishes the job even if the app is closed. The open app
 refreshes when the answer says a photo was stored.
 
 **Chat:** `add_bottles`, `add_to_wishlist` and `log_tasting` start the job when they created a new wine. The server instructions no
@@ -65,7 +66,7 @@ The job asks once more when that happens, and gets a fresh worker. Pages are rea
 in the lowest tenth the fill also follows soft grey floor shadows; the largest remaining piece is the bottle.
 
 ## My calls
-- Model `claude-sonnet-5-5`, the one the rest of the function uses. About $0.13 per new wine (ten wines: $0.06 to $0.28).
+- Model `claude-sonnet-5-5`, the one the rest of the function uses. About $0.15 per new wine (15 trial searches: $0.06 to $0.28).
 - The image codecs (jSquash, WebAssembly) are stored in the repo as text, because files next to the code are not
   deployed with `--use-api`.
 - Pictures over 12 megapixels or 3 MB are skipped (256 MB of memory).
@@ -73,6 +74,8 @@ in the lowest tenth the fill also follows soft grey floor shadows; the largest r
 ## Changed while building
 - The cut-out moved to its own function, and pages are read without patterns that slow down on odd pages: both after
   runs with the 2 s limit on.
+- "Only if unchanged" was not enough: a photo chosen before the search began would have been replaced. Now the app says
+  which photo may be replaced, and the database compares a version instead of a path (independent review).
 - Claude's web search does not allow `disable_parallel_tool_use`, so several reports in one answer are handled.
 
 ## Testing

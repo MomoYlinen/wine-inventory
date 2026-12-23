@@ -356,12 +356,14 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
     },
 
     /** Stores a photo for the wine. With `onlyIfEmpty` a wine that already has a photo keeps it. */
-    async uploadLabel(wineId: string, blob: Blob, opts: { onlyIfEmpty?: boolean } = {}): Promise<void> {
+    /** Answers the stored photo's path; null when the wine kept the photo it has (`onlyIfEmpty`). */
+    async uploadLabel(wineId: string, blob: Blob, opts: { onlyIfEmpty?: boolean } = {}): Promise<string | null> {
       const token = await rpc<string>('create_photo_upload_token', { p_wine_id: wineId });
       const res = await send(`${cfg.functionUrl}/upload?t=${encodeURIComponent(token)}${opts.onlyIfEmpty ? '&only_if_empty=1' : ''}`, {
         method: 'POST', headers: { 'content-type': blob.type || 'image/jpeg' }, body: blob,
       }, UPLOAD_TIMEOUT_MS);
       if (!res.ok) throw await serverError(res);
+      return ((await res.json()) as { path?: string | null }).path ?? null;
     },
 
     async readLabel(blob: Blob): Promise<ReadLabelResponse> {
@@ -382,14 +384,14 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
 
     /**
      * Asks the server to find a studio photo for the wine, starting from `pageUrl` when the label reader found
-     * one. Takes up to two minutes. Answers whether a photo was stored: the server leaves a photo that was
-     * chosen meanwhile.
+     * one. Takes up to two minutes. `replaces` is the label the app has just stored, or null for a wine without
+     * a photo: the server leaves any other photo alone. Answers whether a studio photo was stored.
      */
-    async studioPhoto(wineId: string, pageUrl: string | null): Promise<boolean> {
+    async studioPhoto(wineId: string, pageUrl: string | null, replaces: string | null): Promise<boolean> {
       const token = await bearer();
       const res = await send(`${cfg.functionUrl}/studio-photo`, {
         method: 'POST', headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ wine_id: wineId, ...(pageUrl ? { page_url: pageUrl } : {}) }),
+        body: JSON.stringify({ wine_id: wineId, ...(pageUrl ? { page_url: pageUrl } : {}), replaces }),
       }, STUDIO_PHOTO_TIMEOUT_MS);
       if (!res.ok) throw await serverError(res);
       return ((await res.json()) as { stored?: boolean }).stored === true;

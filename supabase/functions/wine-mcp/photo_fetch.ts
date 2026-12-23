@@ -67,7 +67,14 @@ function* tags(html: string, name: string): Generator<{ tag: string; end: number
     yield { tag: html.slice(m.index, close + 1), end: close + 1 };
   }
 }
-const tagAttrs = (html: string, name: string) => [...tags(html, name)].map((t) => attrs(t.tag));
+/** The attributes of a page's first tags of one kind; real pages have far fewer than this. */
+function tagAttrs(html: string, name: string): Record<string, string>[] {
+  const out: Record<string, string>[] = [];
+  for (const { tag } of tags(html, name)) {
+    if (out.push(attrs(tag)) >= 500) break;
+  }
+  return out;
+}
 
 function attrs(tag: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -111,11 +118,13 @@ function fullSize(url: string): string | null {
   return u.href === new URL(url).href ? null : u.href;
 }
 
-/** Every picture a page's structured data gives for a product. */
-function productImages(html: string): string[] {
-  const out: string[] = [];
+/** The first pictures a page's structured data gives for a product, each once. */
+function productImages(html: string): Set<string> {
+  const out = new Set<string>();
+  const enough = () => out.size >= 20;
   const take = (v: unknown): void => {
-    if (typeof v === "string") out.push(v);
+    if (enough()) return;
+    if (typeof v === "string") out.add(v);
     else if (Array.isArray(v)) v.forEach(take);
     else if (typeof v === "object" && v !== null) {
       const o = v as Record<string, unknown>;
@@ -123,7 +132,7 @@ function productImages(html: string): string[] {
     }
   };
   const walk = (v: unknown, depth: number): void => {
-    if (depth > 6 || typeof v !== "object" || v === null) return;
+    if (enough() || depth > 6 || typeof v !== "object" || v === null) return;
     if (Array.isArray(v)) return v.forEach((x) => walk(x, depth + 1));
     const o = v as Record<string, unknown>;
     if ([o["@type"]].flat().includes("Product")) take(o.image);
@@ -131,6 +140,7 @@ function productImages(html: string): string[] {
   };
   const close = /<\/script/gi;
   for (const { tag, end } of tags(html, "script")) {
+    if (enough()) break;
     if (end < close.lastIndex || !/application\/ld\+json/i.test(tag)) continue;
     close.lastIndex = end;
     const m = close.exec(html);
@@ -184,13 +194,13 @@ async function get(url: string, fetchFn: typeof fetch): Promise<Response> {
     }
     if (res.status >= 300 && res.status < 400) {
       const loc = res.headers.get("location");
-      await res.body?.cancel();
-      if (!loc) throw new Error("fetch_failed");
+      await res.body?.cancel().catch(() => {});
+      if (!loc || !URL.canParse(loc, current)) throw new Error("fetch_failed");
       current = new URL(loc, current).href;
       continue;
     }
     if (!res.ok) {
-      await res.body?.cancel();
+      await res.body?.cancel().catch(() => {});
       throw new Error("fetch_failed");
     }
     return res;
@@ -201,7 +211,7 @@ async function get(url: string, fetchFn: typeof fetch): Promise<Response> {
 async function readLimited(res: Response, limit: number, code: string): Promise<Uint8Array> {
   const len = Number(res.headers.get("content-length") ?? "0");
   if (len > limit) {
-    await res.body?.cancel();
+    await res.body?.cancel().catch(() => {});
     throw new Error(code);
   }
   if (!res.body) return new Uint8Array(0);
@@ -209,7 +219,10 @@ async function readLimited(res: Response, limit: number, code: string): Promise<
   let total = 0;
   const reader = res.body.getReader();
   while (true) {
-    const { done, value } = await reader.read();
+    // the site may also stop in the middle, or be too slow for the time limit
+    const { done, value } = await reader.read().catch(() => {
+      throw new Error("fetch_failed");
+    });
     if (done) break;
     total += value.length;
     if (total > limit) {
@@ -232,7 +245,7 @@ const mediaType = (res: Response) => (res.headers.get("content-type") ?? "").spl
 async function asImage(res: Response, maxBytes: number): Promise<{ bytes: Uint8Array; contentType: string }> {
   const type = mediaType(res);
   if (!type.startsWith("image/") && type !== "application/octet-stream") {
-    await res.body?.cancel();
+    await res.body?.cancel().catch(() => {});
     throw new Error("not_an_image");
   }
   const bytes = await readLimited(res, maxBytes, "image_too_large");

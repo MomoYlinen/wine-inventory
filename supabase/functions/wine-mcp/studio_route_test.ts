@@ -32,10 +32,10 @@ function setup(o: { verified?: boolean; result?: "stored" | "none" } = {}) {
 Deno.test("runs the job for the wine and says whether a photo was stored", async () => {
   for (const [result, stored] of [["stored", true], ["none", false]] as const) {
     const { call, runs, kept } = setup({ result });
-    const r = await call({ wine_id: WINE, page_url: "https://shop.example/w" });
+    const r = await call({ wine_id: WINE, page_url: "https://shop.example/w", replaces: "label.jpg" });
     assertEquals([r.status, await r.json()], [200, { stored }]);
     assertEquals(r.headers.get("Access-Control-Allow-Origin"), "http://localhost:5173");
-    assertEquals(runs, [["tok", WINE, "https://shop.example/w"]]);
+    assertEquals(runs, [["tok", WINE, { pageUrl: "https://shop.example/w", replaces: "label.jpg" }]]);
     assertEquals(kept.length, 1, "it goes on when the app is closed");
   }
 });
@@ -44,7 +44,7 @@ Deno.test("a missing or unusable page only means there is none to start from", a
   for (const page_url of [undefined, null, "http://shop.example/w", "https://10.0.0.1/", 5]) {
     const { call, runs } = setup();
     assertEquals((await call({ wine_id: WINE, page_url })).status, 200);
-    assertEquals(runs, [["tok", WINE, null]]);
+    assertEquals(runs, [["tok", WINE, { pageUrl: null, replaces: null }]]);
   }
 });
 

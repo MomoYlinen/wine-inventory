@@ -43,12 +43,13 @@ to two minutes and goes on when the app is closed:
 2. The `studio` function cuts the bottle out of a picture with a plain background and places it on the canvas.
 3. Claude looks at the photo and the result: it must be this wine (another vintage is fine), one whole bottle, cleanly
    cut.
-4. The photo is stored only if the wine's photo is still the one it had when the search began, so a photo a member
-   chose is never replaced. If nothing good is found, the cropped label stays.
+4. It may replace only the label the app has just stored. The database refuses it if anyone set, removed or put back
+   the wine's photo, or corrected the producer, name or colour, since the search began. So a photo a member chose is
+   never replaced. If nothing good is found, the cropped label stays.
 
-It costs about $0.13 per new wine (measured on ten wines: $0.06 to $0.28) and needs `ANTHROPIC_API_KEY`; without it
-the cropped label stays. A member can start 30 photo fetches a day. The function writes one log line per search,
-`studio-photo: …`, with counts and reasons only. A wine page offers "Vaihda kuva" to take a new photo, pick one, or
+It costs about $0.15 per new wine (15 trial searches: $0.06 to $0.28) and needs `ANTHROPIC_API_KEY`; without it
+the cropped label stays. A member can start 30 photo fetches a day. The function logs
+`studio-photo: started` and a line with counts and reasons at the end of each search. A wine page offers "Vaihda kuva" to take a new photo, pick one, or
 remove it. Photos carry a kind (`web` or `own`) that decides how they are drawn.
 
 Cutting out is its own function because a Supabase worker has 2 s of computing time for everything it handles: a
@@ -117,7 +118,7 @@ with an error and the rest of the app works as before. For a local run, put the 
 ### Live checks (paid)
 
 `scripts/studio-live-check.ts` adds the wines of a JSON list to the local stack as a throwaway member, asks for their
-studio photos as the app does, and saves the photos to a folder to look at (about $0.13 per wine; how to run it is at
+studio photos as the app does, and saves the photos to a folder to look at (about $0.15 per wine; how to run it is at
 the top of the file).
 
 `scripts/pairing-live-check.ts` calls the real model, so it costs money (under a euro for a full run). Run it by hand.

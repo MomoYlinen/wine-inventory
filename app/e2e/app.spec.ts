@@ -254,7 +254,7 @@ test.describe('signed in', () => {
       photo_page_url: 'https://producer.example/kuvaviini',
       label_box: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 },
     });
-    let asked: { wine_id?: string; page_url?: string } = {};
+    let asked: { wine_id?: string; page_url?: string; replaces?: string | null } = {};
     let found!: () => void;
     const search = new Promise<void>((r) => { found = r; });
     await page.route('**/functions/v1/wine-mcp/studio-photo', async (route) => {
@@ -272,6 +272,8 @@ test.describe('signed in', () => {
     await upload;
     await expect.poll(() => asked.page_url).toBe('https://producer.example/kuvaviini');
     expect(asked.wine_id).toMatch(/^[0-9a-f-]{36}$/);
+    // only the label just stored may be replaced
+    expect(asked.replaces).toMatch(new RegExp(`^${asked.wine_id}-\\d+\\.jpg$`));
     // when it is found, the list is read again without the member doing anything
     const reload = page.waitForRequest((r) => r.url().includes('/rpc/list_wines'));
     found();

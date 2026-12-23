@@ -20,7 +20,7 @@ import { fetchPhoto } from "./photo_fetch.ts";
 import { handlePairing } from "./pairing_route.ts";
 import { runPairing } from "./pairing_agent.ts";
 import { studioClient } from "./studio_client.ts";
-import { runStudioJob } from "./studio_job.ts";
+import { type JobDeps, runStudioJob, startStudioJob } from "./studio_job.ts";
 import { handleStudioPhoto } from "./studio_route.ts";
 import type { Db } from "./tools.ts";
 
@@ -42,25 +42,20 @@ const keepAlive = (job: Promise<unknown>) => {
   if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(job);
 };
 
-/** Looks for a studio photo for a wine, as the member the token belongs to. Never throws. */
-const findStudioPhoto = (
-  token: string,
-  wineId: string,
-  pageUrl: string | null,
-) =>
-  runStudioJob(wineId, pageUrl, {
-    db: createClient(env.supabaseUrl, env.anonKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-      global: { headers: { Authorization: `Bearer ${token}` } },
-    }) as unknown as Db,
-    admin: createClient(env.supabaseUrl, env.serviceRoleKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    }) as unknown as Db,
-    fetchFn: fetch,
-    create: anthropic && ((p, o) => anthropic.messages.create(p, o)),
-    studio,
-    store: storeLabelPhotoIfUnchanged,
-  });
+/** What the studio photo job needs to act for the member the token belongs to. */
+const jobDeps = (token: string): JobDeps => ({
+  db: createClient(env.supabaseUrl, env.anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { headers: { Authorization: `Bearer ${token}` } },
+  }) as unknown as Db,
+  admin: createClient(env.supabaseUrl, env.serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  }) as unknown as Db,
+  fetchFn: fetch,
+  create: anthropic && ((p, o) => anthropic.messages.create(p, o)),
+  studio,
+  store: storeLabelPhotoIfUnchanged,
+});
 
 const json = (
   body: unknown,
@@ -135,7 +130,8 @@ Deno.serve(async (req) => {
   if (path === "/studio-photo") {
     return handleStudioPhoto(req, env, {
       verify,
-      run: findStudioPhoto,
+      run: (token, wineId, start) =>
+        runStudioJob(wineId, start, jobDeps(token)),
       keepAlive,
     });
   }
@@ -178,10 +174,7 @@ Deno.serve(async (req) => {
     env,
     fetchFn: fetch,
     studio,
-    findPhoto: (wineId) => {
-      if (!anthropic) return false;
-      keepAlive(findStudioPhoto(auth.token, wineId, null));
-      return true;
-    },
+    findPhoto: (wineId) =>
+      startStudioJob(wineId, jobDeps(auth.token), keepAlive),
   });
 });

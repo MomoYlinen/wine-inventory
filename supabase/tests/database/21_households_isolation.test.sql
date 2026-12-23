@@ -212,7 +212,7 @@ select set_eq(
        and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e') $$,
   $$ select fn from tests.calls
      union select unnest(array['health_ping', 'update_wine', 'set_label_photo', 'clear_label_photo',
-                               'restore_label_photo', 'replace_label_photo', 'merge_wines', 'consume_photo_upload_token']) $$,
+                               'restore_label_photo', 'replace_label_photo', 'label_photo_version', 'merge_wines', 'consume_photo_upload_token']) $$,
   'every public function is in the isolation sweep or a declared exception');
 
 select * from finish();

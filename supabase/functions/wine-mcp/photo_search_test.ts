@@ -89,6 +89,15 @@ Deno.test("search: two reports in one answer count as one, and both are answered
   assertEquals(m.asked[0].tool_choice, undefined);
 });
 
+Deno.test("search: a page that was tried before is named, counted and not tried again", async () => {
+  const m = model(report(page(9), ...[1, 2, 3, 4].map(page)), report(...[5, 6, 7, 8].map(page)));
+  const t = trier();
+  assertEquals(await searchPhotos(WINE, t.tryPage, m, { url: page(9), outcome: "too_small" }), false);
+  assertEquals(t.tried, [1, 2, 3, 4, 5, 6, 7].map(page), "eight with the first one");
+  const first = m.asked[0].messages[0].content as string;
+  assert(first.includes(`${page(9)}: the picture is too small`), first);
+});
+
 Deno.test("search: addresses that aren't public https are dropped", async () => {
   const m = model(report("http://shop.example/w", "https://10.0.0.1/w", "nonsense", page(1)), report());
   const t = trier();

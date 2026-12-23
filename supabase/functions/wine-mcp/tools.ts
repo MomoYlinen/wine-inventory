@@ -39,8 +39,8 @@ export interface ToolCtx {
   env: Env;
   fetchFn: typeof fetch;
   studio: MakeStudio;
-  /** Starts looking for a studio photo in the background; false when the server can't (no API key). */
-  findPhoto: (wineId: string) => boolean;
+  /** Starts looking for a studio photo in the background; false when no search began (see studio_job.ts). */
+  findPhoto: (wineId: string) => Promise<boolean>;
 }
 
 export type ToolOutput = { json: Record<string, unknown>; image?: { bytes: Uint8Array; mimeType: string } };
@@ -88,10 +88,10 @@ async function call(db: Db, fn: string, args: Record<string, unknown> = {}): Pro
 }
 
 /** A wine that was just created gets its studio photo in the background; the answer says so. */
-function photoSearch(ctx: ToolCtx, answer: unknown): Record<string, unknown> {
+async function photoSearch(ctx: ToolCtx, answer: unknown): Promise<Record<string, unknown>> {
   const json = answer as Record<string, unknown>;
   const isNew = json.status === "created" || json.created_wine === true;
-  return isNew && ctx.findPhoto(json.wine_id as string) ? { ...json, studio_photo: "searching" } : json;
+  return isNew && await ctx.findPhoto(json.wine_id as string) ? { ...json, studio_photo: "searching" } : json;
 }
 
 async function signedUrl(db: Db, key: string): Promise<string | null> {
@@ -193,7 +193,7 @@ export const tools: ToolDef[] = [
       store: z.string().optional(),
     },
     run: async (ctx, i) => ({
-      json: photoSearch(
+      json: await photoSearch(
         ctx,
         await call(ctx.db, "add_bottles", {
           p_quantity: i.quantity,
@@ -346,7 +346,7 @@ export const tools: ToolDef[] = [
       note: z.string().optional().describe("Why, e.g. \"for Christmas dinner\"."),
     },
     run: async (ctx, i) => ({
-      json: photoSearch(
+      json: await photoSearch(
         ctx,
         await call(ctx.db, "save_scan", {
           p_kind: "wish",
@@ -384,7 +384,7 @@ export const tools: ToolDef[] = [
       note: z.string().optional().describe("E.g. where and with whom."),
     },
     run: async (ctx, i) => ({
-      json: photoSearch(
+      json: await photoSearch(
         ctx,
         await call(ctx.db, "save_scan", {
           p_kind: "tasting",
