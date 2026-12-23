@@ -1,6 +1,7 @@
 // End-to-end against the local stack. Needs `supabase start` and
 // `supabase functions serve wine-mcp --env-file supabase/.env.local` running, and env:
 //   E2E_SUPABASE_URL, E2E_ANON_KEY, E2E_SERVICE_ROLE_KEY  (from `supabase status -o env`)
+// Serve it with an env file without ANTHROPIC_API_KEY: this test adds a new wine, which starts a paid photo search.
 // Creates a throwaway local user with a generated password and removes its data afterwards.
 import { assert, assertEquals } from "@std/assert";
 import { decodeBase64 } from "@std/encoding/base64";

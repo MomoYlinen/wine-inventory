@@ -34,11 +34,29 @@ npm run build   # production build into app/dist
 
 ### Bottle photos
 
-A new wine gets its picture without extra work. While the label is read, Claude also looks for a web
-page with a clean bottle photo; after saving, the server fetches it once (`POST /photo-from-url`, at
-most 30 fetches per member per day). If no photo can be fetched, the app stores the member's own photo
-cropped to the label; the uncropped snapshot is never uploaded. A wine page offers "Vaihda kuva" to take
-a new photo, pick one, or remove it. Photos carry a kind (`web` or `own`) that decides how they are drawn.
+A new wine gets a studio photo without extra work: the bottle cut out, with a soft shadow and a faint reflection.
+The app first stores the member's own photo cropped to the label (the uncropped snapshot is never uploaded) and then
+asks the server for a studio photo (`POST /studio-photo`). A wine added in a chat starts the same search. It takes up
+to two minutes and goes on when the app is closed:
+
+1. The page the label reader found is tried first. Otherwise Claude searches the web for shop pages with a bottle photo.
+2. The `studio` function cuts the bottle out of a picture with a plain background and places it on the canvas.
+3. Claude looks at the photo and the result: it must be this wine (another vintage is fine), one whole bottle, cleanly
+   cut.
+4. It may replace only the label the app has just stored. The database refuses it if anyone set, removed or put back
+   the wine's photo, or corrected the producer, name or colour, since the search began. So a photo a member chose is
+   never replaced. If nothing good is found, the cropped label stays.
+
+It costs about $0.15 per new wine (15 trial searches: $0.06 to $0.28) and needs `ANTHROPIC_API_KEY`; without it
+the cropped label stays. A member can start 30 photo fetches a day. The function logs
+`studio-photo: started` and a line with counts and reasons at the end of each search. A wine page offers "Vaihda kuva" to take a new photo, pick one, or
+remove it. Photos carry a kind (`web` or `own`) that decides how they are drawn.
+
+The search (`studio-search`) and the cutting out (`studio`) are functions of their own, called only by our own code
+with the service key. A Supabase worker has 2 s of computing time for everything it handles, so neither can stop the
+chat, a label being read or a wine being saved. What the runtime stopped is tried once more. The image codecs are in
+`supabase/functions/studio/codecs_wasm.ts` as text (files next to the code are not deployed with `--use-api`);
+`scripts/embed-codecs.ts` writes it again after a codec update.
 
 ### Kuvaa pullo, Toiveet ja Juodut
 
@@ -98,7 +116,11 @@ It needs the `ANTHROPIC_API_KEY` function secret (the same one the label reader 
 with an error and the rest of the app works as before. For a local run, put the key in the git-ignored
 `supabase/.env.local` and serve the function with it: `supabase functions serve wine-mcp --env-file supabase/.env.local`.
 
-### Live check (paid)
+### Live checks (paid)
+
+`scripts/studio-live-check.ts` adds the wines of a JSON list to the local stack as a throwaway member, asks for their
+studio photos as the app does, and saves the photos to a folder to look at (about $0.15 per wine; how to run it is at
+the top of the file).
 
 `scripts/pairing-live-check.ts` calls the real model, so it costs money (under a euro for a full run). Run it by hand.
 It prints timings and counts only, never the key, a token or an answer.
@@ -130,7 +152,8 @@ https://momoylinen.github.io/wine-inventory/.
 ### Every release, in this order
 
 1. Database: `supabase db push` (the function and the app expect the new migrations).
-2. Edge Function: `supabase functions deploy wine-mcp --use-api`.
+2. Edge Functions: `supabase functions deploy studio studio-search --use-api`, then
+   `supabase functions deploy wine-mcp --use-api` (it calls the other two).
    Check: `/functions/v1/wine-mcp/health` returns `{"ok":true}`.
 3. Merge to `main`. The Pages workflow (`.github/workflows/pages.yml`) builds `app/` and copies `web/` next to it.
    Any push to `main` that touches `app/` or `web/` triggers it.
@@ -139,7 +162,7 @@ https://momoylinen.github.io/wine-inventory/.
 
 Set by the owner in the Supabase dashboard → Edge Functions → Secrets, never in the repo:
 
-- `ANTHROPIC_API_KEY`: the label reader and the Viiniapuri chat. Without it, label reading answers 503
+- `ANTHROPIC_API_KEY`: the label reader, the studio photo search and the Viiniapuri chat. Without it, label reading answers 503
   "Etiketin lukeminen ei ole käytössä." and the app offers the manual form; the chat answers with an error.
 
 ### First-time setup

@@ -57,9 +57,20 @@ function ctxWith(
       ? { data: [{ wine_id: "w1", member_id: "m1" }], error: null }
       : { data: null, error: null }
   );
-  // deno-lint-ignore no-explicit-any
-  const ctx = { db, admin, env, fetchFn } as any as ToolCtx;
-  return { ctx, db, admin };
+  const searched: string[] = [];
+  const ctx = {
+    db,
+    admin,
+    env,
+    fetchFn,
+    studio: () => Promise.resolve({ error: "not_plain" }),
+    findPhoto: (id: string) => {
+      searched.push(id);
+      return Promise.resolve(true);
+    },
+    // deno-lint-ignore no-explicit-any
+  } as any as ToolCtx;
+  return { ctx, db, admin, searched };
 }
 
 const tool = (name: string) => tools.find((t) => t.name === name)!;
@@ -141,7 +152,50 @@ Deno.test("get_photo_upload_link builds the upload page URL", async () => {
   );
 });
 
-Deno.test("set_photo_from_url saves the page's photo and shows it", async () => {
+Deno.test("a new wine starts the search for its studio photo; the answer says so", async () => {
+  const wine = { producer: "P", color: "red" };
+  const cases: [string, Record<string, unknown>, Record<string, unknown>][] = [
+    ["add_bottles", { quantity: 1, wine }, { status: "created", wine_id: "w9" }],
+    ["add_to_wishlist", { wine }, { wine_id: "w9", created_wine: true }],
+    ["log_tasting", { wine }, { wine_id: "w9", created_wine: true }],
+  ];
+  for (const [name, input, answer] of cases) {
+    const { ctx, searched } = ctxWith(ok(answer));
+    const r = await runTool(ctx, tool(name), input);
+    assertEquals(searched, ["w9"], name);
+    assertEquals((r.structuredContent as { studio_photo?: string }).studio_photo, "searching", name);
+  }
+});
+
+Deno.test("no search for a known wine, a possible duplicate, or when the server can't search", async () => {
+  for (const answer of [{ status: "added", wine_id: "w1" }, { status: "possible_duplicates", candidates: [] }]) {
+    const { ctx, searched } = ctxWith(ok(answer));
+    await runTool(ctx, tool("add_bottles"), { quantity: 1, wine_id: "w1" });
+    assertEquals(searched, []);
+  }
+  const known = ctxWith(ok({ wine_id: "w1", created_wine: false }));
+  await runTool(known.ctx, tool("add_to_wishlist"), { wine_id: "w1" });
+  assertEquals(known.searched, []);
+  const off = ctxWith(ok({ status: "created", wine_id: "w9" }));
+  off.ctx.findPhoto = () => Promise.resolve(false);
+  const r = await runTool(off.ctx, tool("add_bottles"), { quantity: 1, wine: { producer: "P", color: "red" } });
+  assertEquals("studio_photo" in r.structuredContent!, false);
+});
+
+Deno.test("set_photo_from_url stores the studio photo and shows it", async () => {
+  const jpeg = new Uint8Array(64);
+  jpeg.set([0xff, 0xd8, 0xff, 0xe0]);
+  const fetchFn = (() =>
+    Promise.resolve(new Response(jpeg, { headers: { "content-type": "image/jpeg" } }))) as typeof fetch;
+  const { ctx, admin } = ctxWith(ok("tok"), fetchFn);
+  ctx.studio = () => Promise.resolve({ webp: new Uint8Array([1, 2, 3]), preview: new Uint8Array([9]) });
+  const r = await runTool(ctx, tool("set_photo_from_url"), { wine_id: "w1", url: "https://shop.example/b.jpg" });
+  assert(/^w1-\d+\.webp$/.test(admin.uploads[0]), admin.uploads[0]);
+  assertEquals(r.content.filter((c) => c.type === "image"), [{ type: "image", data: "AQID", mimeType: "image/webp" }]);
+  assertEquals((r.structuredContent as { studio?: boolean }).studio, true);
+});
+
+Deno.test("set_photo_from_url saves a photo it can't cut out as it is, and says so", async () => {
   const png = new Uint8Array(2048);
   png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const fetchFn = ((input: string | URL | Request) => {
@@ -182,6 +236,8 @@ Deno.test("set_photo_from_url saves the page's photo and shows it", async () => 
   const set = admin.calls.find((c) => c.fn === "set_label_photo")!;
   assertEquals(set.args?.p_kind, "web");
   assertEquals(set.args?.p_path, admin.uploads[0]);
+  const json = r.structuredContent as { studio?: boolean; not_cut_out?: string };
+  assertEquals([json.studio, json.not_cut_out], [false, "not_plain"]);
 });
 
 Deno.test("set_photo_from_url refuses local addresses and stores nothing", async () => {

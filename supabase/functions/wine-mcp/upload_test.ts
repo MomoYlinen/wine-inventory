@@ -1,5 +1,5 @@
 import { assertEquals } from "@std/assert";
-import { storeLabelPhoto, storeLabelPhotoIfEmpty } from "./upload.ts";
+import { storeLabelPhoto, storeLabelPhotoIfEmpty, storeLabelPhotoIfUnchanged } from "./upload.ts";
 import type { Db } from "./tools.ts";
 
 const WINE = "11111111-2222-3333-4444-555555555555";
@@ -9,6 +9,7 @@ function fakeAdmin(stored: boolean) {
     uploaded: [] as string[],
     removed: [] as string[][],
     rpc: [] as Record<string, unknown>[],
+    fns: [] as string[],
   };
   const admin = {
     storage: {
@@ -23,7 +24,8 @@ function fakeAdmin(stored: boolean) {
         },
       }),
     },
-    rpc: (_fn: string, args: Record<string, unknown>) => {
+    rpc: (fn: string, args: Record<string, unknown>) => {
+      calls.fns.push(fn);
       calls.rpc.push(args);
       return Promise.resolve({ data: stored, error: null });
     },
@@ -42,7 +44,7 @@ Deno.test("storeLabelPhoto replaces whatever the wine had", async () => {
 
 Deno.test("storeLabelPhotoIfEmpty stores the photo for a wine without one", async () => {
   const { admin, calls } = fakeAdmin(true);
-  assertEquals(await storeLabelPhotoIfEmpty(admin, WINE, "m1", bytes, "image/jpeg", "web"), true);
+  assertEquals(await storeLabelPhotoIfEmpty(admin, WINE, "m1", bytes, "image/jpeg", "web"), calls.uploaded[0]);
   assertEquals(calls.rpc[0].p_only_if_empty, true);
   assertEquals(calls.rpc[0].p_kind, "web");
   assertEquals(calls.removed, []);
@@ -50,6 +52,20 @@ Deno.test("storeLabelPhotoIfEmpty stores the photo for a wine without one", asyn
 
 Deno.test("storeLabelPhotoIfEmpty leaves a wine's photo alone and removes its own unused file", async () => {
   const { admin, calls } = fakeAdmin(false);
-  assertEquals(await storeLabelPhotoIfEmpty(admin, WINE, "m1", bytes, "image/jpeg", "web"), false);
+  assertEquals(await storeLabelPhotoIfEmpty(admin, WINE, "m1", bytes, "image/jpeg", "web"), null);
+  assertEquals(calls.removed, [calls.uploaded]);
+});
+
+Deno.test("storeLabelPhotoIfUnchanged stores only on the wine as it was when the search began", async () => {
+  const { admin, calls } = fakeAdmin(true);
+  assertEquals(await storeLabelPhotoIfUnchanged(admin, WINE, "m1", bytes, "image/webp", "web", "v1"), true);
+  assertEquals(calls.fns, ["replace_label_photo"]);
+  assertEquals(calls.rpc[0].p_version, "v1");
+  assertEquals(calls.removed, []);
+});
+
+Deno.test("storeLabelPhotoIfUnchanged leaves a photo chosen meanwhile and removes its own unused file", async () => {
+  const { admin, calls } = fakeAdmin(false);
+  assertEquals(await storeLabelPhotoIfUnchanged(admin, WINE, "m1", bytes, "image/webp", "web", "v1"), false);
   assertEquals(calls.removed, [calls.uploaded]);
 });

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createApi, PAIRING_TIMEOUT_MS, PHOTO_FETCH_TIMEOUT_MS, READ_LABEL_TIMEOUT_MS, RPC_TIMEOUT_MS, UPLOAD_TIMEOUT_MS, withTimeout, type ApiClient } from './api';
+import { createApi, PAIRING_TIMEOUT_MS, STUDIO_PHOTO_TIMEOUT_MS, READ_LABEL_TIMEOUT_MS, RPC_TIMEOUT_MS, UPLOAD_TIMEOUT_MS, withTimeout, type ApiClient } from './api';
 import { AppError } from './errors';
 import type { PairingEvent } from './types';
 
@@ -244,15 +244,15 @@ describe('Edge Function routes', () => {
   });
   it('uploadLabel can ask the server to keep a photo the wine already has', async () => {
     const f = fake({ rpc: { create_photo_upload_token: { data: 'tok' } } });
-    const fetchFn = vi.fn(async () => reply(200, { ok: true }));
-    await createApi(f.client, cfg, fetchFn as unknown as typeof fetch).uploadLabel('w1', blob, { onlyIfEmpty: true });
+    const fetchFn = vi.fn(async () => reply(200, { ok: true, path: null }));
+    expect(await createApi(f.client, cfg, fetchFn as unknown as typeof fetch).uploadLabel('w1', blob, { onlyIfEmpty: true })).toBeNull();
     expect((fetchFn.mock.calls[0] as unknown as [string])[0]).toBe('http://fn/wine-mcp/upload?t=tok&only_if_empty=1');
   });
 
   it('uploadLabel gets a token then posts the blob to /upload?t=', async () => {
     const f = fake({ rpc: { create_photo_upload_token: { data: 'a b/c' } } });
-    const fetchFn = vi.fn(async () => reply(200, { ok: true }));
-    await createApi(f.client, cfg, fetchFn as unknown as typeof fetch).uploadLabel('w1', blob);
+    const fetchFn = vi.fn(async () => reply(200, { ok: true, path: 'w1-1.png' }));
+    expect(await createApi(f.client, cfg, fetchFn as unknown as typeof fetch).uploadLabel('w1', blob)).toBe('w1-1.png');
     expect(f.calls[0]).toEqual({ fn: 'create_photo_upload_token', args: { p_wine_id: 'w1' } });
     const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('http://fn/wine-mcp/upload?t=a%20b%2Fc');
@@ -345,11 +345,11 @@ describe('timeouts', () => {
     expect((box.value as AppError).code).toBe('network');
   });
 
-  it('photoFromUrl waits 30 s: longer than the server takes to fetch (15 s) and store the photo', async () => {
+  it('studioPhoto waits longer than the server looks for a photo (110 s)', async () => {
     fakeTimeoutSignals();
-    expect(PHOTO_FETCH_TIMEOUT_MS).toBe(30_000);
-    const box = settled(createApi(fake().client, cfg, hang() as unknown as typeof fetch).photoFromUrl('w1', 'https://producer.example/w'));
-    await vi.advanceTimersByTimeAsync(PHOTO_FETCH_TIMEOUT_MS - 1);
+    expect(STUDIO_PHOTO_TIMEOUT_MS).toBe(130_000);
+    const box = settled(createApi(fake().client, cfg, hang() as unknown as typeof fetch).studioPhoto('w1', null, null));
+    await vi.advanceTimersByTimeAsync(STUDIO_PHOTO_TIMEOUT_MS - 1);
     expect(box.done).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(box.done).toBe(true);
@@ -412,19 +412,25 @@ describe('photos', () => {
     expect((await api.getWine('w1')).photoKind).toBe('own');
   });
 
-  it('photoFromUrl posts the wine and the page with the bearer token', async () => {
-    const fetchFn = vi.fn(async () => reply(200, { ok: true }));
-    await createApi(fake().client, cfg, fetchFn as unknown as typeof fetch).photoFromUrl('w1', 'https://producer.example/wine');
-    const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe('http://fn/wine-mcp/photo-from-url');
-    expect(init.method).toBe('POST');
-    expect(init.headers).toMatchObject({ Authorization: 'Bearer tok', 'content-type': 'application/json' });
-    expect(JSON.parse(init.body as string)).toEqual({ wine_id: 'w1', url: 'https://producer.example/wine' });
+  it('studioPhoto posts the wine, and the page when there is one, with the bearer token', async () => {
+    const fetchFn = vi.fn(async () => reply(200, { stored: true }));
+    const api = createApi(fake().client, cfg, fetchFn as unknown as typeof fetch);
+    expect(await api.studioPhoto('w1', 'https://producer.example/wine', 'w1-1.jpg')).toBe(true);
+    await api.studioPhoto('w1', null, null);
+    const calls = fetchFn.mock.calls as unknown as [string, RequestInit][];
+    expect(calls[0][0]).toBe('http://fn/wine-mcp/studio-photo');
+    expect(calls[0][1].method).toBe('POST');
+    expect(calls[0][1].headers).toMatchObject({ Authorization: 'Bearer tok', 'content-type': 'application/json' });
+    expect(calls.map(([, init]) => JSON.parse(init.body as string))).toEqual([
+      { wine_id: 'w1', page_url: 'https://producer.example/wine', replaces: 'w1-1.jpg' }, { wine_id: 'w1', replaces: null },
+    ]);
   });
 
-  it('photoFromUrl rejects when the server could not fetch the photo', async () => {
-    const fetchFn = vi.fn(async () => reply(502, { error: 'Kuvaa ei voitu hakea.' }));
-    await expect(createApi(fake().client, cfg, fetchFn as unknown as typeof fetch).photoFromUrl('w1', 'https://x.example/'))
+  it('studioPhoto says when no photo was stored, and rejects when the server failed', async () => {
+    const none = vi.fn(async () => reply(200, { stored: false }));
+    expect(await createApi(fake().client, cfg, none as unknown as typeof fetch).studioPhoto('w1', null, null)).toBe(false);
+    const failed = vi.fn(async () => reply(400, { error: 'Kuvaa ei voitu hakea.' }));
+    await expect(createApi(fake().client, cfg, failed as unknown as typeof fetch).studioPhoto('w1', null, null))
       .rejects.toMatchObject({ message: 'Kuvaa ei voitu hakea.' });
   });
 

@@ -54,17 +54,40 @@ function decodeEntities(s: string): string {
     .replace(/&gt;/g, ">");
 }
 
+/**
+ * The `<name …>` tags of a page, each with the position after it. Goes through the page once whatever is on
+ * it: a pattern like /<meta[^>]*>/g starts over at every tag that never ends, which takes seconds on a big page.
+ */
+function* tags(html: string, name: string): Generator<{ tag: string; end: number }> {
+  const open = new RegExp(`<${name}\\b`, "gi");
+  for (let m = open.exec(html); m; m = open.exec(html)) {
+    const close = html.indexOf(">", open.lastIndex);
+    if (close < 0) return;
+    open.lastIndex = close + 1;
+    yield { tag: html.slice(m.index, close + 1), end: close + 1 };
+  }
+}
+/** The attributes of a page's first tags of one kind; real pages have far fewer than this. */
+function tagAttrs(html: string, name: string): Record<string, string>[] {
+  const out: Record<string, string>[] = [];
+  for (const { tag } of tags(html, name)) {
+    if (out.push(attrs(tag)) >= 500) break;
+  }
+  return out;
+}
+
 function attrs(tag: string): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const m of tag.matchAll(/([a-zA-Z:-]+)\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/g)) {
+  // the lookbehind keeps a long word from being tried again from each of its letters
+  for (const m of tag.matchAll(/(?<![a-zA-Z:-])([a-zA-Z:-]+)\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/g)) {
     out[m[1].toLowerCase()] = decodeEntities(m[3] ?? m[4] ?? m[5] ?? "");
   }
   return out;
 }
 
 export function findImageUrl(html: string, pageUrl: string): string | null {
-  const metas = [...html.matchAll(/<meta\b[^>]*>/gi)].map((m) => attrs(m[0]));
-  const links = [...html.matchAll(/<link\b[^>]*>/gi)].map((m) => attrs(m[0]));
+  const metas = tagAttrs(html, "meta");
+  const links = tagAttrs(html, "link");
   const meta = (key: string) =>
     metas.find((a) => (a.property ?? a.name ?? "").toLowerCase() === key && a.content)?.content;
   const candidate = meta("og:image") ?? meta("og:image:secure_url") ?? meta("og:image:url") ??
@@ -76,6 +99,80 @@ export function findImageUrl(html: string, pageUrl: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** At most this many picture addresses are tried per page. */
+const MAX_PICTURES = 4;
+const SIZE_PARAM = /^(w|h|width|height|size|resize|canvas|sw|sh|wid|hei|imwidth|imheight)$/i;
+const SHRINK_PARAM = /^(fit|crop|quality|q|optimize|format|fm|auto|dpr|scale)$/i;
+
+/** The address of the full-size picture behind a shrunken one, or null when it doesn't look shrunken. */
+function fullSize(url: string): string | null {
+  const u = new URL(url);
+  const names = [...new Set(u.searchParams.keys())];
+  if (names.some((n) => SIZE_PARAM.test(n))) {
+    for (const n of names) if (SIZE_PARAM.test(n) || SHRINK_PARAM.test(n)) u.searchParams.delete(n);
+  }
+  // WordPress "-600x600.jpg", Shopify "_600x600.jpg" and "_600x.jpg"
+  u.pathname = u.pathname.replace(/(-\d{2,4}x\d{2,4}|_\d{2,4}x(\d{2,4})?)(\.[a-z]+)$/i, "$3");
+  return u.href === new URL(url).href ? null : u.href;
+}
+
+/** The first pictures a page's structured data gives for a product, each once. */
+function productImages(html: string): Set<string> {
+  const out = new Set<string>();
+  const enough = () => out.size >= 20;
+  const take = (v: unknown): void => {
+    if (enough()) return;
+    if (typeof v === "string") out.add(v);
+    else if (Array.isArray(v)) v.forEach(take);
+    else if (typeof v === "object" && v !== null) {
+      const o = v as Record<string, unknown>;
+      take(typeof o.contentUrl === "string" ? o.contentUrl : typeof o.url === "string" ? o.url : undefined);
+    }
+  };
+  const walk = (v: unknown, depth: number): void => {
+    if (enough() || depth > 6 || typeof v !== "object" || v === null) return;
+    if (Array.isArray(v)) return v.forEach((x) => walk(x, depth + 1));
+    const o = v as Record<string, unknown>;
+    if ([o["@type"]].flat().includes("Product")) take(o.image);
+    for (const [k, x] of Object.entries(o)) if (k !== "image") walk(x, depth + 1);
+  };
+  const close = /<\/script/gi;
+  for (const { tag, end } of tags(html, "script")) {
+    if (enough()) break;
+    if (end < close.lastIndex || !/application\/ld\+json/i.test(tag)) continue;
+    close.lastIndex = end;
+    const m = close.exec(html);
+    if (!m) break;
+    try {
+      walk(JSON.parse(html.slice(end, m.index)), 0);
+    } catch { /* broken data on the page */ }
+  }
+  return out;
+}
+
+/**
+ * The addresses to try for a page's bottle photo, best first: the product's own pictures, then the ones
+ * meant for link previews; for each, the full-size original before a shrunken version.
+ */
+export function findImageUrls(html: string, pageUrl: string): string[] {
+  const metas = tagAttrs(html, "meta");
+  const meta = (key: string) =>
+    metas.find((a) => (a.property ?? a.name ?? "").toLowerCase() === key && a.content)?.content;
+  const out: string[] = [];
+  for (const raw of [...productImages(html), findImageUrl(html, pageUrl), meta("twitter:image")]) {
+    if (out.length >= MAX_PICTURES) break;
+    if (!raw) continue;
+    let url: string;
+    try {
+      url = new URL(raw.trim(), pageUrl).href;
+    } catch {
+      continue;
+    }
+    for (const u of [fullSize(url), url]) if (u && !out.includes(u)) out.push(u);
+  }
+  return out.slice(0, MAX_PICTURES);
 }
 
 async function get(url: string, fetchFn: typeof fetch): Promise<Response> {
@@ -97,13 +194,13 @@ async function get(url: string, fetchFn: typeof fetch): Promise<Response> {
     }
     if (res.status >= 300 && res.status < 400) {
       const loc = res.headers.get("location");
-      await res.body?.cancel();
-      if (!loc) throw new Error("fetch_failed");
+      await res.body?.cancel().catch(() => {});
+      if (!loc || !URL.canParse(loc, current)) throw new Error("fetch_failed");
       current = new URL(loc, current).href;
       continue;
     }
     if (!res.ok) {
-      await res.body?.cancel();
+      await res.body?.cancel().catch(() => {});
       throw new Error("fetch_failed");
     }
     return res;
@@ -114,7 +211,7 @@ async function get(url: string, fetchFn: typeof fetch): Promise<Response> {
 async function readLimited(res: Response, limit: number, code: string): Promise<Uint8Array> {
   const len = Number(res.headers.get("content-length") ?? "0");
   if (len > limit) {
-    await res.body?.cancel();
+    await res.body?.cancel().catch(() => {});
     throw new Error(code);
   }
   if (!res.body) return new Uint8Array(0);
@@ -122,7 +219,10 @@ async function readLimited(res: Response, limit: number, code: string): Promise<
   let total = 0;
   const reader = res.body.getReader();
   while (true) {
-    const { done, value } = await reader.read();
+    // the site may also stop in the middle, or be too slow for the time limit
+    const { done, value } = await reader.read().catch(() => {
+      throw new Error("fetch_failed");
+    });
     if (done) break;
     total += value.length;
     if (total > limit) {
@@ -145,7 +245,7 @@ const mediaType = (res: Response) => (res.headers.get("content-type") ?? "").spl
 async function asImage(res: Response, maxBytes: number): Promise<{ bytes: Uint8Array; contentType: string }> {
   const type = mediaType(res);
   if (!type.startsWith("image/") && type !== "application/octet-stream") {
-    await res.body?.cancel();
+    await res.body?.cancel().catch(() => {});
     throw new Error("not_an_image");
   }
   const bytes = await readLimited(res, maxBytes, "image_too_large");
@@ -168,4 +268,36 @@ export async function fetchPhoto(
     return asImage(await get(imageUrl, fetchFn), maxBytes);
   }
   return asImage(res, maxBytes);
+}
+
+/**
+ * The pictures behind a page or a direct link, one at a time, so that the caller can stop at the first good
+ * one. A picture that fails is skipped; when none came at all, the last reason is thrown.
+ */
+export async function* fetchPhotos(
+  url: string,
+  fetchFn: typeof fetch = fetch,
+  maxBytes: number = MAX_BYTES,
+): AsyncGenerator<{ bytes: Uint8Array; contentType: string }> {
+  const res = await get(url, fetchFn);
+  const type = mediaType(res);
+  if (type !== "text/html" && type !== "application/xhtml+xml") {
+    yield await asImage(res, maxBytes);
+    return;
+  }
+  const html = new TextDecoder().decode(await readLimited(res, MAX_HTML_BYTES, "fetch_failed"));
+  let why: unknown = new Error("no_image_found");
+  let any = false;
+  for (const imageUrl of findImageUrls(html, res.url || url)) {
+    let photo: { bytes: Uint8Array; contentType: string };
+    try {
+      photo = await asImage(await get(imageUrl, fetchFn), maxBytes);
+    } catch (e) {
+      why = e;
+      continue;
+    }
+    any = true;
+    yield photo;
+  }
+  if (!any) throw why;
 }

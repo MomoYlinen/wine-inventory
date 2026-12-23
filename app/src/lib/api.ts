@@ -32,8 +32,8 @@ export const READ_LABEL_TIMEOUT_MS = 60_000; // the server's own budget for the 
 export const UPLOAD_TIMEOUT_MS = 30_000;
 /** The pairing answer streams: this is the longest silence between two pieces of it (the server's own budget is 60 s). */
 export const PAIRING_TIMEOUT_MS = 75_000;
-/** The server spends up to 15 s fetching a web photo and then stores it; giving up sooner would race it. */
-export const PHOTO_FETCH_TIMEOUT_MS = 30_000;
+/** The server looks for a studio photo for up to 110 s; it goes on by itself if the app stops waiting. */
+export const STUDIO_PHOTO_TIMEOUT_MS = 130_000;
 /** A signed photo link is reused for the first half of its life, so a reload shows the same (cached) picture. */
 const PHOTO_REUSE_MS = PHOTO_SECONDS * 500;
 
@@ -356,12 +356,14 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
     },
 
     /** Stores a photo for the wine. With `onlyIfEmpty` a wine that already has a photo keeps it. */
-    async uploadLabel(wineId: string, blob: Blob, opts: { onlyIfEmpty?: boolean } = {}): Promise<void> {
+    /** Answers the stored photo's path; null when the wine kept the photo it has (`onlyIfEmpty`). */
+    async uploadLabel(wineId: string, blob: Blob, opts: { onlyIfEmpty?: boolean } = {}): Promise<string | null> {
       const token = await rpc<string>('create_photo_upload_token', { p_wine_id: wineId });
       const res = await send(`${cfg.functionUrl}/upload?t=${encodeURIComponent(token)}${opts.onlyIfEmpty ? '&only_if_empty=1' : ''}`, {
         method: 'POST', headers: { 'content-type': blob.type || 'image/jpeg' }, body: blob,
       }, UPLOAD_TIMEOUT_MS);
       if (!res.ok) throw await serverError(res);
+      return ((await res.json()) as { path?: string | null }).path ?? null;
     },
 
     async readLabel(blob: Blob): Promise<ReadLabelResponse> {
@@ -380,14 +382,19 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
       };
     },
 
-    /** Asks the server to fetch a bottle photo for the wine from a web page. One try; rejects when it fails. */
-    async photoFromUrl(wineId: string, url: string): Promise<void> {
+    /**
+     * Asks the server to find a studio photo for the wine, starting from `pageUrl` when the label reader found
+     * one. Takes up to two minutes. `replaces` is the label the app has just stored, or null for a wine without
+     * a photo: the server leaves any other photo alone. Answers whether a studio photo was stored.
+     */
+    async studioPhoto(wineId: string, pageUrl: string | null, replaces: string | null): Promise<boolean> {
       const token = await bearer();
-      const res = await send(`${cfg.functionUrl}/photo-from-url`, {
+      const res = await send(`${cfg.functionUrl}/studio-photo`, {
         method: 'POST', headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ wine_id: wineId, url }),
-      }, PHOTO_FETCH_TIMEOUT_MS);
+        body: JSON.stringify({ wine_id: wineId, ...(pageUrl ? { page_url: pageUrl } : {}), replaces }),
+      }, STUDIO_PHOTO_TIMEOUT_MS);
       if (!res.ok) throw await serverError(res);
+      return ((await res.json()) as { stored?: boolean }).stored === true;
     },
 
     /**

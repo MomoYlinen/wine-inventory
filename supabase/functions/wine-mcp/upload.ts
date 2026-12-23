@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import type { Env } from "./env.ts";
-import type { Db } from "./tools.ts";
+import type { Db } from "./db.ts";
 import { corsHeaders } from "./cors.ts";
 import { friendlyError } from "./errors.ts";
 
@@ -15,10 +15,13 @@ const MAX_BYTES = 10 * 1024 * 1024;
 
 export type PhotoKind = "web" | "own";
 
+/** When the photo may be stored: always, only on a wine without one, or only while the wine is at `version`. */
+type When = "always" | "if_empty" | { version: string };
+
 /**
  * Uploads the file and points the wine at it. Every upload gets its own file: a replaced photo stays
  * in storage (so it can be put back), and a cached copy of the old picture is never served for the
- * new one. With `onlyIfEmpty` a wine that already has a photo keeps it; the answer is then null.
+ * new one. Answers null when the wine kept the photo it has (see `When`).
  */
 async function put(
   admin: Db,
@@ -27,7 +30,7 @@ async function put(
   bytes: Uint8Array,
   contentType: string,
   kind: PhotoKind,
-  onlyIfEmpty: boolean,
+  when: When,
 ): Promise<string | null> {
   const ext = EXT[contentType];
   if (!ext) throw new Error("not_an_image");
@@ -38,15 +41,23 @@ async function put(
     upsert: false,
   });
   if (error) throw new Error(error.message);
-  const res = await admin.rpc("set_label_photo", {
+  const photo = {
     p_wine_id: wineId,
     p_path: key,
     p_member_id: memberId,
     p_kind: kind,
-    ...(onlyIfEmpty ? { p_only_if_empty: true } : {}),
-  });
+  };
+  const res = typeof when === "object"
+    ? await admin.rpc("replace_label_photo", {
+      ...photo,
+      p_version: when.version,
+    })
+    : await admin.rpc("set_label_photo", {
+      ...photo,
+      ...(when === "if_empty" ? { p_only_if_empty: true } : {}),
+    });
   if (res.error) throw new Error(res.error.message);
-  if (onlyIfEmpty && res.data === false) {
+  if (when !== "always" && res.data === false) {
     // The wine got a photo in the meantime. This file was never shown anywhere: take it away again.
     try {
       await bucket.remove([key]);
@@ -65,12 +76,12 @@ export async function storeLabelPhoto(
   contentType: string,
   kind: PhotoKind,
 ): Promise<string> {
-  return (await put(admin, wineId, memberId, bytes, contentType, kind, false))!;
+  return (await put(admin, wineId, memberId, bytes, contentType, kind, "always"))!;
 }
 
 /**
  * Store a photo only for a wine that has none (the automatic photo after adding a wine must not
- * replace one the member chose meanwhile). Answers whether it was stored.
+ * replace one the member chose meanwhile). Returns its object key, or null when the wine kept the one it has.
  */
 export async function storeLabelPhotoIfEmpty(
   admin: Db,
@@ -79,8 +90,25 @@ export async function storeLabelPhotoIfEmpty(
   bytes: Uint8Array,
   contentType: string,
   kind: PhotoKind,
+): Promise<string | null> {
+  return await put(admin, wineId, memberId, bytes, contentType, kind, "if_empty");
+}
+
+/**
+ * Store a photo only while the wine is still at `version` (from `label_photo_version`): the studio photo that
+ * was searched for in the background must not replace one a member chose, removed or put back meanwhile, nor
+ * land on a wine that was corrected to another one. Answers whether it was stored.
+ */
+export async function storeLabelPhotoIfUnchanged(
+  admin: Db,
+  wineId: string,
+  memberId: string,
+  bytes: Uint8Array,
+  contentType: string,
+  kind: PhotoKind,
+  version: string,
 ): Promise<boolean> {
-  return (await put(admin, wineId, memberId, bytes, contentType, kind, true)) !== null;
+  return (await put(admin, wineId, memberId, bytes, contentType, kind, { version })) !== null;
 }
 
 export async function handleUpload(req: Request, env: Env): Promise<Response> {
@@ -125,7 +153,7 @@ export async function handleUpload(req: Request, env: Env): Promise<Response> {
     });
     if (error) throw new Error(error.message);
     const row = (data as { wine_id: string; member_id: string }[])[0];
-    await (onlyIfEmpty ? storeLabelPhotoIfEmpty : storeLabelPhoto)(
+    const path = await (onlyIfEmpty ? storeLabelPhotoIfEmpty : storeLabelPhoto)(
       admin as unknown as Db,
       row.wine_id,
       row.member_id,
@@ -133,7 +161,8 @@ export async function handleUpload(req: Request, env: Env): Promise<Response> {
       contentType,
       "own",
     );
-    return reply({ ok: true }, 200);
+    // null: the wine kept the photo it has (only_if_empty)
+    return reply({ ok: true, path }, 200);
   } catch (e) {
     return reply({ error: friendlyError((e as Error).message) }, 400);
   }
