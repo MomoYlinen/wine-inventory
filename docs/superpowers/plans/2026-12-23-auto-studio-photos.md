@@ -20,6 +20,11 @@ Vitest + Playwright.
 - Logs: one line per job, never an address, a wine name, a member or the key.
 - Finnish user text; no new user text is needed. Nothing is deployed or pushed to production in this plan.
 
+## Changed while building
+- `codecs.ts`, `codecs_wasm.ts` and `studio.ts` live in their own function, `supabase/functions/studio/`, with
+  `handler.ts`; the job calls it through `studio_client.ts`. Two functions to deploy, `studio` first.
+- Up to 4 picture addresses per page. Without a key the job does nothing at all. `log_tasting` starts it too.
+
 ## Review Focus
 1. Member picks a photo while the job runs: theirs stays. (Tasks 2, 5)
 2. The app is closed right after saving: the job still finishes. (Task 6)

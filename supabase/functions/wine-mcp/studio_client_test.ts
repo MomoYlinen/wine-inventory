@@ -34,10 +34,20 @@ Deno.test("a call the runtime stopped is made once more: a fresh worker has all 
   const once = answer(() => results.shift()!());
   assertEquals(await once.make(new Uint8Array([5])), { preview: new Uint8Array([7]), webp: new Uint8Array([8]) });
   assertEquals(once.sent.length, 2);
+  // stopped while it was sending the answer
+  const cut = () => new Response(new ReadableStream({ pull: (c) => c.error(new TypeError("cut off")) }));
+  const halves = [cut, good];
+  assertEquals(await answer(() => halves.shift()!()).make(new Uint8Array([5])), {
+    preview: new Uint8Array([7]),
+    webp: new Uint8Array([8]),
+  });
   const always = answer(() => new Response("limit", { status: 546 }));
   assertEquals(await always.make(new Uint8Array([5])), { error: "failed" });
   assertEquals(always.sent.length, 2);
   const refused = answer(() => Response.json({ error: "not_plain" }, { status: 422 }));
   await refused.make(new Uint8Array([5]));
   assertEquals(refused.sent.length, 1, "an answer is not asked for again");
+  const late = answer(() => Promise.reject(new Error("aborted")));
+  assertEquals(await late.make(new Uint8Array([5]), AbortSignal.abort()), { error: "failed" });
+  assertEquals(late.sent.length, 1, "nothing is asked again after the job's deadline");
 });

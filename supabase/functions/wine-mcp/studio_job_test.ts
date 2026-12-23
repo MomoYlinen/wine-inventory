@@ -148,6 +148,20 @@ Deno.test("job: gives up at its deadline and never throws", async () => {
   assertEquals(slow.log.searches, 1, "nothing new begins after the deadline");
 });
 
+Deno.test("job: the log says how each page went, without its address", async () => {
+  const lines: string[] = [];
+  const orig = console.log;
+  console.log = (...a: unknown[]) => void lines.push(a.join(" "));
+  try {
+    const { deps } = setup({ pages: { [p(1)]: "not_plain", [p(3)]: "ok" }, reports: [[p(1), p(2), p(3)]] });
+    assertEquals(await runStudioJob(WINE, null, deps), "stored");
+  } finally {
+    console.log = orig;
+  }
+  assert(lines[0].startsWith("studio-photo: stored pages=not_plain,fetch_failed,ok checks=1 calls=2 "), lines[0]);
+  assert(!lines[0].includes("example"));
+});
+
 Deno.test("job: when the model can't be reached the log says why, without the wine", async () => {
   const refused = Object.assign(new Error("400 {…}"), {
     status: 400,

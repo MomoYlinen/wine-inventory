@@ -67,7 +67,8 @@ export async function runStudioJob(
   const timer = setTimeout(() => ctrl.abort(new Error("deadline")), deps.timeoutMs ?? TIMEOUT_MS);
   const { signal } = ctrl;
   const usage = noUsage();
-  let pages = 0, checks = 0, stored = false, problem = "";
+  const outcomes: string[] = [];
+  let checks = 0, stored = false, problem = "";
   try {
     const call = async (db: Db, fn: string, args?: Record<string, unknown>) => {
       const { data, error } = await db.rpc(fn, args);
@@ -93,8 +94,12 @@ export async function runStudioJob(
 
     /** "ok" ends the search: the photo was stored, or a member changed it meanwhile. */
     const tryPage = async (url: string): Promise<string> => {
+      const outcome = await tryPictures(url);
+      outcomes.push(outcome);
+      return outcome;
+    };
+    const tryPictures = async (url: string): Promise<string> => {
       signal.throwIfAborted();
-      pages++;
       let code = "no_image_found";
       try {
         for await (const photo of fetchPhotos(url, fetchFn, MAX_BYTES)) {
@@ -129,7 +134,7 @@ export async function runStudioJob(
     clearTimeout(timer);
   }
   console.log(
-    `studio-photo: ${stored ? "stored" : "none"}${problem ? ` (${problem})` : ""} pages=${pages} checks=${checks} ` +
+    `studio-photo: ${stored ? "stored" : "none"}${problem ? ` (${problem})` : ""} pages=${outcomes.join(",") || "-"} checks=${checks} ` +
       `calls=${usage.calls} searches=${usage.searches} in=${usage.input} out=${usage.output} ms=${Date.now() - began}`,
   );
   return stored ? "stored" : "none";
