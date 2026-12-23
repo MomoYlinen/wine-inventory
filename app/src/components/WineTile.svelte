@@ -42,8 +42,6 @@
     border: 0;
     text-align: left;
     min-width: 0;
-    content-visibility: auto;
-    contain-intrinsic-size: auto 15rem;
   }
   .tile.done { opacity: 0.5; }
   .art {
@@ -51,6 +49,8 @@
     border-radius: var(--r-tile);
     position: relative;
     overflow: hidden;
+    /* Off screen the picture is not drawn. On the art, not the tile: it would clip the art's shadow at the tile's edge. */
+    content-visibility: auto;
     background-color: var(--tc);
     color: var(--toc);
     box-shadow: inset 0 0.0625rem 0 rgba(255, 255, 255, 0.45), inset 0 0 0 0.0625rem rgba(255, 255, 255, 0.08), 0 0.375rem 1rem rgba(0, 0, 0, 0.14);

@@ -185,8 +185,9 @@
   .chips {
     display: flex;
     gap: 0.5rem;
-    margin: 0.625rem -1rem 0;
-    padding: 0.25rem 1rem 0.25rem;
+    /* The row clips the chips' shadows at its padding: the extra below holds them, the negative margin takes it back. */
+    margin: 0.625rem -1rem -0.75rem;
+    padding: 0.25rem 1rem 1rem;
     overflow-x: auto;
     scrollbar-width: none;
   }

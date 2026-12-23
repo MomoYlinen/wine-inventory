@@ -110,6 +110,11 @@ describe('ScanResult', () => {
     expect(screen.getByText('Riistapata')).toBeTruthy();
   });
 
+  it('writes the drinking window with a space on both sides of the dot', () => {
+    show();
+    expect(screen.getByText('Juomaikkuna').parentElement!.textContent).toMatch(/2027–2034 · \S/);
+  });
+
   it('leaves out what is missing', () => {
     show({ draft: { producer: 'Ogier', color: 'red' }, price: null });
     expect(screen.queryByText('Rypäleet')).toBeNull();

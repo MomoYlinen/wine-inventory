@@ -116,6 +116,10 @@
     font-weight: 500;
     white-space: nowrap;
   }
+  /* A smaller shadow than other glass, as in the chat: the row clips anything beyond its padding. */
+  @media not (prefers-contrast: more) {
+    .chip { box-shadow: inset 0 -0.0625rem 0.0625rem var(--g-inner-lo), 0 0.0625rem 0.1875rem rgba(0, 0, 0, 0.1); }
+  }
   /* Focusable but invisible: not display:none (that cannot take focus), 16 px so iOS does not zoom. */
   .proxy { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; font-size: 16px; pointer-events: none; }
   @media (prefers-reduced-motion: reduce) { .badge::after { animation: none; } }
