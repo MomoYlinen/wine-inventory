@@ -179,9 +179,7 @@
   onMount(() => void tick().then(() => (opened = true)));
   // Opened from the Tänään field: the focus (and the keyboard it raised inside the tap) moves into the composer.
   onMount(() => {
-    if (!wantsFocus()) return;
-    field?.focus({ preventScroll: true });
-    handedOver = true;
+    if (wantsFocus()) takeFocus();
   });
 
   // With the keyboard up, the field sits close above it instead of keeping its resting gap and the space
@@ -197,14 +195,26 @@
     visibleHeight = visible.height;
   }));
 
-  // iOS lays the page out behind the keyboard and moves it to show a tapped field, but not one that takes the focus
-  // over while the keyboard is already rising (opened from Tänään): that field would stay hidden. So until it loses
-  // the focus, the chat fills only what the keyboard leaves visible. A tapped field is left to the browser: it
-  // reports its own move late, and both at once would throw the field about.
-  let handedOver = $state(false);
+  // iOS lays the page out behind the keyboard and scrolls it to show a tapped field. Under the chat that scrolls
+  // Tänään: a strip of it shows above the keyboard, and it jumps back when the chat closes. A field that takes the
+  // focus over while the keyboard is already rising (opened from Tänään) it does not show at all. So the chat takes
+  // the focus itself, without any scrolling, and until it is lost fills only what the keyboard leaves visible. A
+  // field focused any other way is left to the browser: it reports its own move late, and both at once would throw
+  // the field about.
+  let ownFocus = $state(false);
+  function takeFocus(): void {
+    field?.focus({ preventScroll: true });
+    ownFocus = true;
+  }
+  /** A tap on the field, before the browser focuses it. Once it has the focus, a tap places the cursor as usual. */
+  function tapped(e: MouseEvent): void {
+    if (!touch() || document.activeElement === field) return;
+    e.preventDefault();
+    takeFocus();
+  }
   let visibleTop = $state(0);
   let visibleHeight = $state(0);
-  const fit = $derived(handedOver && covered);
+  const fit = $derived(ownFocus && covered);
   // The field glides to its new place from where it is seen, also in the middle of the flood from Tänään.
   let composer = $state<HTMLDivElement>();
   let seenAt = 0;
@@ -464,7 +474,8 @@
         {placeholder}
         disabled={blocked}
         onfocus={() => (typing = touch())}
-        onblur={() => { typing = false; handedOver = false; }}
+        onmousedown={tapped}
+        onblur={() => { typing = false; ownFocus = false; }}
         oninput={() => (fullShown = false)}
         {onkeydown}></textarea>
       <button class="send" aria-label="Lähetä" disabled={!canSend} onclick={submit}>

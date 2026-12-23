@@ -1041,7 +1041,34 @@ describe('Pairing screen', () => {
       expect([chat.style.top, chat.style.height]).toEqual(['', '']);
     });
 
-    it('a field tapped in the chat is left to the browser, which moves the page to show it', async () => {
+    // Left to itself, iOS scrolls the screen under the chat to show a tapped field: a strip of it shows above the
+    // keyboard, and it jumps back when the chat closes.
+    it('a tap on the field takes the focus without letting the browser scroll, and the chat makes room itself', async () => {
+      const restore = touchDevice(true);
+      try {
+        const vv = withViewport();
+        const { container } = render(Pairing);
+        const chat = container.querySelector<HTMLElement>('.chat')!;
+        const focus = vi.spyOn(field(), 'focus');
+        expect(await fireEvent.mouseDown(field())).toBe(false); // the browser's own focus, which scrolls, is off
+        expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+        expect(document.activeElement).toBe(field());
+        vv.resize(404);
+        await tick();
+        expect([chat.style.top, chat.style.height]).toEqual(['0px', '404px']);
+        expect(await fireEvent.mouseDown(field())).toBe(true); // already typing: a tap places the cursor as usual
+      } finally { restore(); }
+    });
+
+    it('with a mouse, a click on the field is left to the browser', async () => {
+      const restore = touchDevice(false);
+      try {
+        render(Pairing);
+        expect(await fireEvent.mouseDown(field())).toBe(true);
+      } finally { restore(); }
+    });
+
+    it('a field focused any other way is left to the browser, which moves the page to show it', async () => {
       const vv = withViewport();
       const { container } = render(Pairing);
       const chat = container.querySelector<HTMLElement>('.chat')!;
