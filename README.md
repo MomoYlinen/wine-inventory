@@ -52,8 +52,9 @@ the cropped label stays. A member can start 30 photo fetches a day. The function
 `studio-photo: started` and a line with counts and reasons at the end of each search. A wine page offers "Vaihda kuva" to take a new photo, pick one, or
 remove it. Photos carry a kind (`web` or `own`) that decides how they are drawn.
 
-Cutting out is its own function because a Supabase worker has 2 s of computing time for everything it handles: a
-picture that takes too long then stops only its own worker, and is tried once more. The image codecs are in
+The search (`studio-search`) and the cutting out (`studio`) are functions of their own, called only by our own code
+with the service key. A Supabase worker has 2 s of computing time for everything it handles, so neither can stop the
+chat, a label being read or a wine being saved. What the runtime stopped is tried once more. The image codecs are in
 `supabase/functions/studio/codecs_wasm.ts` as text (files next to the code are not deployed with `--use-api`);
 `scripts/embed-codecs.ts` writes it again after a codec update.
 
@@ -151,7 +152,8 @@ https://momoylinen.github.io/wine-inventory/.
 ### Every release, in this order
 
 1. Database: `supabase db push` (the function and the app expect the new migrations).
-2. Edge Functions: `supabase functions deploy studio wine-mcp --use-api` (`studio` first: `wine-mcp` calls it).
+2. Edge Functions: `supabase functions deploy studio studio-search --use-api`, then
+   `supabase functions deploy wine-mcp --use-api` (it calls the other two).
    Check: `/functions/v1/wine-mcp/health` returns `{"ok":true}`.
 3. Merge to `main`. The Pages workflow (`.github/workflows/pages.yml`) builds `app/` and copies `web/` next to it.
    Any push to `main` that touches `app/` or `web/` triggers it.

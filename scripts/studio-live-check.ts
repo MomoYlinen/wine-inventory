@@ -1,6 +1,6 @@
 // Paid check of the automatic studio photos (about $0.15 per wine): adds each wine of a JSON list to the
 // local stack as a throwaway member, asks for its studio photo exactly as the app does, and saves what was stored.
-// The local stack must be running and both functions served with an ANTHROPIC_API_KEY:
+// The local stack must be running and all functions served with an ANTHROPIC_API_KEY:
 //
 //   supabase functions serve --env-file supabase/.env.local
 //

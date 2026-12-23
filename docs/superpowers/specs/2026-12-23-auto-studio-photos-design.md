@@ -56,9 +56,10 @@ cannot be cut out it is stored as it is and the answer says so.
 **`/photo-from-url`** stays for app versions still open on a phone, and now stores a studio photo or fails (then the old
 app uses its cropped label).
 
-**Computing time:** the 2 s belong to a worker, not to a request, and a worker handles many requests. So the cut-out is a
-function of its own, `studio`, called by the job with the service key: a stopped picture cannot stop the job or a chat.
-The job asks once more when that happens, and gets a fresh worker. Pages are read in one pass, whatever is on them.
+**Computing time:** the 2 s belong to a worker, not to a request, and a worker handles many requests. So there are three
+functions. `wine-mcp` counts the search and hands it over; `studio-search` searches, checks and stores; `studio` cuts out
+one picture. The last two accept only the service key. Whoever called asks once more when a worker was stopped, and gets
+a fresh one. Pages are read in one pass, and at most 500 tags and 20 product pictures of each are looked at.
 
 **Without an `ANTHROPIC_API_KEY`** the job does nothing: no photo is stored that nobody has looked at.
 
@@ -72,7 +73,7 @@ in the lowest tenth the fill also follows soft grey floor shadows; the largest r
 - Pictures over 12 megapixels or 3 MB are skipped (256 MB of memory).
 
 ## Changed while building
-- The cut-out moved to its own function, and pages are read without patterns that slow down on odd pages: both after
+- The cut-out and the search moved to functions of their own, and pages are read without patterns that slow down on odd pages: both after
   runs with the 2 s limit on.
 - "Only if unchanged" was not enough: a photo chosen before the search began would have been replaced. Now the app says
   which photo may be replaced, and the database compares a version instead of a path (independent review).

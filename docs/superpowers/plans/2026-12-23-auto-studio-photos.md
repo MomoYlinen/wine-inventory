@@ -22,7 +22,9 @@ Vitest + Playwright.
 
 ## Changed while building
 - `codecs.ts`, `codecs_wasm.ts` and `studio.ts` live in their own function, `supabase/functions/studio/`, with
-  `handler.ts`; the job calls it through `studio_client.ts`. Two functions to deploy, `studio` first.
+  `handler.ts`; the search calls it through `studio_client.ts`. The search (`photo_search.ts`, `search.ts`) lives in
+  `supabase/functions/studio-search/`; `wine-mcp/studio_job.ts` only prepares it and hands it over through
+  `studio_search_client.ts`. Three functions to deploy, `wine-mcp` last.
 - Up to 4 picture addresses per page. Without a key the job does nothing at all. `log_tasting` starts it too.
 
 ## Review Focus
