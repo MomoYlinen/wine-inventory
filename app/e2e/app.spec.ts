@@ -301,10 +301,10 @@ test.describe('signed in', () => {
     await page.locator('input[type=file]').last().setInputFiles(env('E2E_JPEG'));
     await toForm(page);
     await expect(page.getByRole('heading', { name: 'Uusi viini' })).toBeVisible();
-    const upload = page.waitForRequest((r) => r.url().includes('/wine-mcp/upload') && r.method() === 'POST');
+    const upload = page.waitForResponse((r) => r.url().includes('/wine-mcp/upload') && r.request().method() === 'POST');
     await page.getByRole('button', { name: 'Lisää 1 pullo kellariin' }).click();
-    // the member's own label comes first, then the search
-    await upload;
+    // the member's own label comes first, then the search (the local server's first upload after a pause takes ~8 s)
+    expect((await upload).status()).toBe(200);
     await expect.poll(() => asked.page_url).toBe('https://producer.example/kuvaviini');
     expect(asked.wine_id).toMatch(/^[0-9a-f-]{36}$/);
     // only the label just stored may be replaced
@@ -363,10 +363,11 @@ test.describe('signed in', () => {
     // now it goes through, and the open page shows it by itself
     const upload = page.waitForResponse((r) => r.url().includes('/wine-mcp/upload') && r.request().method() === 'POST');
     release();
-    const sent = (await upload).request();
+    const stored = await upload; // the local server's first upload after a pause takes ~8 s
+    expect(stored.status()).toBe(200);
+    const sent = stored.request();
     expect(sent.headers()['content-type']).toBe('image/jpeg');
     expect(sent.url()).toContain('only_if_empty=1');
-    expect((await sent.response())!.status()).toBe(200); // the local server's first upload after a pause takes ~8 s
     await expect(page.locator('.hero.studio img.own')).toBeVisible();
 
     // the stored photo is the member's own (cropped) one
