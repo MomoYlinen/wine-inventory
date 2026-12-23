@@ -15,6 +15,9 @@ async function db(second = false) {
 }
 
 async function loginSecond(page: Page) {
+  // Adding a wine starts a paid web search on the server: never from a test.
+  await page.route('**/functions/v1/wine-mcp/studio-photo', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"stored":false}' }));
   await page.goto('./');
   await page.getByPlaceholder('Sähköposti').fill(env('E2E_EMAIL2'));
   await page.getByPlaceholder('Salasana').fill(env('E2E_PASSWORD2'));

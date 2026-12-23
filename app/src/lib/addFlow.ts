@@ -44,7 +44,7 @@ export interface AddFlowDeps {
       { status: 'created' | 'added'; wineId: string; inStock: number } | { status: 'possible_duplicates'; candidates: Candidate[] }
     >;
     uploadLabel(wineId: string, blob: Blob, opts?: { onlyIfEmpty?: boolean }): Promise<void>;
-    photoFromUrl(wineId: string, url: string): Promise<void>;
+    studioPhoto(wineId: string, pageUrl: string | null): Promise<boolean>;
     undoLast(): Promise<unknown>;
     getWine(id: string): Promise<{ photoPath: string | null }>;
     saveScan(
@@ -214,25 +214,22 @@ export function createAddFlow(deps: AddFlowDeps, cb: AddFlowCallbacks = {}) {
   }
 
   /**
-   * Gives the saved wine a picture, in the background: the web photo when the server can fetch it,
-   * otherwise the member's photo cropped to the label. The uncropped photo is never uploaded, and
-   * neither replaces a photo the wine has got in the meantime (the server checks).
+   * Gives the saved wine a picture, in the background: at once the member's photo cropped to the label, then
+   * the studio photo when the server finds one, which takes up to two minutes. The uncropped photo is never
+   * uploaded, and neither replaces a photo the member chose in the meantime (the server checks).
    * Every failure is swallowed: the wine is saved, and a photo can be added from its page.
    */
   async function attachPhoto(wineId: string, from: { photo: Blob | null; photoPageUrl: string | null; box: Box | null }): Promise<void> {
-    if (from.photoPageUrl) {
+    if (from.photo && from.box) {
       try {
-        await api.photoFromUrl(wineId, from.photoPageUrl);
+        await api.uploadLabel(wineId, await crop(from.photo, from.box), { onlyIfEmpty: true });
         cb.onPhoto?.();
-        return;
-      } catch { /* fall back to the member's own photo */ }
+      } catch { /* the studio photo may still come */ }
     }
-    if (!from.photo || !from.box) return;
+    // Asked only now: the server replaces the photo it sees at this point, and no other.
     try {
-      // only if the wine still has none: the member may have chosen a photo on its page meanwhile
-      await api.uploadLabel(wineId, await crop(from.photo, from.box), { onlyIfEmpty: true });
-      cb.onPhoto?.();
-    } catch { /* no photo this time */ }
+      if (await api.studioPhoto(wineId, from.photoPageUrl)) cb.onPhoto?.();
+    } catch { /* the label stays */ }
   }
   const photoSource = () => ({ photo: s.photo, photoPageUrl: s.photoPageUrl, box: s.labelBox ?? s.frameBox });
 
