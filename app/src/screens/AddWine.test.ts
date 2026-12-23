@@ -5,7 +5,7 @@ import { AppError } from '../lib/errors';
 import type { Box, Candidate, ScanMatch, WineDraft } from '../lib/types';
 
 const h = vi.hoisted(() => ({
-  api: { readLabel: vi.fn(), addBottles: vi.fn(), uploadLabel: vi.fn(), photoFromUrl: vi.fn(), undoLast: vi.fn(), getWine: vi.fn(), drinkBottle: vi.fn() },
+  api: { readLabel: vi.fn(), addBottles: vi.fn(), uploadLabel: vi.fn(), studioPhoto: vi.fn(), undoLast: vi.fn(), getWine: vi.fn(), drinkBottle: vi.fn() },
   closeAdd: vi.fn(),
   openWine: vi.fn(),
   refresh: vi.fn(),

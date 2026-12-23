@@ -1,11 +1,12 @@
-// POST /photo-from-url: fetch a bottle photo for a wine from a web page the label reader found.
-// One ordinary request per call; if the site refuses or is slow, the answer is 502 and the app
-// falls back to its own cropped photo. No retry, no workaround.
+// POST /photo-from-url: a studio photo for a wine from a web page the label reader found.
+// Only app versions from before /studio-photo call it. If the site refuses, is slow, or its picture can't
+// get the studio look, the answer is 502 and the app falls back to its own cropped photo.
 import { authenticate } from "./auth.ts";
 import { corsHeaders } from "./cors.ts";
 import type { Env } from "./env.ts";
 import { cleanPhotoPageUrl } from "./label_reader.ts";
 import type { fetchPhoto } from "./photo_fetch.ts";
+import type { MakeStudio } from "./studio_client.ts";
 import type { Db } from "./tools.ts";
 import type { storeLabelPhotoIfEmpty } from "./upload.ts";
 
@@ -13,7 +14,7 @@ const MAX_BODY = 2048;
 const FETCH_TIMEOUT_MS = 15_000;
 /** Web photos are shown small on a phone: a bigger file is refused, and the app uses the member's own picture. */
 const WEB_PHOTO_MAX_BYTES = 3 * 1024 * 1024;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const MSG = {
   failed: "Kuvaa ei voitu hakea.",
@@ -27,12 +28,13 @@ export interface PhotoRouteDeps {
   admin: Db;
   fetchFn: typeof fetch;
   fetchPhoto: typeof fetchPhoto;
+  studio: MakeStudio;
   store: typeof storeLabelPhotoIfEmpty;
   timeoutMs?: number;
 }
 
 /** The request body as text, or null once it is longer than MAX_BODY. */
-async function readSmall(req: Request): Promise<string | null> {
+export async function readSmall(req: Request): Promise<string | null> {
   if (!req.body) return "";
   const reader = req.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -139,6 +141,11 @@ export async function handlePhotoFromUrl(
       deps.fetchPhoto(input.url, fetchWithLimit, WEB_PHOTO_MAX_BYTES),
       gaveUp,
     ]);
+    const made = await Promise.race([
+      deps.studio(photo.bytes, ctrl.signal),
+      gaveUp,
+    ]);
+    if ("error" in made) throw new Error(made.error);
     const used = await deps.admin.rpc("consume_photo_upload_token", {
       p_token: token.data,
     });
@@ -149,8 +156,8 @@ export async function handlePhotoFromUrl(
       deps.admin,
       row.wine_id,
       row.member_id,
-      photo.bytes,
-      photo.contentType,
+      made.webp,
+      "image/webp",
       "web",
     );
     return reply({ ok: true }, 200);

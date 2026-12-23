@@ -7,6 +7,9 @@ const FORBIDDEN = ['Loading', 'Error', 'Sign in', 'Add', 'Undo'];
 const BUILT = 'http://localhost:4173/wine-inventory/';
 
 async function login(page: Page, base = '') {
+  // Adding a wine starts a paid web search on the server: never from a test.
+  await page.route('**/functions/v1/wine-mcp/studio-photo', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"stored":false}' }));
   await page.goto(base || './');
   await page.getByPlaceholder('Sähköposti').fill(env('E2E_EMAIL'));
   await page.getByPlaceholder('Salasana').fill(env('E2E_PASSWORD'));
@@ -264,7 +267,7 @@ test.describe('signed in', () => {
     }).toBe(0);
   });
 
-  test('(m) a web photo the reader found is fetched after saving, and the member\'s photo is not uploaded', async ({ page }, info) => {
+  test('(m) after saving, the server is asked for a studio photo, and the open app shows it when it comes', async ({ page }, info) => {
     // As (n): its own name and a vintage no leftover wine shares, and the wine is withdrawn again at the end.
     const producer = `E2E${env('E2E_RUN_ID')} Verkko ${info.project.name} ${Math.random().toString(16).slice(2, 8)}`;
     const vintage = await freeVintage(producer, 'Kuvaviini');
@@ -286,24 +289,33 @@ test.describe('signed in', () => {
       photo_page_url: 'https://producer.example/kuvaviini',
       label_box: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 },
     });
-    let asked: { wine_id?: string; url?: string } = {};
-    let uploads = 0;
-    await page.route('**/functions/v1/wine-mcp/photo-from-url', async (route) => {
+    let asked: { wine_id?: string; page_url?: string; replaces?: string | null } = {};
+    let found!: () => void;
+    const search = new Promise<void>((r) => { found = r; });
+    await page.route('**/functions/v1/wine-mcp/studio-photo', async (route) => {
       asked = route.request().postDataJSON();
-      await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"ok":true}' });
+      await search;
+      await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"stored":true}' });
     });
-    await page.route('**/functions/v1/wine-mcp/upload**', async (route) => { uploads++; await route.abort(); });
     await page.getByRole('button', { name: /Kuvaa pullo/ }).click();
     await page.locator('input[type=file]').last().setInputFiles(env('E2E_JPEG'));
     await toForm(page);
     await expect(page.getByRole('heading', { name: 'Uusi viini' })).toBeVisible();
+    const upload = page.waitForRequest((r) => r.url().includes('/wine-mcp/upload') && r.method() === 'POST');
     await page.getByRole('button', { name: 'Lisää 1 pullo kellariin' }).click();
-    await expect.poll(() => asked.url).toBe('https://producer.example/kuvaviini');
+    // the member's own label comes first, then the search
+    await upload;
+    await expect.poll(() => asked.page_url).toBe('https://producer.example/kuvaviini');
     expect(asked.wine_id).toMatch(/^[0-9a-f-]{36}$/);
-    expect(uploads).toBe(0);
+    // only the label just stored may be replaced
+    expect(asked.replaces).toMatch(new RegExp(`^${asked.wine_id}-\\d+\\.jpg$`));
+    // when it is found, the list is read again without the member doing anything
+    const reload = page.waitForRequest((r) => r.url().includes('/rpc/list_wines'));
+    found();
+    await reload;
   }
 
-  test('(n) without a web photo the label is cropped and stored; it can be removed and put back', async ({ page }, info) => {
+  test('(n) without a studio photo the cropped label stays; it can be removed and put back', async ({ page }, info) => {
     // Its own name every time it runs (a repeat or a retry too), and a vintage no leftover wine shares; the wine is
     // withdrawn again at the end, so the shared database does not fill up with them.
     const producer = `E2E${env('E2E_RUN_ID')} Rajaus ${info.project.name} ${Math.random().toString(16).slice(2, 8)}`;
@@ -329,13 +341,13 @@ test.describe('signed in', () => {
       photo_page_url: 'https://producer.example/etikettiviini',
       label_box: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 },
     });
-    // the site is slow and then refuses (502); until then the wine has no photo
-    let refuse!: () => void;
-    const slow = new Promise<void>((r) => { refuse = r; });
-    await page.route('**/functions/v1/wine-mcp/photo-from-url', async (route) => {
-      await slow;
-      await route.fulfill({ status: 502, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"error":"Kuvaa ei voitu hakea."}' });
-    });
+    // the server finds no studio photo
+    await page.route('**/functions/v1/wine-mcp/studio-photo', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"stored":false}' }));
+    // the upload is held back for a moment; until then the wine has no photo
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    await page.route('**/functions/v1/wine-mcp/upload**', async (route) => { await held; await route.continue(); });
     await page.getByRole('button', { name: /Kuvaa pullo/ }).click();
     await page.locator('input[type=file]').last().setInputFiles(env('E2E_JPEG'));
     await toForm(page);
@@ -348,10 +360,10 @@ test.describe('signed in', () => {
     await expect(page.getByRole('button', { name: 'Lisää kuva' })).toBeVisible();
     await expect(page.locator('.hero.studio')).toHaveCount(0);
 
-    // now the fetch fails: the app falls back to its own crop, and the open page shows it by itself
-    const upload = page.waitForRequest((r) => r.url().includes('/wine-mcp/upload') && r.method() === 'POST');
-    refuse();
-    const sent = await upload;
+    // now it goes through, and the open page shows it by itself
+    const upload = page.waitForResponse((r) => r.url().includes('/wine-mcp/upload') && r.request().method() === 'POST');
+    release();
+    const sent = (await upload).request();
     expect(sent.headers()['content-type']).toBe('image/jpeg');
     expect(sent.url()).toContain('only_if_empty=1');
     expect((await sent.response())!.status()).toBe(200); // the local server's first upload after a pause takes ~8 s

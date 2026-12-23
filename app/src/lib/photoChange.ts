@@ -8,7 +8,7 @@ const FAILED = 'Kuvaa ei voitu tallentaa. Yritä uudelleen.';
 
 export interface PhotoChangeDeps {
   api: {
-    uploadLabel(wineId: string, blob: Blob): Promise<void>;
+    uploadLabel(wineId: string, blob: Blob): Promise<unknown>;
     clearPhoto(wineId: string): Promise<{ path: string | null; kind: PhotoKind | null }>;
     restorePhoto(wineId: string, path: string, kind: PhotoKind | null): Promise<void>;
   };
