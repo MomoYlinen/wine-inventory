@@ -1,5 +1,5 @@
 import { assertEquals, assertRejects } from "@std/assert";
-import { fetchPhoto, findImageUrl, isAllowedUrl } from "./photo_fetch.ts";
+import { fetchPhoto, fetchPhotos, findImageUrl, findImageUrls, isAllowedUrl } from "./photo_fetch.ts";
 
 Deno.test("isAllowedUrl accepts public https", () => {
   assertEquals(isAllowedUrl("https://shop.example/w"), true);
@@ -139,4 +139,87 @@ Deno.test("fetchPhoto does not ask servers for AVIF", async () => {
   }) as typeof fetch;
   await fetchPhoto("https://cdn.example/b.jpg", f);
   assertEquals(accept.includes("avif"), false);
+});
+
+const ld = (v: unknown) => `<script type="application/ld+json">${JSON.stringify(v)}</script>`;
+const PAGE = "https://shop.example/w";
+
+Deno.test("findImageUrls: the product's own picture first, then the page's preview pictures", () => {
+  const found = findImageUrls(
+    '<meta property="og:image" content="/og.jpg"><meta name="twitter:image" content="/tw.jpg">' +
+      ld({ "@type": "Organization", logo: "/logo.png", image: "/office.jpg" }) +
+      ld({ "@graph": [{ "@type": "WebPage" }, { "@type": "Product", image: ["/p1.jpg", "/p2.jpg"] }] }),
+    PAGE,
+  );
+  assertEquals(found, ["p1", "p2", "og", "tw"].map((n) => `https://shop.example/${n}.jpg`));
+});
+
+Deno.test("findImageUrls reads every way a product names its picture, and survives broken data", () => {
+  const image = (v: unknown) => findImageUrls(ld({ "@type": ["Product", "Thing"], image: v }), PAGE);
+  assertEquals(image("/a.jpg"), ["https://shop.example/a.jpg"]);
+  assertEquals(image({ "@type": "ImageObject", url: "/a.jpg" }), ["https://shop.example/a.jpg"]);
+  assertEquals(image([{ contentUrl: "/a.jpg" }]), ["https://shop.example/a.jpg"]);
+  assertEquals(image(42), []);
+  assertEquals(findImageUrls('<script type="application/ld+json">{oops</script>', PAGE), []);
+});
+
+Deno.test("findImageUrls asks for the full-size original before the shrunken version", () => {
+  const og = (u: string) => findImageUrls(`<meta property="og:image" content="${u}">`, PAGE);
+  assertEquals(og("https://c.example/b.png?optimize=high&amp;fit=bounds&amp;height=265&amp;width=265&amp;v=7"), [
+    "https://c.example/b.png?v=7",
+    "https://c.example/b.png?optimize=high&fit=bounds&height=265&width=265&v=7",
+  ]);
+  assertEquals(og("https://c.example/b-600x600.jpg"), ["https://c.example/b.jpg", "https://c.example/b-600x600.jpg"]);
+  assertEquals(og("https://c.example/b_600x.jpg"), ["https://c.example/b.jpg", "https://c.example/b_600x.jpg"]);
+  assertEquals(og("https://c.example/b.jpg?v=7"), ["https://c.example/b.jpg?v=7"]);
+});
+
+Deno.test("findImageUrls gives at most four addresses, each once", () => {
+  const found = findImageUrls(
+    ld({ "@type": "Product", image: ["/1.jpg", "/1.jpg", "/2.jpg", "/3.jpg", "/4.jpg", "/5.jpg"] }),
+    PAGE,
+  );
+  assertEquals(found.length, 4);
+  assertEquals(new Set(found).size, 4);
+});
+
+const all = async (f: unknown, url = PAGE) => {
+  const out: string[] = [];
+  for await (const p of fetchPhotos(url, f as typeof fetch, 1000)) out.push(p.contentType);
+  return out;
+};
+
+Deno.test("fetchPhotos gives a page's pictures one by one and skips those that fail", async () => {
+  const f = fakeFetch({
+    [PAGE]: html(ld({ "@type": "Product", image: ["/gone.jpg", "http://10.0.0.1/a.jpg", "/a.png", "/b.jpg"] })),
+    "https://shop.example/a.png": img("image/png"),
+    "https://shop.example/b.jpg": img("image/jpeg"),
+  });
+  assertEquals(await all(f), ["image/png", "image/jpeg"]);
+});
+
+Deno.test("fetchPhotos: only asks for the next picture when it is wanted", async () => {
+  const asked: string[] = [];
+  const f = fakeFetch({
+    [PAGE]: html(ld({ "@type": "Product", image: ["/a.jpg", "/b.jpg"] })),
+    "https://shop.example/a.jpg": img("image/jpeg"),
+    "https://shop.example/b.jpg": img("image/jpeg"),
+  });
+  const seen = ((u: string) => {
+    asked.push(u);
+    return f(u);
+  }) as unknown as typeof fetch;
+  for await (const _ of fetchPhotos(PAGE, seen, 1000)) break;
+  assertEquals(asked, [PAGE, "https://shop.example/a.jpg"]);
+});
+
+Deno.test("fetchPhotos takes a direct picture address, and says why nothing came", async () => {
+  assertEquals(await all(fakeFetch({ [PAGE]: img("image/webp") })), ["image/webp"]);
+  await assertRejects(() => all(fakeFetch({})), Error, "fetch_failed");
+  await assertRejects(() => all(fakeFetch({ [PAGE]: html("<p>hi</p>") })), Error, "no_image_found");
+  const big = fakeFetch({
+    [PAGE]: html(ld({ "@type": "Product", image: "/a.jpg" })),
+    "https://shop.example/a.jpg": img("image/jpeg", 5000),
+  });
+  await assertRejects(() => all(big), Error, "image_too_large");
 });

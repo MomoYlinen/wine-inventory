@@ -15,10 +15,13 @@ const MAX_BYTES = 10 * 1024 * 1024;
 
 export type PhotoKind = "web" | "own";
 
+/** When the photo may be stored: always, only on a wine without one, or only over the photo `expected`. */
+type When = "always" | "if_empty" | { expected: string | null };
+
 /**
  * Uploads the file and points the wine at it. Every upload gets its own file: a replaced photo stays
  * in storage (so it can be put back), and a cached copy of the old picture is never served for the
- * new one. With `onlyIfEmpty` a wine that already has a photo keeps it; the answer is then null.
+ * new one. Answers null when the wine kept the photo it has (see `When`).
  */
 async function put(
   admin: Db,
@@ -27,7 +30,7 @@ async function put(
   bytes: Uint8Array,
   contentType: string,
   kind: PhotoKind,
-  onlyIfEmpty: boolean,
+  when: When,
 ): Promise<string | null> {
   const ext = EXT[contentType];
   if (!ext) throw new Error("not_an_image");
@@ -38,15 +41,23 @@ async function put(
     upsert: false,
   });
   if (error) throw new Error(error.message);
-  const res = await admin.rpc("set_label_photo", {
+  const photo = {
     p_wine_id: wineId,
     p_path: key,
     p_member_id: memberId,
     p_kind: kind,
-    ...(onlyIfEmpty ? { p_only_if_empty: true } : {}),
-  });
+  };
+  const res = typeof when === "object"
+    ? await admin.rpc("replace_label_photo", {
+      ...photo,
+      p_expected: when.expected,
+    })
+    : await admin.rpc("set_label_photo", {
+      ...photo,
+      ...(when === "if_empty" ? { p_only_if_empty: true } : {}),
+    });
   if (res.error) throw new Error(res.error.message);
-  if (onlyIfEmpty && res.data === false) {
+  if (when !== "always" && res.data === false) {
     // The wine got a photo in the meantime. This file was never shown anywhere: take it away again.
     try {
       await bucket.remove([key]);
@@ -65,7 +76,7 @@ export async function storeLabelPhoto(
   contentType: string,
   kind: PhotoKind,
 ): Promise<string> {
-  return (await put(admin, wineId, memberId, bytes, contentType, kind, false))!;
+  return (await put(admin, wineId, memberId, bytes, contentType, kind, "always"))!;
 }
 
 /**
@@ -80,7 +91,23 @@ export async function storeLabelPhotoIfEmpty(
   contentType: string,
   kind: PhotoKind,
 ): Promise<boolean> {
-  return (await put(admin, wineId, memberId, bytes, contentType, kind, true)) !== null;
+  return (await put(admin, wineId, memberId, bytes, contentType, kind, "if_empty")) !== null;
+}
+
+/**
+ * Store a photo only while the wine's photo is still `expected` (its path, or null for none): the
+ * studio photo that was searched for in the background must not replace one a member chose meanwhile.
+ */
+export async function storeLabelPhotoIfUnchanged(
+  admin: Db,
+  wineId: string,
+  memberId: string,
+  bytes: Uint8Array,
+  contentType: string,
+  kind: PhotoKind,
+  expected: string | null,
+): Promise<boolean> {
+  return (await put(admin, wineId, memberId, bytes, contentType, kind, { expected })) !== null;
 }
 
 export async function handleUpload(req: Request, env: Env): Promise<Response> {
