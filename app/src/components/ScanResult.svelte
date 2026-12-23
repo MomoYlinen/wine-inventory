@@ -92,7 +92,8 @@
     <div class="wrow">
       <span class="muted">Juomaikkuna</span>
       <span>
-        <span class="fval">{win.range}</span><span class="muted"> · </span>
+        <span class="fval">{win.range}</span>
+        <span class="muted">·</span>
         <span class="wstat" class:ok={win.status === 'ready'} class:warn={win.status !== 'ready'}>{win.text}</span>
       </span>
     </div>

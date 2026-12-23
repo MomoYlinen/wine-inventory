@@ -57,6 +57,53 @@ describe('App', () => {
     expect(screen.getByRole('navigation', { name: 'Päävalikko' })).toBeTruthy();
   });
 
+  describe('scroll position', () => {
+    const page = document.documentElement;
+    const press = (name: string) => fireEvent.click(screen.getAllByRole('button', { name }).at(-1)!);
+    const start = async () => {
+      setSession('ready');
+      // nav is a module singleton: put Kellari on its first list, then start on Tänään
+      for (const hash of ['#/kellari', '#/']) {
+        window.location.hash = hash;
+        await fireEvent(window, new HashChangeEvent('hashchange'));
+      }
+      render(App);
+      await screen.findByRole('heading', { name: 'Tänään' });
+    };
+
+    it('opens the other tab at its top, however far this one was scrolled', async () => {
+      await start();
+      page.scrollTop = 247;
+      await press('Kellari');
+      expect(screen.getByRole('heading', { name: 'Kellari' })).toBeTruthy();
+      expect(page.scrollTop).toBe(0);
+      page.scrollTop = 500;
+      await press('Tänään');
+      expect(page.scrollTop).toBe(0);
+    });
+
+    it('opens Toiveet and Juodut at their top', async () => {
+      await start();
+      await press('Kellari');
+      page.scrollTop = 500;
+      await press('Toiveet');
+      expect(page.scrollTop).toBe(0);
+    });
+
+    it('stays where it was while a wine opens over the list and closes again', async () => {
+      await start();
+      await press('Kellari');
+      page.scrollTop = 500;
+      api.getWine.mockResolvedValue(byId(demo, 'laroque'));
+      window.location.hash = '#/viini/laroque';
+      await fireEvent(window, new HashChangeEvent('hashchange'));
+      expect(await screen.findByRole('heading', { level: 1, name: 'Château Laroque 2019' })).toBeTruthy();
+      window.location.hash = '#/kellari';
+      await fireEvent(window, new HashChangeEvent('hashchange'));
+      expect(page.scrollTop).toBe(500);
+    });
+  });
+
   it('gives a different wine a fresh page instead of showing the previous one', async () => {
     setSession('ready');
     api.getWine.mockResolvedValueOnce(byId(demo, 'laroque')).mockReturnValueOnce(new Promise(() => {}));

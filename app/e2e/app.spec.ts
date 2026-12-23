@@ -772,6 +772,68 @@ test.describe('signed in', () => {
     await check();
   });
 
+  /** The pixels of a part of the screen, row by row, as [r, g, b]. */
+  async function pixels(page: Page, clip: { x: number; y: number; width: number; height: number }) {
+    const { data, info } = await sharp(await page.screenshot({ clip })).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    return Array.from({ length: info.height }, (_, y) => Array.from({ length: info.width }, (_, x) => [...data.subarray((y * info.width + x) * 3, (y * info.width + x) * 3 + 3)]));
+  }
+  const apart = (a: number[], b: number[]) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+
+  test('(ah) nothing shows through behind the greeting while Tänään is scrolled', async ({ page }, info) => {
+    const hello = page.locator('.hello');
+    const heading = page.getByText('Mitä avataan tänään?');
+    await expect(heading).toBeVisible();
+    await page.waitForTimeout(1500); // the arrival animation
+    // Bring the next heading right behind the greeting's second row, the member's name.
+    const h = (await hello.boundingBox())!;
+    const t = (await heading.boundingBox())!;
+    await page.evaluate((y) => window.scrollTo(0, y), t.y + t.height - (h.y + h.height));
+    await page.waitForTimeout(500); // the bar's background fades in
+    await hello.evaluate((el) => (el.style.color = 'transparent'));
+    const bg = info.project.name === 'dark' ? [0, 0, 0] : [242, 242, 247];
+    const seen = (await pixels(page, { x: h.x, y: h.y, width: 200, height: h.height })).flat();
+    expect(Math.max(...seen.map((p) => apart(p, bg)))).toBeLessThanOrEqual(3);
+  });
+
+  test('(ai) shadows fade out instead of ending in a hard edge', async ({ page }, info) => {
+    test.skip(info.project.name === 'dark', 'a shadow does not show on black');
+    /** The largest jump in colour between two neighbouring pixel rows where a chip row ends. */
+    const jump = async () => {
+      const row = (await page.locator('.chips').boundingBox())!;
+      const chip = (await page.locator('.chips button').first().boundingBox())!;
+      const rows = await pixels(page, { x: chip.x + chip.width / 2, y: row.y + row.height - 2, width: 2, height: 4 });
+      return Math.max(...rows.slice(1).map((r, i) => apart(r[0], rows[i][0])));
+    };
+    await expect(page.locator('.chips')).toBeVisible();
+    await page.waitForTimeout(1500); // the arrival animation
+    expect(await jump(), 'the question chips on Tänään').toBeLessThanOrEqual(1);
+
+    await tab(page, 'Kellari').click();
+    await expect(tile(page, env('E2E_RED'))).toBeVisible();
+    expect(await jump(), 'the type chips in Kellari').toBeLessThanOrEqual(1);
+
+    // The card's shadow goes on past its side.
+    await tile(page, env('E2E_RED')).scrollIntoViewIfNeeded();
+    const art = (await tile(page, env('E2E_RED')).locator('.art').boundingBox())!;
+    const [side] = await pixels(page, { x: art.x + art.width, y: art.y + art.height * 0.7, width: 8, height: 1 });
+    expect(apart(side[Math.floor(side.length / 4)], [242, 242, 247]), 'the side of a card in Kellari').toBeGreaterThanOrEqual(4);
+  });
+
+  test('(aj) the wish note has space above it on the wine page', async ({ page }, info) => {
+    const wine = await freshWine(info, 'Väli');
+    const c = await db();
+    const saved = await c.rpc('save_scan', { p_kind: 'wish', p_wine: wine });
+    if (saved.error) throw saved.error;
+    await tab(page, 'Kellari').click();
+    await segment(page, 'Toiveet').click();
+    await row(page, wine.producer).click();
+    await expect(page.locator('.layer .wish')).toBeVisible();
+    await page.waitForTimeout(1200); // the page zooms open and its parts rise in
+    const place = (await page.locator('.layer .origin').boundingBox())!;
+    const note = (await page.locator('.layer .wish').boundingBox())!;
+    expect(note.y - (place.y + place.height)).toBeGreaterThanOrEqual(12);
+  });
+
   test('(k) no horizontal scroll on Tänään, Kellari and a wine page', async ({ page }) => {
     const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
     expect(await fits()).toBe(true);

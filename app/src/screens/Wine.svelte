@@ -387,7 +387,8 @@
       <div class="wrow" {@attach riseIn(6)}>
         <span class="muted">Juomaikkuna</span>
         <span>
-          <span class="fval">{win.range}</span><span class="muted"> · </span>
+          <span class="fval">{win.range}</span>
+          <span class="muted">·</span>
           <span class="wstat" class:ok={win.status === 'ready'} class:warn={win.status !== 'ready'}>{win.text}</span>
         </span>
       </div>
@@ -651,6 +652,7 @@
   .evright { display: flex; align-items: center; gap: 0.75rem; flex-shrink: 0; }
   .evdate { color: var(--fg3); white-space: nowrap; }
   .link.small { font-size: 0.875rem; font-weight: 500; color: var(--fg2); min-width: 2.75rem; }
+  .wish { margin-top: 1rem; }
   .wish h2 { overflow-wrap: anywhere; }
   .notefield { display: block; }
   .notelab { display: block; font-size: 0.75rem; color: var(--fg2); margin-bottom: 0.125rem; }

@@ -174,6 +174,11 @@ describe('Wine page', () => {
     expect(container.textContent!.match(/Juomavalmis/g)).toHaveLength(1);
   });
 
+  it('writes the drinking window with a space on both sides of the dot', async () => {
+    await open('laroque');
+    expect(screen.getByText('Juomaikkuna').parentElement!.textContent).toMatch(/\d{4}–\d{4} · Juomavalmis/);
+  });
+
   it('clamps a long description and toggles it with aria-expanded', async () => {
     const { container } = await open('beaucastel');
     const btn = screen.getByRole('button', { name: 'Näytä enemmän' });
