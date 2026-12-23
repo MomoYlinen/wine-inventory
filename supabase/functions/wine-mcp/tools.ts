@@ -1,12 +1,11 @@
 import { z } from "zod";
 import { encodeBase64 } from "@std/encoding/base64";
+import type { Db } from "./db.ts";
 import type { Env } from "./env.ts";
 import { friendlyError } from "./errors.ts";
 import { fetchPhotos } from "./photo_fetch.ts";
 import type { MakeStudio } from "./studio_client.ts";
 import { storeLabelPhoto } from "./upload.ts";
-
-type RpcResult = { data: unknown; error: { message: string; details?: string | null } | null };
 
 /** An error code from the database or fetcher, with an optional detail such as a field name. */
 class ToolError extends Error {
@@ -15,21 +14,7 @@ class ToolError extends Error {
   }
 }
 
-/** The parts of a Supabase client the tools use (kept small so tests can fake it). */
-export interface Db {
-  rpc(fn: string, args?: Record<string, unknown>): PromiseLike<RpcResult>;
-  storage: {
-    from(bucket: string): {
-      upload(key: string, body: Uint8Array, opts: { contentType: string; upsert: boolean }): PromiseLike<
-        { error: { message: string } | null }
-      >;
-      remove(keys: string[]): Promise<unknown>;
-      createSignedUrl(key: string, expiresIn: number): PromiseLike<
-        { data: { signedUrl: string } | null; error: { message: string } | null }
-      >;
-    };
-  };
-}
+export type { Db } from "./db.ts";
 
 export interface ToolCtx {
   /** Acts as the logged-in member (RLS and membership checks apply). */

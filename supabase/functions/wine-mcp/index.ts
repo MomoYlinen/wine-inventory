@@ -10,16 +10,13 @@ import {
 import { handleMcp } from "./server.ts";
 import { handleReadLabel } from "./read_label_route.ts";
 import { helsinkiDate, readLabel } from "./label_reader.ts";
-import {
-  handleUpload,
-  storeLabelPhotoIfEmpty,
-  storeLabelPhotoIfUnchanged,
-} from "./upload.ts";
+import { handleUpload, storeLabelPhotoIfEmpty } from "./upload.ts";
 import { handlePhotoFromUrl } from "./photo_route.ts";
 import { fetchPhoto } from "./photo_fetch.ts";
 import { handlePairing } from "./pairing_route.ts";
 import { runPairing } from "./pairing_agent.ts";
 import { studioClient } from "./studio_client.ts";
+import { studioSearchClient } from "./studio_search_client.ts";
 import { type JobDeps, runStudioJob, startStudioJob } from "./studio_job.ts";
 import { handleStudioPhoto } from "./studio_route.ts";
 import type { Db } from "./tools.ts";
@@ -32,6 +29,7 @@ const anthropic = env.anthropicApiKey
   : null;
 
 const studio = studioClient(env);
+const searchStudioPhoto = studioSearchClient(env);
 
 // deno-lint-ignore no-var
 declare var EdgeRuntime:
@@ -51,10 +49,7 @@ const jobDeps = (token: string): JobDeps => ({
   admin: createClient(env.supabaseUrl, env.serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   }) as unknown as Db,
-  fetchFn: fetch,
-  create: anthropic && ((p, o) => anthropic.messages.create(p, o)),
-  studio,
-  store: storeLabelPhotoIfUnchanged,
+  search: anthropic && searchStudioPhoto,
 });
 
 const json = (

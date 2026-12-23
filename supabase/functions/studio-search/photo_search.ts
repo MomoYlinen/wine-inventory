@@ -2,7 +2,7 @@
 // passed in as `create`, so nothing here reads the environment or builds a client.
 import type Anthropic from "@anthropic-ai/sdk";
 import { encodeBase64 } from "@std/encoding/base64";
-import { cleanPhotoPageUrl } from "./label_reader.ts";
+import { cleanPhotoPageUrl } from "../wine-mcp/label_reader.ts";
 
 const MODEL = "claude-sonnet-5-5";
 const EFFORT = "low";

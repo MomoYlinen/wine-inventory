@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import type { Env } from "./env.ts";
-import type { Db } from "./tools.ts";
+import type { Db } from "./db.ts";
 import { corsHeaders } from "./cors.ts";
 import { friendlyError } from "./errors.ts";
 

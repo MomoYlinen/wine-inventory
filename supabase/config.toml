@@ -418,3 +418,7 @@ verify_jwt = false
 # Makes the studio photos. Called only by wine-mcp; it checks the service role key itself.
 [functions.studio]
 verify_jwt = false
+
+# Searches the web for a wine's studio photo. Called only by wine-mcp; it checks the service role key itself.
+[functions.studio-search]
+verify_jwt = false
