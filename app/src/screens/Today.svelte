@@ -110,16 +110,17 @@
     padding: calc(var(--safe-top) + 0.75rem) 1rem 0.375rem;
     pointer-events: none;
   }
+  /* Solid behind both rows of the greeting, so nothing shows through its text; the fade starts right under them. */
   .bar::before {
     content: '';
     position: absolute;
-    inset: 0;
+    inset: 0 0 -0.875rem;
     z-index: -1;
-    background: linear-gradient(var(--bg) 30%, transparent);
+    background: linear-gradient(var(--bg) calc(100% - 1.25rem), transparent);
     -webkit-backdrop-filter: blur(0.5rem);
     backdrop-filter: blur(0.5rem);
-    -webkit-mask-image: linear-gradient(#000 55%, transparent);
-    mask-image: linear-gradient(#000 55%, transparent);
+    -webkit-mask-image: linear-gradient(#000 calc(100% - 1.25rem), transparent);
+    mask-image: linear-gradient(#000 calc(100% - 1.25rem), transparent);
     opacity: 0;
     transition: opacity 0.2s ease;
   }

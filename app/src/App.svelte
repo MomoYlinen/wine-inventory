@@ -49,6 +49,14 @@
       canStart: () => !el.querySelector('[aria-modal="true"]'), // not while the review sheet is up
     });
 
+  // Tänään and the lists in Kellari share the window's scroll: each opens at its top, not where the last one was left.
+  let shown: string | undefined;
+  $effect.pre(() => {
+    const now = `${$nav.tab} ${$nav.view}`;
+    if (shown !== undefined && shown !== now) document.documentElement.scrollTop = 0;
+    shown = now;
+  });
+
   // The chat has closed: the next one decides again whether it floods in (from the field) or slides in.
   $effect(() => {
     if (!$nav.chat) floodOpen.set(false);
