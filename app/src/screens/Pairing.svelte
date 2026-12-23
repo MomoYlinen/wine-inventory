@@ -179,7 +179,9 @@
   onMount(() => void tick().then(() => (opened = true)));
   // Opened from the Tänään field: the focus (and the keyboard it raised inside the tap) moves into the composer.
   onMount(() => {
-    if (wantsFocus()) field?.focus({ preventScroll: true });
+    if (!wantsFocus()) return;
+    field?.focus({ preventScroll: true });
+    handedOver = true;
   });
 
   // With the keyboard up, the field sits close above it instead of keeping its resting gap and the space
@@ -189,7 +191,40 @@
   let typing = $state(false);
   const touch = () => typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
   const keyboard = $derived(covered || typing);
-  onMount(() => watchKeyboard((up) => (covered = up)));
+  onMount(() => watchKeyboard((up, visible) => {
+    covered = up;
+    visibleTop = visible.top;
+    visibleHeight = visible.height;
+  }));
+
+  // iOS lays the page out behind the keyboard and moves it to show a tapped field, but not one that takes the focus
+  // over while the keyboard is already rising (opened from Tänään): that field would stay hidden. So until it loses
+  // the focus, the chat fills only what the keyboard leaves visible. A tapped field is left to the browser: it
+  // reports its own move late, and both at once would throw the field about.
+  let handedOver = $state(false);
+  let visibleTop = $state(0);
+  let visibleHeight = $state(0);
+  const fit = $derived(handedOver && covered);
+  // The field glides to its new place from where it is seen, also in the middle of the flood from Tänään.
+  let composer = $state<HTMLDivElement>();
+  let seenAt = 0;
+  const place = () => [fit, fit && visibleTop, fit && visibleHeight];
+  $effect.pre(() => {
+    place();
+    if (composer) seenAt = composer.getBoundingClientRect().top;
+  });
+  let placed = false;
+  $effect(() => {
+    place();
+    if (!placed || !composer) {
+      placed = true; // the first run is the screen opening, not a change
+      return;
+    }
+    composer.getAnimations?.().forEach((a) => a.cancel());
+    const by = Math.round(seenAt - composer.getBoundingClientRect().top);
+    if (by === 0 || prefersReducedMotion()) return;
+    composer.animate([{ transform: `translateY(${by}px)` }, { transform: 'none' }], { duration: 300, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
+  });
   type Direction = { direction?: 'in' | 'out' | 'both' };
   const NONE: TransitionConfig = { duration: 0 };
   const alreadyThere = (dir?: Direction) => dir?.direction === 'in' && !opened;
@@ -269,9 +304,11 @@
   }
   $effect.pre(() => {
     void $chat;
+    place(); // the keyboard takes room from the list: what was at its end stays in view
     if (list) follow = shouldFollow(list.scrollTop, list.scrollHeight, list.clientHeight, 2 * remPx());
   });
   $effect(() => {
+    place();
     if ($chat.turns.length > 0 && follow) toEnd(); // runs after every update: reading $chat subscribes to all of it
   });
 
@@ -304,7 +341,7 @@
 
 <svelte:window ononline={() => (online = true)} onoffline={() => (online = false)} />
 
-<div class="chat" class:keyboard>
+<div class="chat" class:keyboard style:top={fit ? `${visibleTop}px` : null} style:height={fit ? `${visibleHeight}px` : null}>
   <div class="bar">
     <button class="glass back" onclick={back}>
       <svg width="10" height="16" viewBox="0 0 10 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2 2 8l6 6"></path></svg>Tänään
@@ -401,7 +438,7 @@
     </div>
   {/if}
 
-  <div class="glass composer" data-ask-composer>
+  <div class="glass composer" data-ask-composer bind:this={composer}>
     {#if preparing || photo}
       <div class="attached" in:drift={{ y: '0.375rem' }}>
         {#if previewUrl && !preparing}<img src={previewUrl} alt="Lisätty kuva" />{:else}<span class="sh" aria-hidden="true"></span>{/if}
@@ -427,7 +464,7 @@
         {placeholder}
         disabled={blocked}
         onfocus={() => (typing = touch())}
-        onblur={() => (typing = false)}
+        onblur={() => { typing = false; handedOver = false; }}
         oninput={() => (fullShown = false)}
         {onkeydown}></textarea>
       <button class="send" aria-label="Lähetä" disabled={!canSend} onclick={submit}>
