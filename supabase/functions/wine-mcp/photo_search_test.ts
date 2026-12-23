@@ -75,6 +75,20 @@ Deno.test("search: at most two reports, five pages each and eight in all", async
   assertEquals(m.asked.length, 2);
 });
 
+Deno.test("search: two reports in one answer count as one, and both are answered", async () => {
+  const two = report(page(1));
+  two.content!.push(...report(page(2)).content!.slice(1));
+  const m = model(two, report(page(3)));
+  const t = trier({ [page(3)]: "ok" });
+  assertEquals(await searchPhotos(WINE, t.tryPage, m), true);
+  assertEquals(t.tried, [1, 2, 3].map(page));
+  const results = m.asked[1].messages.at(-1)!.content as { type: string; tool_use_id: string }[];
+  const calls = (two.content as { type: string; id: string }[]).filter((b) => b.type === "tool_use");
+  assertEquals(results.map((r) => [r.type, r.tool_use_id]), calls.map((c) => ["tool_result", c.id]));
+  // the API refuses this setting together with web search's dynamic filtering
+  assertEquals(m.asked[0].tool_choice, undefined);
+});
+
 Deno.test("search: addresses that aren't public https are dropped", async () => {
   const m = model(report("http://shop.example/w", "https://10.0.0.1/w", "nonsense", page(1)), report());
   const t = trier();

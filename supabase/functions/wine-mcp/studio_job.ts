@@ -40,9 +40,16 @@ function facts(wine: Record<string, unknown>): WineFacts {
   return out as unknown as WineFacts;
 }
 
-/** A short word for the log: a code or the error's class, never an address or a name. */
-const why = (e: unknown) =>
-  e instanceof Error ? (/^[a-z_]+$/.test(e.message) ? e.message : e.name) : "unknown";
+/** Why it failed, for the log: a code, the error's class, or what the API said. Never an address or a name. */
+function why(e: unknown): string {
+  if (!(e instanceof Error)) return "unknown";
+  const api = e as { status?: unknown; error?: { error?: { type?: unknown; message?: unknown } } };
+  if (typeof api.status === "number") {
+    const said = api.error?.error;
+    return `HTTP ${api.status} ${said?.type ?? ""}: ${String(said?.message ?? "").slice(0, 200)}`;
+  }
+  return /^[a-z_]+$/.test(e.message) ? e.message : e.name;
+}
 
 /**
  * Looks for a photo (first on `pageUrl`, the page the label reader found, if any), gives it the studio look

@@ -21,7 +21,7 @@ interface World {
   /** The wine's photo was changed while the job ran. */
   changed?: boolean;
   noKey?: boolean;
-  modelFails?: boolean;
+  modelFails?: Error;
   timeoutMs?: number;
 }
 function setup(w: World = {}) {
@@ -54,7 +54,7 @@ function setup(w: World = {}) {
   const prompts: string[] = [];
   const reports = [...(w.reports ?? [])], verdicts = [...(w.verdicts ?? [])];
   const create = ((p: Anthropic.MessageCreateParamsNonStreaming) => {
-    if (w.modelFails) return Promise.reject(new Error("overloaded"));
+    if (w.modelFails) return Promise.reject(w.modelFails);
     const usage = { input_tokens: 1, output_tokens: 1 };
     if (p.tools) {
       log.searches++;
@@ -146,6 +146,22 @@ Deno.test("job: gives up at its deadline and never throws", async () => {
   const slow = setup({ pages: { [p(1)]: "hang" }, reports: [[p(1)], [p(2)]], timeoutMs: 50 });
   assertEquals(await runStudioJob(WINE, null, slow.deps), "none");
   assertEquals(slow.log.searches, 1, "nothing new begins after the deadline");
-  const broken = setup({ modelFails: true });
-  assertEquals(await runStudioJob(WINE, null, broken.deps), "none");
+});
+
+Deno.test("job: when the model can't be reached the log says why, without the wine", async () => {
+  const refused = Object.assign(new Error("400 {…}"), {
+    status: 400,
+    error: { error: { type: "invalid_request_error", message: "that setting is not allowed" } },
+  });
+  const lines: string[] = [];
+  const orig = console.log;
+  console.log = (...a: unknown[]) => void lines.push(a.join(" "));
+  try {
+    assertEquals(await runStudioJob(WINE, null, setup({ modelFails: refused }).deps), "none");
+  } finally {
+    console.log = orig;
+  }
+  assertEquals(lines.length, 1);
+  assert(lines[0].includes("none (HTTP 400 invalid_request_error: that setting is not allowed)"), lines[0]);
+  assert(!lines[0].includes("Pfaff") && !lines[0].includes(WINE));
 });
