@@ -414,3 +414,7 @@ s3_secret_key = "env(S3_SECRET_KEY)"
 
 [functions.wine-mcp]
 verify_jwt = false
+
+# Makes the studio photos. Called only by wine-mcp; it checks the service role key itself.
+[functions.studio]
+verify_jwt = false
