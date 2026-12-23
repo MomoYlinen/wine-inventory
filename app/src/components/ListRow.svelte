@@ -43,7 +43,10 @@
     color: inherit;
     content-visibility: auto;
     contain-intrinsic-size: auto 5.5rem;
+    transition: background-color 150ms ease;
   }
+  /* Press: a row highlights at once and fades back (buttons shrink instead, styles/motion.css). */
+  .row:active { background-color: color-mix(in srgb, var(--card), var(--fg) 12%); transition-duration: 0s; }
   .thumb {
     position: relative;
     flex-shrink: 0;

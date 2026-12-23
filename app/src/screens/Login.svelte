@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import PlaceholderBottle from '../components/PlaceholderBottle.svelte';
+  import { watchKeyboard, type Visible } from '../lib/keyboard';
   import type { WineType } from '../lib/types';
   import { signIn } from '../stores/session';
 
@@ -17,6 +19,31 @@
   let error = $state('');
   let busy = $state(false);
 
+  // The keyboard covers the lower half of the screen, and iOS scrolls only far enough to show the field. So the page
+  // takes the focus without that scroll and lifts itself until the button, too, is above the keyboard.
+  const GAP = 12;
+  let form = $state<HTMLFormElement>();
+  let visible = $state.raw<Visible | null>(null); // what the keyboard leaves of the screen, null while it is down
+  let lift = $state(0);
+  onMount(() => watchKeyboard((up, left) => (visible = up ? left : null)));
+  $effect(() => {
+    void error; // the message makes the form taller
+    if (!form || !visible) {
+      lift = 0;
+      return;
+    }
+    const top = form.offsetTop - window.scrollY - visible.top; // offsetTop leaves the lift itself out
+    const hidden = top + form.offsetHeight + GAP - visible.height;
+    lift = Math.max(0, Math.min(hidden, top - GAP)); // on a phone on its side the fields stay, not the button
+  });
+  /** A tap on a field, before the browser focuses it. Once it has the focus, a tap places the cursor as usual. */
+  function tapped(e: MouseEvent & { currentTarget: HTMLInputElement }): void {
+    const touch = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    if (!touch || document.activeElement === e.currentTarget) return;
+    e.preventDefault();
+    e.currentTarget.focus({ preventScroll: true });
+  }
+
   async function submit(e: Event) {
     e.preventDefault();
     if (busy) return;
@@ -33,7 +60,7 @@
   }
 </script>
 
-<main class="login">
+<main class="login" style:transform={lift ? `translateY(${-lift}px)` : null}>
   <div class="brand">
     <div class="stage" aria-hidden="true">
       <div class="glow"></div>
@@ -46,13 +73,13 @@
     </div>
     <h1>Viinikellari</h1>
   </div>
-  <form class="form" onsubmit={submit} novalidate>
+  <form class="form" bind:this={form} onsubmit={submit} novalidate>
     <div class="fields">
       <label for="vk-email" class="sr">Sähköposti</label>
-      <input id="vk-email" class="lfield" type="email" placeholder="Sähköposti" autocomplete="username" autocapitalize="none" spellcheck="false" inputmode="email" bind:value={email} oninput={() => (error = '')} />
+      <input id="vk-email" class="lfield" type="email" placeholder="Sähköposti" autocomplete="username" autocapitalize="none" spellcheck="false" inputmode="email" bind:value={email} oninput={() => (error = '')} onmousedown={tapped} />
       <div class="rule"></div>
       <label for="vk-pass" class="sr">Salasana</label>
-      <input id="vk-pass" class="lfield" type="password" placeholder="Salasana" autocomplete="current-password" bind:value={password} oninput={() => (error = '')} />
+      <input id="vk-pass" class="lfield" type="password" placeholder="Salasana" autocomplete="current-password" bind:value={password} oninput={() => (error = '')} onmousedown={tapped} />
     </div>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <button class="primary" type="submit" disabled={busy}>Kirjaudu</button>
@@ -67,6 +94,7 @@
     flex-direction: column;
     justify-content: center;
     gap: 2rem;
+    transition: transform 300ms var(--ease-drawer);
     padding: var(--safe-top) calc(1.5rem + var(--safe-right)) calc(5.625rem + var(--safe-bottom)) calc(1.5rem + var(--safe-left));
   }
   .brand { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; }
@@ -104,6 +132,7 @@
   .form { animation: rise 0.36s cubic-bezier(0.23, 1, 0.32, 1) 0.52s both; }
   @media (prefers-reduced-motion: reduce) {
     .glow, .floor, .bottle, h1, .form { animation: light 0.2s ease-out both; }
+    .login { transition: none; }
   }
   .form { display: flex; flex-direction: column; gap: 0.875rem; }
   .fields { overflow: hidden; border-radius: 1rem; background: var(--card); }

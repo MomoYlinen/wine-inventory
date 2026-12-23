@@ -38,7 +38,7 @@
     text-align: center;
   }
   .fact + .fact { border-left: 0.0625rem solid var(--sep); }
-  .flabel { font-size: 0.6875rem; font-weight: 600; color: var(--fg3); }
+  .flabel { font-size: 0.6875rem; font-weight: 600; color: var(--label); }
   .fval { font-size: 0.875rem; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
   /* A 44 px hit area (min-height) that leaves the strip's layout alone (the negative margin takes the extra height back). */
   .fsub.link {

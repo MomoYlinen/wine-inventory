@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import ListRow from '../components/ListRow.svelte';
   import Loading from '../components/Loading.svelte';
-  import { fiMonthYear, fiShortDate } from '../lib/format';
+  import { fiMonthYear, fiShortDate, starCount } from '../lib/format';
   import { rowTitle } from '../lib/names';
   import type { DrunkItem } from '../lib/types';
   import { openWine } from '../stores/nav';
@@ -65,7 +65,7 @@
         <ListRow type={r.type} photoUrl={r.photoUrl} photoKind={r.photoKind} title={rowTitle(r)} sub="{fiShortDate(r.drunkAt)} · {r.by}" onopen={() => openWine(r.wineId)}>
           {#snippet meta()}
             {#if r.rating}
-              <span class="stars" role="img" aria-label="{r.rating} tähteä">{'★'.repeat(r.rating)}</span>
+              <span class="stars" role="img" aria-label={starCount(r.rating)}>{'★'.repeat(r.rating)}</span>
             {:else}
               <span class="muted">Ei arviota</span>
             {/if}

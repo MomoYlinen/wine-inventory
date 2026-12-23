@@ -37,6 +37,15 @@ describe('App', () => {
     expect(screen.getByRole('status').textContent).toBe('Ladataan…');
   });
 
+  // On iPhone a pressed row (:active) stays highlighted after a long hold, unless the page listens for touches.
+  it('listens for touches, without holding up scrolling', () => {
+    const listen = vi.spyOn(document.body, 'addEventListener');
+    render(App);
+    const touch = listen.mock.calls.find(([type]) => type === 'touchstart');
+    listen.mockRestore();
+    expect(touch?.[2]).toMatchObject({ passive: true });
+  });
+
   it('shows the login when signed out', () => {
     setSession('signedOut');
     render(App);

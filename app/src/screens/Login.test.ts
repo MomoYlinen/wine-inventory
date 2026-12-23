@@ -96,4 +96,34 @@ describe('Login', () => {
     resolve('ok');
     await waitFor(() => expect((screen.getByRole('button', { name: 'Kirjaudu' }) as HTMLButtonElement).disabled).toBe(false));
   });
+
+  describe('tapping a field', () => {
+    function pointer(coarse: boolean) {
+      const real = window.matchMedia;
+      window.matchMedia = vi.fn((q: string) => ({ matches: coarse && q.includes('coarse'), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+      return () => { window.matchMedia = real; };
+    }
+
+    // The page lifts the form over the keyboard itself: iOS scrolling the field into view as well would throw it about.
+    it('takes the focus on a touch screen without letting the browser scroll', async () => {
+      const restore = pointer(true);
+      try {
+        render(Login);
+        const email = screen.getByLabelText('Sähköposti');
+        const focus = vi.spyOn(email, 'focus');
+        expect(await fireEvent.mouseDown(email)).toBe(false); // the browser's own focus, which scrolls, is off
+        expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+        expect(document.activeElement).toBe(email);
+        expect(await fireEvent.mouseDown(email)).toBe(true); // already typing: a tap places the cursor as usual
+      } finally { restore(); }
+    });
+
+    it('leaves a mouse click to the browser', async () => {
+      const restore = pointer(false);
+      try {
+        render(Login);
+        expect(await fireEvent.mouseDown(screen.getByLabelText('Sähköposti'))).toBe(true);
+      } finally { restore(); }
+    });
+  });
 });

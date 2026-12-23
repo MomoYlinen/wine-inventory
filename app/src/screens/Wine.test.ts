@@ -207,6 +207,13 @@ describe('Wine page', () => {
     expect(screen.getByText('Ei vielä arvioita. Kerro Claudelle, miltä viini maistui.')).toBeTruthy();
   });
 
+  it('reads a one-star review out as "1 tähti", not "1 tähteä"', async () => {
+    const w = byId(demo, 'laroque');
+    h.api.getWine.mockResolvedValue({ ...w, reviews: [{ ...w.reviews[0], rating: 1 }] });
+    render(Wine, { id: 'laroque' });
+    expect((await screen.findByRole('img', { name: '1 tähti' })).textContent).toBe('★');
+  });
+
   it('shows a web photo in the studio hero, and an own photo as a card', async () => {
     h.api.getWine.mockResolvedValue({ ...byId(demo, 'laroque'), photoUrl: 'https://example.test/l.jpg', photoKind: 'web' });
     const a = render(Wine, { id: 'laroque' });

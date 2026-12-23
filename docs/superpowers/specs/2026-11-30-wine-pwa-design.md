@@ -184,7 +184,7 @@ Login ──▶ Tänään ◀──tab──▶ Kellari
   `rgba(120,120,128,.18)` dark), 1 px gradient rim (bright top-left/bottom-right), faint inner bottom shadow,
   soft drop shadow. Sticky bars get a blurred, fading scroll edge instead of a divider.
 - **Glass over the wine photo / type colour** (back button, stock pill on the hero, camera "Peruuta"):
-  smoked glass, not the light recipe — dark tint `rgba(22,22,24,.34)` with a white top gloss, `blur(14px)
+  smoked glass, not the light recipe — dark tint `rgba(22,22,24,.6)` with a white top gloss, `blur(14px)
   saturate(140%)`, bright top rim, white text. It stays readable over any type colour and over real label
   photos (which are often white), and it doesn't turn into a saturated solid pill over a flat colour.
 - Chips: 36 px tall glass pills (tap area extended to 44 px), 14 px medium text, a 9 px **dot in the type

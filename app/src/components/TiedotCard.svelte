@@ -60,7 +60,7 @@
 <style>
   .card { background: var(--card); border-radius: var(--r-card); }
   .sec { padding: 0.875rem 1rem; margin-bottom: 0.75rem; }
-  h3 { margin: 0 0 0.5rem; font-size: 0.8125rem; font-weight: 600; color: var(--fg3); }
+  h3 { margin: 0 0 0.5rem; font-size: 0.8125rem; font-weight: 600; color: var(--label); }
   .none { margin: 0; font-size: 0.875rem; }
   .style { margin: 0; font-size: 0.9375rem; }
   .blend { display: flex; height: 0.375rem; border-radius: var(--r-pill); overflow: hidden; margin-bottom: 0.5rem; }

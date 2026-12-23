@@ -99,6 +99,9 @@
     });
 </script>
 
+<!-- On iPhone a pressed row (:active) stays highlighted after a long hold, unless the page listens for touches. -->
+<svelte:body ontouchstart={() => {}} />
+
 {#if $session.status === 'loading'}
   <Loading />
 {:else if $session.status === 'signedOut'}

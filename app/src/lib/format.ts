@@ -9,6 +9,7 @@ const helsinkiMonth = new Intl.DateTimeFormat('fi-FI', { timeZone: 'Europe/Helsi
 
 export const plural = (n: number, one: string, many: string): string => (n === 1 ? one : many);
 export const bottles = (n: number): string => `${n} ${plural(n, 'pullo', 'pulloa')}`;
+export const starCount = (n: number): string => `${n} ${plural(n, 'tähti', 'tähteä')}`;
 export const wineCount = (n: number): string => `${n} ${plural(n, 'viini', 'viiniä')}`;
 export const fiPercent = (n: number): string => `${fiNumber.format(n)}${NBSP}%`;
 export const fiPrice = (n: number): string => `${fiMoney.format(n)}${NBSP}€`;

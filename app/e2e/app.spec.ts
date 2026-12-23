@@ -164,6 +164,41 @@ test('(aa) the sign-in screen does not scroll sideways', async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
+test('(am) the keyboard does not cover the Kirjaudu button', async ({ page }) => {
+  // Playwright has no on-screen keyboard: the part of the screen it leaves visible is played here instead.
+  await page.addInitScript(() => {
+    const vv = Object.assign(new EventTarget(), { width: 390, height: 844, offsetLeft: 0, offsetTop: 0, pageLeft: 0, pageTop: 0, scale: 1 });
+    Object.defineProperty(window, 'visualViewport', { value: vv });
+    Object.assign(window, { leaveVisible: (h: number) => { vv.height = h; vv.dispatchEvent(new Event('resize')); } });
+  });
+  const leaveVisible = (h: number) => page.evaluate((n) => (window as unknown as { leaveVisible: (n: number) => void }).leaveVisible(n), h);
+  const button = page.getByRole('button', { name: 'Kirjaudu', exact: true });
+  const bottom = async () => { const b = (await button.boundingBox())!; return Math.round(b.y + b.height); };
+  await page.goto('./');
+  await page.waitForTimeout(1200); // the arrival animation
+  const atRest = await bottom();
+  await page.getByPlaceholder('Sähköposti').click();
+  await leaveVisible(440);
+  await expect.poll(bottom).toBeLessThanOrEqual(440 - 8);
+  await page.waitForTimeout(400); // it has come to rest
+  expect((await page.getByPlaceholder('Sähköposti').boundingBox())!.y, 'the field being typed in').toBeGreaterThan(0);
+
+  // The message between the fields and the button pushes the button down: it still has to show.
+  await button.click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect.poll(bottom).toBeLessThanOrEqual(440 - 8);
+
+  // A phone on its side leaves less than the form needs: the fields win over the button.
+  await leaveVisible(150);
+  await expect.poll(async () => (await page.getByPlaceholder('Sähköposti').boundingBox())!.y).toBeGreaterThanOrEqual(0);
+  await page.waitForTimeout(400);
+  expect((await page.getByPlaceholder('Sähköposti').boundingBox())!.y, 'the first field').toBeGreaterThanOrEqual(0);
+
+  await page.getByPlaceholder('Sähköposti').fill('a'); // the message goes
+  await leaveVisible(844);
+  await expect.poll(bottom).toBe(atRest);
+});
+
 test.describe('signed in', () => {
   test.beforeEach(async ({ page }) => login(page));
 
@@ -823,6 +858,73 @@ test.describe('signed in', () => {
     const place = (await page.locator('.layer .origin').boundingBox())!;
     const note = (await page.locator('.layer .wish').boundingBox())!;
     expect(note.y - (place.y + place.height)).toBeGreaterThanOrEqual(12);
+  });
+
+  test('(ak) a row in Toiveet highlights while it is pressed', async ({ page }, info) => {
+    const wine = await freshWine(info, 'Painallus');
+    const c = await db();
+    const saved = await c.rpc('save_scan', { p_kind: 'wish', p_wine: wine });
+    if (saved.error) throw saved.error;
+    await tab(page, 'Kellari').click();
+    await segment(page, 'Toiveet').click();
+    const box = (await row(page, wine.producer).boundingBox())!;
+    /** A spot in the row with nothing on it but its background. */
+    const spot = async () => (await pixels(page, { x: box.x + box.width / 2, y: box.y + 3, width: 1, height: 1 }))[0][0];
+    const rest = await spot();
+    await page.mouse.move(box.x + box.width / 2, box.y + 3);
+    await page.mouse.down();
+    await expect.poll(async () => apart(await spot(), rest)).toBeGreaterThanOrEqual(16);
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height + 200); // let go elsewhere: the row does not open
+    await page.mouse.up();
+    await expect.poll(spot).toEqual(rest);
+  });
+
+  /** The contrast of an element's text with the worst pixel behind it (WCAG 2, 1 to 21). */
+  async function contrast(page: Page, el: ReturnType<Page['locator']>): Promise<number> {
+    await el.evaluate((node) => node.scrollIntoView({ block: 'center' })); // clear of the bar along the bottom
+    const { box, color } = await el.evaluate((node) => {
+      const text = [...node.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim())!;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const { x, y, width, height } = range.getBoundingClientRect();
+      const [r, g, b, a = 1] = getComputedStyle(node).color.match(/[\d.]+/g)!.map(Number);
+      (node as HTMLElement).style.setProperty('-webkit-text-fill-color', 'transparent');
+      return { box: { x, y, width, height }, color: { rgb: [r, g, b], a } };
+    });
+    const behind = (await pixels(page, box)).flat();
+    const lum = (c: number[]) => {
+      const [r, g, b] = c.map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    return Math.min(...behind.map((bg) => {
+      const [hi, lo] = [lum(color.rgb.map((v, i) => v * color.a + bg[i] * (1 - color.a))), lum(bg)].sort((p, q) => q - p);
+      return (hi + 0.05) / (lo + 0.05);
+    }));
+  }
+
+  test('(al) small labels, and buttons on every light wine colour, are readable (4.5:1)', async ({ page }, info) => {
+    await tab(page, 'Kellari').click();
+    await tile(page, env('E2E_RED')).click();
+    await expect(page.locator('.layer .evdate').first()).toBeVisible();
+    await page.waitForTimeout(1200); // the page zooms open and its parts rise in
+    for (const [name, label] of [
+      ['a fact label', page.locator('.layer .flabel').first()],
+      ['a section heading', page.locator('.layer .sec h2:not(.sr)').first()],
+      ['a heading in the details card', page.locator('.layer h3').first()],
+      ['a history date', page.locator('.layer .evdate').first()],
+    ] as const) expect(await contrast(page, label), name).toBeGreaterThanOrEqual(4.5);
+
+    const c = await db();
+    for (const color of ['white', 'sparkling', 'rosé']) {
+      const wine = { ...(await freshWine(info, 'Lasi')), color };
+      const saved = await c.rpc('save_scan', { p_kind: 'wish', p_wine: wine });
+      if (saved.error) throw saved.error;
+      await page.goto(`./#/viini/${(saved.data as { wine_id: string }).wine_id}`);
+      await expect(page.locator('.layer h1')).toContainText(wine.producer);
+      await page.waitForTimeout(1200);
+      expect(await contrast(page, page.locator('.layer .stock')), `the pill on ${color}`).toBeGreaterThanOrEqual(4.5);
+      expect(await contrast(page, page.locator('.layer .back')), `the back button on ${color}`).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   test('(k) no horizontal scroll on Tänään, Kellari and a wine page', async ({ page }) => {

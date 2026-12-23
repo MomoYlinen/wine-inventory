@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { starCount } from '../lib/format';
   import { fade, rise } from '../lib/transitions';
 
   let { wineTitle, saving, error, onsave, onclose }: {
@@ -17,8 +18,6 @@
   let stars = $state<HTMLButtonElement[]>([]);
 
   onMount(() => sheet.focus());
-
-  const label = (n: number) => (n === 1 ? '1 tähti' : `${n} tähteä`);
 
   function pick(n: number) {
     rating = rating === n ? null : n;
@@ -82,7 +81,7 @@
         class:on={rating !== null && n <= rating}
         role="radio"
         aria-checked={rating === n}
-        aria-label={label(n)}
+        aria-label={starCount(n)}
         tabindex={(rating === null ? n === 1 : n === rating) ? 0 : -1}
         bind:this={stars[n - 1]}
         onclick={() => pick(n)}
