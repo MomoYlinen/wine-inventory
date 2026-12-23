@@ -996,9 +996,12 @@ describe('Pairing screen', () => {
     const tight = (c: HTMLElement) => c.querySelector('.chat')!.classList.contains('keyboard');
     /** A visible area that can shrink, as it does on a phone when the keyboard opens. */
     function withViewport() {
-      const vv = Object.assign(new EventTarget(), { height: window.innerHeight });
+      const vv = Object.assign(new EventTarget(), { height: window.innerHeight, offsetTop: 0, scale: 1 });
       Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
-      return { resize: (h: number) => { vv.height = h; vv.dispatchEvent(new Event('resize')); } };
+      return {
+        resize: (h: number) => { vv.height = h; vv.dispatchEvent(new Event('resize')); },
+        pan: (top: number) => { vv.offsetTop = top; vv.dispatchEvent(new Event('scroll')); },
+      };
     }
     function touchDevice(coarse: boolean) {
       const real = window.matchMedia;
@@ -1017,6 +1020,35 @@ describe('Pairing screen', () => {
       vv.resize(window.innerHeight);
       await tick();
       expect(tight(container)).toBe(false);
+    });
+
+    // Opened from Tänään the keyboard is already on its way up when the field takes the focus, so iOS does not
+    // move the page to show the field: the chat itself has to end where the keyboard begins.
+    it('opened from Tänään, the chat fills only the part of the screen the keyboard leaves visible', async () => {
+      const vv = withViewport();
+      startAsk(document.createElement('button'), { focus: true });
+      const { container } = render(Pairing);
+      const chat = container.querySelector<HTMLElement>('.chat')!;
+      expect(document.activeElement).toBe(field());
+      expect(chat.style.height).toBe('');
+      vv.resize(404);
+      await tick();
+      expect([chat.style.top, chat.style.height]).toEqual(['0px', '404px']);
+      vv.pan(60);
+      await tick();
+      expect([chat.style.top, chat.style.height]).toEqual(['60px', '404px']);
+      await fireEvent.blur(field()); // the keyboard is leaving; its size is reported only once it has gone
+      expect([chat.style.top, chat.style.height]).toEqual(['', '']);
+    });
+
+    it('a field tapped in the chat is left to the browser, which moves the page to show it', async () => {
+      const vv = withViewport();
+      const { container } = render(Pairing);
+      const chat = container.querySelector<HTMLElement>('.chat')!;
+      await fireEvent.focus(field());
+      vv.resize(404);
+      await tick();
+      expect([chat.style.top, chat.style.height]).toEqual(['', '']);
     });
 
     it('on a touch screen it tightens as soon as the field is tapped, before the keyboard has finished rising', async () => {
