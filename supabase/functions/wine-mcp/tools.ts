@@ -2,7 +2,8 @@ import { z } from "zod";
 import { encodeBase64 } from "@std/encoding/base64";
 import type { Env } from "./env.ts";
 import { friendlyError } from "./errors.ts";
-import { fetchPhoto } from "./photo_fetch.ts";
+import { fetchPhotos } from "./photo_fetch.ts";
+import type { MakeStudio } from "./studio_client.ts";
 import { storeLabelPhoto } from "./upload.ts";
 
 type RpcResult = { data: unknown; error: { message: string; details?: string | null } | null };
@@ -37,6 +38,9 @@ export interface ToolCtx {
   admin: Db;
   env: Env;
   fetchFn: typeof fetch;
+  studio: MakeStudio;
+  /** Starts looking for a studio photo in the background; false when the server can't (no API key). */
+  findPhoto: (wineId: string) => boolean;
 }
 
 export type ToolOutput = { json: Record<string, unknown>; image?: { bytes: Uint8Array; mimeType: string } };
@@ -81,6 +85,13 @@ async function call(db: Db, fn: string, args: Record<string, unknown> = {}): Pro
   const { data, error } = await db.rpc(fn, clean);
   if (error) throw new ToolError(error.message, error.details);
   return data;
+}
+
+/** A wine that was just created gets its studio photo in the background; the answer says so. */
+function photoSearch(ctx: ToolCtx, answer: unknown): Record<string, unknown> {
+  const json = answer as Record<string, unknown>;
+  const isNew = json.status === "created" || json.created_wine === true;
+  return isNew && ctx.findPhoto(json.wine_id as string) ? { ...json, studio_photo: "searching" } : json;
 }
 
 async function signedUrl(db: Db, key: string): Promise<string | null> {
@@ -182,15 +193,18 @@ export const tools: ToolDef[] = [
       store: z.string().optional(),
     },
     run: async (ctx, i) => ({
-      json: await call(ctx.db, "add_bottles", {
-        p_quantity: i.quantity,
-        p_wine_id: i.wine_id,
-        p_wine: i.wine,
-        p_confirm_new: i.confirm_new,
-        p_price: i.price,
-        p_currency: i.currency,
-        p_store: i.store,
-      }) as Record<string, unknown>,
+      json: photoSearch(
+        ctx,
+        await call(ctx.db, "add_bottles", {
+          p_quantity: i.quantity,
+          p_wine_id: i.wine_id,
+          p_wine: i.wine,
+          p_confirm_new: i.confirm_new,
+          p_price: i.price,
+          p_currency: i.currency,
+          p_store: i.store,
+        }),
+      ),
     }),
   },
   {
@@ -278,18 +292,36 @@ export const tools: ToolDef[] = [
     name: "set_photo_from_url",
     card: true,
     description:
-      "Save a bottle photo for a wine from a web page (producer's site or a wine shop) or a direct image link. The saved photo is returned so you can check it's the right wine and vintage; call again with another page to replace it.",
+      "Save a bottle photo for a wine from a web page (producer's site or a wine shop) or a direct image link, replacing the one it has. The bottle is cut out and gets the same studio look as the others; `not_cut_out` in the answer means the picture was saved as it is, so a page with a larger photo on a plain white background would be better. The saved photo is returned so you can check it's the right wine; call again with another page to replace it.",
     input: { wine_id: wineId, url: z.string().url() },
     run: async (ctx, i) => {
       const token = await call(ctx.db, "create_photo_upload_token", { p_wine_id: i.wine_id }) as string;
-      const photo = await fetchPhoto(i.url, ctx.fetchFn);
+      let photo: { bytes: Uint8Array; contentType: string } | undefined;
+      let notCutOut: string | undefined;
+      for await (const p of fetchPhotos(i.url, ctx.fetchFn)) {
+        const made = await ctx.studio(p.bytes);
+        if (!("error" in made)) {
+          photo = { bytes: made.webp, contentType: "image/webp" };
+          notCutOut = undefined;
+          break;
+        }
+        notCutOut ??= made.error;
+        photo ??= p;
+      }
+      if (!photo) throw new ToolError("no_image_found");
       const rows = await call(ctx.admin, "consume_photo_upload_token", { p_token: token }) as {
         wine_id: string;
         member_id: string;
       }[];
       const path = await storeLabelPhoto(ctx.admin, rows[0].wine_id, rows[0].member_id, photo.bytes, photo.contentType, "web");
       return {
-        json: { saved: true, path, photo_url: await signedUrl(ctx.admin, path) },
+        json: {
+          saved: true,
+          studio: notCutOut === undefined,
+          ...(notCutOut ? { not_cut_out: notCutOut } : {}),
+          path,
+          photo_url: await signedUrl(ctx.admin, path),
+        },
         image: { bytes: photo.bytes, mimeType: photo.contentType },
       };
     },
@@ -314,12 +346,15 @@ export const tools: ToolDef[] = [
       note: z.string().optional().describe("Why, e.g. \"for Christmas dinner\"."),
     },
     run: async (ctx, i) => ({
-      json: await call(ctx.db, "save_scan", {
-        p_kind: "wish",
-        p_wine_id: i.wine_id,
-        p_wine: i.wine,
-        p_note: i.note,
-      }) as Record<string, unknown>,
+      json: photoSearch(
+        ctx,
+        await call(ctx.db, "save_scan", {
+          p_kind: "wish",
+          p_wine_id: i.wine_id,
+          p_wine: i.wine,
+          p_note: i.note,
+        }),
+      ),
     }),
   },
   {
@@ -349,15 +384,15 @@ export const tools: ToolDef[] = [
       note: z.string().optional().describe("E.g. where and with whom."),
     },
     run: async (ctx, i) => ({
-      json: await call(ctx.db, "save_scan", {
-        p_kind: "tasting",
-        p_wine_id: i.wine_id,
-        p_wine: i.wine,
-        p_note: i.note,
-      }) as Record<
-        string,
-        unknown
-      >,
+      json: photoSearch(
+        ctx,
+        await call(ctx.db, "save_scan", {
+          p_kind: "tasting",
+          p_wine_id: i.wine_id,
+          p_wine: i.wine,
+          p_note: i.note,
+        }),
+      ),
     }),
   },
   {

@@ -13,7 +13,7 @@ export const SERVER_INSTRUCTIONS = `Home wine inventory for one household. Wine 
 4. After drink_bottle, ask "How was it?" and save the answer with review_wine. The other person can add their own review too.
 5. For a photo of several bottles, list what you see with counts and get the user's confirmation before adding anything.
 6. "Do we have this?" is find_wines only. Never change stock for a question.
-7. After creating a new wine, use your web search to find its page (the producer's site or a wine shop) and call set_photo_from_url with it. Look at the photo it returns. If it is not this wine and vintage, try another page. If you can't search the web or find nothing, offer get_photo_upload_link instead.
+7. A new wine gets its bottle photo by itself: studio_photo "searching" in the answer means the server is looking for one, which takes a minute or two. Don't search for a photo then. If the answer doesn't say so, or the user asks for a photo or another photo, use your web search to find the wine's page (a wine shop or the producer's site) and call set_photo_from_url with it. Look at the photo it returns. If it is not this wine, try another page. If you can't search the web or find nothing, offer get_photo_upload_link instead.
 8. After creating a new wine, search the web once for its current price on alko.fi or Tallink Silja's shop pages. If a page clearly shows this producer, wine and vintage (or the wine is non-vintage), save it with update_wine: ref_price, ref_price_currency "EUR", ref_price_source "alko" or "tallink_silja", ref_price_url, ref_price_checked_at (today, YYYY-MM-DD). If you are not sure, save nothing. Never guess a price.`;
 
 export function buildServer(ctx: ToolCtx): McpServer {

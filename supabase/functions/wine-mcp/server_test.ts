@@ -51,3 +51,8 @@ Deno.test("instructions ask for Finnish specs and forbid guessed prices", () => 
   assert(SERVER_INSTRUCTIONS.includes("in Finnish"));
   assert(SERVER_INSTRUCTIONS.includes("Never guess a price"));
 });
+
+Deno.test("instructions leave a new wine's photo to the server", () => {
+  assert(SERVER_INSTRUCTIONS.includes('studio_photo "searching"'));
+  assert(!SERVER_INSTRUCTIONS.includes("After creating a new wine, use your web search"));
+});

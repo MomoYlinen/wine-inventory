@@ -15,6 +15,8 @@ interface Opts {
   tokenError?: boolean;
   fetch?: "ok" | "throw" | "hang";
   storeError?: boolean;
+  /** The picture can't become a studio photo. */
+  noStudio?: boolean;
   hasPhoto?: boolean;
   timeoutMs?: number;
 }
@@ -75,6 +77,10 @@ function setup(o: Opts = {}) {
         contentType: "image/jpeg",
       });
     },
+    studio: () =>
+      Promise.resolve(
+        o.noStudio ? { error: "not_plain" } : { webp: new Uint8Array([7]), preview: new Uint8Array([8]) },
+      ),
     store: (...args: unknown[]) => {
       calls.stored.push(args);
       return o.storeError
@@ -177,7 +183,19 @@ Deno.test("an unknown wine is 400 and nothing is fetched", async () => {
   assertEquals(calls.fetched, []);
 });
 
-Deno.test("success fetches once and stores the photo as a web photo", async () => {
+Deno.test("a picture that can't get the studio look is 502, so the app uses its own", async () => {
+  const orig = console.error;
+  console.error = () => {};
+  try {
+    const { call, calls } = setup({ noStudio: true });
+    assertEquals((await call()).status, 502);
+    assertEquals(calls.stored, []);
+  } finally {
+    console.error = orig;
+  }
+});
+
+Deno.test("success fetches once and stores the studio photo as a web photo", async () => {
   const { call, calls } = setup();
   const r = await call();
   assertEquals(r.status, 200);
@@ -186,11 +204,11 @@ Deno.test("success fetches once and stores the photo as a web photo", async () =
   assertEquals(calls.fetched, ["https://producer.example/wine"]);
   assertEquals(calls.adminRpc, ["consume_photo_upload_token"]);
   assertEquals(calls.stored.length, 1);
-  const [, wineId, memberId, , contentType, kind] = calls.stored[0];
-  assertEquals([wineId, memberId, contentType, kind], [
+  assertEquals(calls.stored[0].slice(1), [
     WINE,
     "m1",
-    "image/jpeg",
+    new Uint8Array([7]),
+    "image/webp",
     "web",
   ]);
 });
