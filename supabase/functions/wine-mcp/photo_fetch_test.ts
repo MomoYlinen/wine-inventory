@@ -1,4 +1,4 @@
-import { assertEquals, assertRejects } from "@std/assert";
+import { assert, assertEquals, assertRejects } from "@std/assert";
 import { fetchPhoto, fetchPhotos, findImageUrl, findImageUrls, isAllowedUrl } from "./photo_fetch.ts";
 
 Deno.test("isAllowedUrl accepts public https", () => {
@@ -222,4 +222,33 @@ Deno.test("fetchPhotos takes a direct picture address, and says why nothing came
     "https://shop.example/a.jpg": img("image/jpeg", 5000),
   });
   await assertRejects(() => all(big), Error, "image_too_large");
+});
+
+Deno.test("a page built to be slow is read in one pass: the server has 2 s of computing time", () => {
+  const n = 300_000;
+  const pages = {
+    "tags that never end": "<meta property=".repeat(n / 15),
+    "script tags that never end": "<script type=application/ld+json ".repeat(n / 33),
+    "scripts that never end": '<script type="application/ld+json">'.repeat(n / 35),
+    "a tag of one long word": `<meta ${"a".repeat(n)}>`,
+    "a tag of spaces": `<meta a${" ".repeat(n)}>`,
+    "one product with endless pictures": `<script type="application/ld+json">${
+      JSON.stringify({ "@type": "Product", image: Array.from({ length: n / 30 }, (_, i) => `https://x.example/${i}.jpg`) })
+    }</script>`,
+  };
+  for (const [name, html] of Object.entries(pages)) {
+    const began = performance.now();
+    assert(findImageUrls(html, "https://x.example/").length <= 4);
+    const ms = performance.now() - began;
+    assert(ms < 300, `${name}: ${ms.toFixed(0)} ms`);
+  }
+});
+
+Deno.test("findImageUrls reads tags in any case, over several lines, after a broken one", () => {
+  const html = `<META
+    content='https://x.example/a.jpg'
+    Property="og:image" />
+    <SCRIPT type='application/ld+json'>{broken</SCRIPT>
+    <script async type="application/ld+json">{"@type":"Product","image":"/b.jpg"}</script>`;
+  assertEquals(findImageUrls(html, "https://x.example/w"), ["https://x.example/b.jpg", "https://x.example/a.jpg"]);
 });

@@ -54,17 +54,33 @@ function decodeEntities(s: string): string {
     .replace(/&gt;/g, ">");
 }
 
+/**
+ * The `<name …>` tags of a page, each with the position after it. Goes through the page once whatever is on
+ * it: a pattern like /<meta[^>]*>/g starts over at every tag that never ends, which takes seconds on a big page.
+ */
+function* tags(html: string, name: string): Generator<{ tag: string; end: number }> {
+  const open = new RegExp(`<${name}\\b`, "gi");
+  for (let m = open.exec(html); m; m = open.exec(html)) {
+    const close = html.indexOf(">", open.lastIndex);
+    if (close < 0) return;
+    open.lastIndex = close + 1;
+    yield { tag: html.slice(m.index, close + 1), end: close + 1 };
+  }
+}
+const tagAttrs = (html: string, name: string) => [...tags(html, name)].map((t) => attrs(t.tag));
+
 function attrs(tag: string): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const m of tag.matchAll(/([a-zA-Z:-]+)\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/g)) {
+  // the lookbehind keeps a long word from being tried again from each of its letters
+  for (const m of tag.matchAll(/(?<![a-zA-Z:-])([a-zA-Z:-]+)\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/g)) {
     out[m[1].toLowerCase()] = decodeEntities(m[3] ?? m[4] ?? m[5] ?? "");
   }
   return out;
 }
 
 export function findImageUrl(html: string, pageUrl: string): string | null {
-  const metas = [...html.matchAll(/<meta\b[^>]*>/gi)].map((m) => attrs(m[0]));
-  const links = [...html.matchAll(/<link\b[^>]*>/gi)].map((m) => attrs(m[0]));
+  const metas = tagAttrs(html, "meta");
+  const links = tagAttrs(html, "link");
   const meta = (key: string) =>
     metas.find((a) => (a.property ?? a.name ?? "").toLowerCase() === key && a.content)?.content;
   const candidate = meta("og:image") ?? meta("og:image:secure_url") ?? meta("og:image:url") ??
@@ -113,9 +129,14 @@ function productImages(html: string): string[] {
     if ([o["@type"]].flat().includes("Product")) take(o.image);
     for (const [k, x] of Object.entries(o)) if (k !== "image") walk(x, depth + 1);
   };
-  for (const m of html.matchAll(/<script\b[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
+  const close = /<\/script/gi;
+  for (const { tag, end } of tags(html, "script")) {
+    if (end < close.lastIndex || !/application\/ld\+json/i.test(tag)) continue;
+    close.lastIndex = end;
+    const m = close.exec(html);
+    if (!m) break;
     try {
-      walk(JSON.parse(m[1]), 0);
+      walk(JSON.parse(html.slice(end, m.index)), 0);
     } catch { /* broken data on the page */ }
   }
   return out;
@@ -126,11 +147,12 @@ function productImages(html: string): string[] {
  * meant for link previews; for each, the full-size original before a shrunken version.
  */
 export function findImageUrls(html: string, pageUrl: string): string[] {
-  const metas = [...html.matchAll(/<meta\b[^>]*>/gi)].map((m) => attrs(m[0]));
+  const metas = tagAttrs(html, "meta");
   const meta = (key: string) =>
     metas.find((a) => (a.property ?? a.name ?? "").toLowerCase() === key && a.content)?.content;
   const out: string[] = [];
   for (const raw of [...productImages(html), findImageUrl(html, pageUrl), meta("twitter:image")]) {
+    if (out.length >= MAX_PICTURES) break;
     if (!raw) continue;
     let url: string;
     try {

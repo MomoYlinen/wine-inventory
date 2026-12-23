@@ -27,3 +27,17 @@ Deno.test("passes on why a picture can't be used, and never throws", async () =>
   assertEquals(await run(() => new Response(new Uint8Array())), { error: "failed" });
   assertEquals(await run(() => Promise.reject(new TypeError("refused"))), { error: "failed" });
 });
+
+Deno.test("a call the runtime stopped is made once more: a fresh worker has all its computing time", async () => {
+  const good = () => new Response(new Uint8Array([0, 0, 0, 1, 7, 8]));
+  const results = [() => new Response("limit", { status: 546 }), good];
+  const once = answer(() => results.shift()!());
+  assertEquals(await once.make(new Uint8Array([5])), { preview: new Uint8Array([7]), webp: new Uint8Array([8]) });
+  assertEquals(once.sent.length, 2);
+  const always = answer(() => new Response("limit", { status: 546 }));
+  assertEquals(await always.make(new Uint8Array([5])), { error: "failed" });
+  assertEquals(always.sent.length, 2);
+  const refused = answer(() => Response.json({ error: "not_plain" }, { status: 422 }));
+  await refused.make(new Uint8Array([5]));
+  assertEquals(refused.sent.length, 1, "an answer is not asked for again");
+});
