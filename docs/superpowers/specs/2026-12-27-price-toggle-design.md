@@ -72,7 +72,8 @@ When the mark shows:
 
 ### Other places a price shows
 - **Wishlist:** one price per row, from the remembered shop when there is one. No switch, because a tap on the
-  row opens the wine. Another vintage shows as "Alko 27,90 € (2022)" (my call).
+  row opens the wine. The vintage mark is the same as on the wine page, on a line of its own under the price.
+  The row does not grow: four lines fit beside the bottle (asked for by the user after the release).
 - **Scan result:** same mark under the price.
 - **Pairing chat:** keeps using the price saved last.
 

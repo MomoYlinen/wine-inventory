@@ -4,9 +4,9 @@
   import { TYPES } from '../lib/wineTypes';
   import PlaceholderBottle from './PlaceholderBottle.svelte';
 
-  let { type, photoUrl, photoKind, title, sub, meta, onopen }: {
+  let { type, photoUrl, photoKind, title, sub, meta, note, onopen }: {
     type: WineType; photoUrl: string | null; photoKind: PhotoKind | null;
-    title: string; sub: string; meta: Snippet; onopen: () => void;
+    title: string; sub: string; meta: Snippet; /** A warning under the row's last line. */ note?: string; onopen: () => void;
   } = $props();
 
   let failed = $state(false);
@@ -25,6 +25,7 @@
     <span class="name">{title}</span>
     <span class="sub muted">{sub}</span>
     <span class="meta">{@render meta()}</span>
+    {#if note}<span class="note">{note}</span>{/if}
   </span>
 </button>
 
@@ -70,4 +71,5 @@
   .name { font-size: 0.9375rem; font-weight: 600; line-height: 1.25; }
   .sub { font-size: 0.8125rem; }
   .meta { display: flex; align-items: center; gap: 0.5rem; min-width: 0; font-size: 0.8125rem; }
+  .note { font-size: 0.6875rem; font-weight: 600; color: var(--warn); }
 </style>

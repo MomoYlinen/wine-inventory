@@ -892,6 +892,39 @@ test.describe('signed in', () => {
     await expect.poll(spot).toEqual(rest);
   });
 
+  test('(as) a wish marks a price for another vintage, and the row does not grow', async ({ page }, info) => {
+    const c = await db();
+    const wish = async (tag: string, price: (vintage: number) => Record<string, unknown>) => {
+      const wine = await freshWine(info, tag);
+      const saved = await c.rpc('save_scan', { p_kind: 'wish', p_wine: wine });
+      if (saved.error) throw saved.error;
+      const { data: rows, error } = await c.rpc('list_wishes');
+      if (error) throw error;
+      const { wine_id } = (rows as { wine_id: string; producer: string }[]).find((w) => w.producer === wine.producer)!;
+      const priced = await c.rpc('update_wine', { p_wine_id: wine_id, p_changes: { ref_price: 27.9, ref_price_source: 'alko', ...price(wine.vintage) } });
+      if (priced.error) throw priced.error;
+      return wine;
+    };
+    const plain = await wish('Sama', (vintage) => ({ ref_price_vintage: vintage }));
+    const other = await wish('Toinen', () => ({ ref_price_vintage: 2022 }));
+    const untold = await wish('Kertomaton', () => ({ ref_price_source: 'tallink_silja' }));
+    await tab(page, 'Kellari').click();
+    await segment(page, 'Toiveet').click();
+    await expect(row(page, other.producer).getByText('vsk. 2022')).toBeVisible();
+    await expect(row(page, untold.producer).getByText('vsk. ei tiedossa')).toBeVisible();
+    await page.waitForTimeout(1500); // the entrance motion
+    const height = async (producer: string) => (await row(page, producer).boundingBox())!.height;
+    for (const w of [other, untold]) {
+      await row(page, w.producer).scrollIntoViewIfNeeded();
+      expect(await height(w.producer)).toBeLessThanOrEqual((await height(plain.producer)) + 0.5);
+      const box = (await row(page, w.producer).boundingBox())!;
+      const note = (await row(page, w.producer).getByText(/^vsk\./).boundingBox())!;
+      expect(note.y + note.height).toBeLessThanOrEqual(box.y + box.height);
+      expect(note.x + note.width).toBeLessThanOrEqual(box.x + box.width);
+    }
+    await expect(row(page, plain.producer).getByText(/vsk\./)).toHaveCount(0);
+  });
+
   /** The contrast of an element's text with the worst pixel behind it (WCAG 2, 1 to 21). */
   async function contrast(page: Page, el: ReturnType<Page['locator']>): Promise<number> {
     await el.evaluate((node) => node.scrollIntoView({ block: 'center' })); // clear of the bar along the bottom
