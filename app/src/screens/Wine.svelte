@@ -18,6 +18,7 @@
   import { riseIn } from '../lib/zoom';
   import { drunk, wishes } from '../stores/lists';
   import { back, nav, openBuy } from '../stores/nav';
+  import { shopChoice } from '../stores/shop';
   import { show } from '../stores/toast';
   import { offline, wines } from '../stores/wines';
 
@@ -57,7 +58,7 @@
   const listed = $derived($wines.find((w) => w.id === id) ?? null);
   const shown = $derived(wine ?? listed);
   const t = $derived(shown ? TYPES[shown.type] : null);
-  const facts = $derived(wine ? factsView(wine, year) : null);
+  const facts = $derived(wine ? factsView(wine, year, $shopChoice) : null);
   const history = $derived(wine ? historyView(wine, showAllEvents) : null);
   const reviews = $derived(wine ? reviewsView(wine) : []);
   const photo = $derived(shown?.photoUrl && !photoFailed ? shown.photoUrl : null);
@@ -381,7 +382,7 @@
       </section>
     {/if}
 
-    <div {@attach riseIn(5)}><FactsStrip facts={facts.facts} tight={facts.window !== null} /></div>
+    <div {@attach riseIn(5)}><FactsStrip facts={facts.facts} tight={facts.window !== null} onswap={(shop) => shopChoice.set(shop)} /></div>
     {#if facts.window}
       {@const win = facts.window}
       <div class="wrow" {@attach riseIn(6)}>
@@ -405,7 +406,7 @@
       </section>
     {/if}
 
-    <div {@attach riseIn(8)}><TiedotCard wine={detail} onverify={() => void verify()} /></div>
+    <div {@attach riseIn(8)}><TiedotCard wine={detail} shop={$shopChoice} onverify={() => void verify()} /></div>
 
     <section class="card sec" {@attach riseIn(9)}>
       <h2>Arviot</h2>

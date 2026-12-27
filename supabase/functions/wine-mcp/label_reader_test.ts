@@ -44,6 +44,20 @@ Deno.test("parseLabelResponse keeps WineDraft keys and derives the price", () =>
   });
 });
 
+Deno.test("parseLabelResponse keeps the price's vintage only when it is a real year", () => {
+  const vintage = (price_vintage: unknown) => {
+    const r = parseLabelResponse(reply({ ...base, price_vintage }), TODAY);
+    assert(r.status === "read");
+    assertEquals(r.price?.ref_price, 32.9);
+    assertEquals("price_vintage" in r.wine, false);
+    return r.price?.ref_price_vintage;
+  };
+  assertEquals(vintage(2022), 2022);
+  for (const bad of [1899, 2024.5, "2024", 2100, null]) {
+    assertEquals(vintage(bad), undefined, JSON.stringify(bad));
+  }
+});
+
 Deno.test("parseLabelResponse rejects prices from other hosts, schemes or amounts", () => {
   for (
     const patch of [

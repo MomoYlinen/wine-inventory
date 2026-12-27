@@ -5,15 +5,19 @@
   import { SOURCE } from '../lib/facts';
   import { fiPrice } from '../lib/format';
   import { rowTitle } from '../lib/names';
-  import type { WishItem } from '../lib/types';
+  import { pickPrice } from '../lib/shopPrice';
+  import type { ShopId, WishItem } from '../lib/types';
   import { TYPES } from '../lib/wineTypes';
   import { openWine } from '../stores/nav';
   import { wishes, wishState } from '../stores/lists';
+  import { shopChoice } from '../stores/shop';
 
   onMount(() => void wishes.ensureLoaded());
 
   const sub = (w: WishItem) => (w.note ? `”${w.note}”` : [w.region, TYPES[w.type].short].filter(Boolean).join(' · '));
-  const price = (w: WishItem) => {
+  const price = (w: WishItem, shop: ShopId) => {
+    const p = pickPrice(w.prices, shop);
+    if (p) return `${SOURCE[p.source]} ${fiPrice(p.amount)}${p.vintage !== null && p.vintage !== w.vintage ? ` (${p.vintage})` : ''}`;
     if (!w.price) return 'Ei hintaa';
     const src = w.price.source ? SOURCE[w.price.source as keyof typeof SOURCE] : '';
     return src ? `${src} ${fiPrice(w.price.amount)}` : fiPrice(w.price.amount);
@@ -33,7 +37,7 @@
   <div class="list">
     {#each $wishes as w (w.wishId)}
       <ListRow type={w.type} photoUrl={w.photoUrl} photoKind={w.photoKind} title={rowTitle(w)} sub={sub(w)} onopen={() => openWine(w.wineId)}>
-        {#snippet meta()}<span class="price">{price(w)}</span><span class="muted by">· {w.addedBy}</span>{/snippet}
+        {#snippet meta()}<span class="price">{price(w, $shopChoice)}</span><span class="muted by">· {w.addedBy}</span>{/snippet}
       </ListRow>
     {/each}
   </div>

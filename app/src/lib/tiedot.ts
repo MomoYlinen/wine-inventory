@@ -1,5 +1,6 @@
 import { fiDate, fiPercent } from './format';
-import type { WineDetail } from './types';
+import { pickPrice } from './shopPrice';
+import type { ShopId, WineDetail } from './types';
 
 type Tone = 0 | 1 | 2 | 3;
 const MAX_BAR = 4;
@@ -19,7 +20,7 @@ export interface TiedotView {
   foot: null | { kind: 'unverified' | 'verified'; text: string };
 }
 
-export function tiedotView(w: WineDetail, opts: { showAllGrapes: boolean }): TiedotView {
+export function tiedotView(w: WineDetail, opts: { showAllGrapes: boolean; shop?: ShopId }): TiedotView {
   const grapes = w.grapes
     .filter((g) => g && !blank(g.grape))
     .map((g) => ({ name: g.grape.trim(), percent: hasShare(g.percent) ? g.percent : null }))
@@ -51,7 +52,7 @@ export function tiedotView(w: WineDetail, opts: { showAllGrapes: boolean }): Tie
 
   let foot: TiedotView['foot'] = null;
   if (hasAny || !blank(w.description)) {
-    const checked = w.refPrice ? fiDate(w.refPrice.checkedAt) : '';
+    const checked = fiDate((pickPrice(w.prices, opts.shop ?? 'alko') ?? w.refPrice)?.checkedAt);
     const date = checked ? ` · hinta tarkistettu ${checked}` : '';
     foot = w.specsVerified
       ? { kind: 'verified', text: `✓ Tarkistettu${date}` }

@@ -4,7 +4,7 @@ import { title } from './names';
 import { createSseParser } from './pairingStream';
 import { toBase64 } from './image';
 import type {
-  Candidate, DrunkItem, Member, PairingCard, PairingEvent, PhotoKind, ReadLabelResponse, RefPriceFields, WineDetail, WineDraft, WineEvent, WineListItem, WineReview, WishItem,
+  Candidate, DrunkItem, Member, PairingCard, PairingEvent, PhotoKind, ReadLabelResponse, RefPriceFields, ShopPrice, WineDetail, WineDraft, WineEvent, WineListItem, WineReview, WishItem,
 } from './types';
 import type { AppConfig } from './config';
 
@@ -23,6 +23,10 @@ export interface ApiClient {
     };
   };
 }
+
+/** An older server sends no shop prices: then the page shows the single price. */
+const shopPrices = (rows: any[] | undefined): ShopPrice[] | undefined => // eslint-disable-line @typescript-eslint/no-explicit-any
+  rows?.map((p) => ({ source: p.source, amount: Number(p.price), checkedAt: p.checked_at ?? null, vintage: p.vintage ?? null }));
 
 const PHOTO_SECONDS = 3600;
 
@@ -255,6 +259,7 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
         pairings: w.pairings ?? [], description: w.description,
         refPrice: w.ref_price === null || w.ref_price === undefined ? null
           : { amount: Number(w.ref_price), source: w.ref_price_source ?? null, checkedAt: w.ref_price_checked_at ?? null },
+        prices: shopPrices(d.prices),
         events, reviews,
         openWish: d.open_wish ? { id: d.open_wish.id, by: d.open_wish.by, note: d.open_wish.note ?? null, createdAt: d.open_wish.created_at } : null,
         tastings: (d.tastings ?? []).map((t: any) => ({ id: t.id, by: t.by, at: t.drunk_at, mine: t.mine })), // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -338,6 +343,7 @@ export function createApi(client: ApiClient, cfg: AppConfig, fetchFn: typeof fet
         photoKind: r.label_photo_path ? r.label_photo_kind ?? null : null,
         price: r.ref_price === null || r.ref_price === undefined ? null
           : { amount: Number(r.ref_price), source: r.ref_price_source ?? null, url: r.ref_price_url ?? null },
+        prices: shopPrices(r.prices),
         note: r.note ?? null, addedBy: r.added_by, createdAt: r.created_at, inStock: Number(r.in_stock),
       }));
     },

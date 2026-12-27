@@ -75,6 +75,14 @@ describe('tiedotView', () => {
       expect(v.foot).toEqual({ kind: 'unverified', text: 'Clauden täydentämä' });
     }
   });
+  it('the check date follows the shop on show', () => {
+    const w = { ...byId(demo, 'laroque'), prices: [
+      { source: 'alko' as const, amount: 24.99, vintage: null, checkedAt: '2026-12-27' },
+      { source: 'tallink_silja' as const, amount: 15.95, vintage: null, checkedAt: '2026-12-20' },
+    ] };
+    expect(tiedotView(w, { showAllGrapes: false }).foot!.text).toContain('hinta tarkistettu 27.12.2026');
+    expect(tiedotView(w, { showAllGrapes: false, shop: 'tallink_silja' }).foot!.text).toContain('hinta tarkistettu 20.12.2026');
+  });
   it('only a description: hasAny false but foot present', () => {
     const w = { ...byId(worst, 'pax'), description: 'Kuvaus' };
     const v = tiedotView(w, { showAllGrapes: false });

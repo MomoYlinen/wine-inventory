@@ -93,6 +93,14 @@ describe('ScanResult', () => {
     expect(screen.getByText('Alko')).toBeTruthy();
   });
 
+  it('marks a price for another vintage, and one whose shop does not tell it', async () => {
+    const view = show({ draft: { ...draft, vintage: 2021 }, price: { ...price, ref_price_vintage: 2022 } });
+    expect(screen.getByText('vsk. 2022')).toBeTruthy();
+    view.unmount();
+    show({ draft: { ...draft, vintage: 2021 } });
+    expect(screen.getByText('vsk. ei tiedossa')).toBeTruthy();
+  });
+
   it('names Tallink Silja in full', () => {
     show({ price: { ...price, ref_price_source: 'tallink_silja' } });
     expect(screen.getByText('Tallink Silja')).toBeTruthy();
