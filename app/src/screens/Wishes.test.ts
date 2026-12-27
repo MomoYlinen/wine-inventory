@@ -55,7 +55,7 @@ describe('Wishes', () => {
     expect(screen.getByText('Tallink Silja 9,50 €')).toBeTruthy();
   });
 
-  it('shows the chosen shop, and another vintage in brackets', async () => {
+  it('shows the chosen shop with the same vintage mark as the wine page', async () => {
     const { shopChoice } = await import('../stores/shop');
     const prices = [
       { source: 'alko' as const, amount: 27.9, checkedAt: null, vintage: 2022 },
@@ -63,10 +63,22 @@ describe('Wishes', () => {
     ];
     h.rows.set([wish({ vintage: 2021, prices })]);
     render(Wishes);
-    expect(screen.getByText('Alko 27,90 € (2022)')).toBeTruthy();
+    expect(screen.getByText('Alko 27,90 €')).toBeTruthy();
+    expect(screen.getByText('vsk. 2022')).toBeTruthy();
     shopChoice.set('tallink_silja');
     expect(await screen.findByText('Tallink Silja 21,50 €')).toBeTruthy();
+    expect(screen.getByText('vsk. ei tiedossa')).toBeTruthy();
     shopChoice.set('alko');
+  });
+
+  it('has no mark for the same vintage, without a price, or before the list has shop prices', () => {
+    h.rows.set([
+      wish({ wishId: 'a', prices: [{ source: 'alko', amount: 27.9, checkedAt: null, vintage: 2024 }] }),
+      wish({ wishId: 'b', price: null, prices: [] }),
+      wish({ wishId: 'c' }),
+    ]);
+    render(Wishes);
+    expect(screen.queryByText(/vsk\./)).toBeNull();
   });
 
   it('a note in quotes takes the place of the region; no price says so', () => {
