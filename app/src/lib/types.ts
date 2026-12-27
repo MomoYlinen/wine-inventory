@@ -12,11 +12,17 @@ export interface WineListItem {
 }
 export interface WineEvent { id: string; type: 'purchase' | 'consume' | 'adjust'; qty: number; price: number | null; by: string; at: string; undone: boolean }
 export interface WineReview { by: string; rating: number | null; note: string | null; eventId: string | null }
-export interface RefPrice { amount: number; source: 'alko' | 'tallink_silja' | null; checkedAt: string | null }  // checkedAt YYYY-MM-DD
+export type ShopId = 'alko' | 'tallink_silja';
+/** One shop's price. `vintage` is null when the shop does not tell it, or the wine has none. */
+export interface ShopPrice { source: ShopId; amount: number; checkedAt: string | null; vintage: number | null }
+/** The price saved last, from either shop. */
+export interface RefPrice { amount: number; source: ShopId | null; checkedAt: string | null }  // checkedAt YYYY-MM-DD
 export interface WineDetail extends WineListItem {
   abv: number | null; grapes: { grape: string; percent?: number }[]; style: string | null;
   drinkFrom: number | null; drinkUntil: number | null; pairings: string[]; description: string | null;
-  refPrice: RefPrice | null; events: WineEvent[]; reviews: WineReview[];
+  refPrice: RefPrice | null;
+  prices?: ShopPrice[];                        // Alko first; absent in a page cached before there were any
+  events: WineEvent[]; reviews: WineReview[];
   openWish: { id: string; by: string; note: string | null; createdAt: string } | null;
   tastings: { id: string; by: string; at: string; mine: boolean }[];
 }
@@ -25,7 +31,7 @@ export interface WineDraft {                    // what the reader returns and a
   country?: string; region?: string; appellation?: string; grapes?: { grape: string; percent?: number }[];
   abv?: number; style?: string; drink_from?: number; drink_until?: number; pairings?: string[]; description?: string;
 }
-export interface RefPriceFields { ref_price: number; ref_price_currency: 'EUR'; ref_price_source: 'alko' | 'tallink_silja'; ref_price_url: string; ref_price_checked_at: string }
+export interface RefPriceFields { ref_price: number; ref_price_currency: 'EUR'; ref_price_source: ShopId; ref_price_url: string; ref_price_checked_at: string; ref_price_vintage?: number }
 export interface Candidate { wine_id: string; producer: string; name: string; vintage: number | null; color: string; in_stock: number }
 /** The cellar wine a scan matched exactly: stock, whether it is on the wishlist, when it was last drunk. */
 export type ScanMatch = { wineId: string; inStock: number; openWish: boolean; lastDrunkAt: string | null };
@@ -36,6 +42,7 @@ export type WishItem = {
   wishId: string; wineId: string; producer: string; name: string; vintage: number | null; type: WineType; region: string | null;
   photoUrl: string | null; photoKind: PhotoKind | null;
   price: { amount: number; source: string | null; url: string | null } | null;
+  prices?: ShopPrice[];
   note: string | null; addedBy: string; createdAt: string; inStock: number;
 };
 export type DrunkItem = {

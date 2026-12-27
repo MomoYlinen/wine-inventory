@@ -55,6 +55,20 @@ describe('Wishes', () => {
     expect(screen.getByText('Tallink Silja 9,50 €')).toBeTruthy();
   });
 
+  it('shows the chosen shop, and another vintage in brackets', async () => {
+    const { shopChoice } = await import('../stores/shop');
+    const prices = [
+      { source: 'alko' as const, amount: 27.9, checkedAt: null, vintage: 2022 },
+      { source: 'tallink_silja' as const, amount: 21.5, checkedAt: null, vintage: null },
+    ];
+    h.rows.set([wish({ vintage: 2021, prices })]);
+    render(Wishes);
+    expect(screen.getByText('Alko 27,90 € (2022)')).toBeTruthy();
+    shopChoice.set('tallink_silja');
+    expect(await screen.findByText('Tallink Silja 21,50 €')).toBeTruthy();
+    shopChoice.set('alko');
+  });
+
   it('a note in quotes takes the place of the region; no price says so', () => {
     h.rows.set([wish({ note: 'Isän syntymäpäivälle', price: null })]);
     render(Wishes);

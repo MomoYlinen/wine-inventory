@@ -111,6 +111,7 @@ const wineDetails = z.object({
   ref_price_source: z.enum(["alko", "tallink_silja"]).optional(),
   ref_price_url: z.string().url().optional().describe("Page where the price was seen."),
   ref_price_checked_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Date seen, YYYY-MM-DD."),
+  ref_price_vintage: year.optional().describe("Vintage the shop's page states for this price. Leave out if it states none."),
 }).strict();
 
 // ---------------------------------------------------------------- tools
@@ -232,7 +233,7 @@ export const tools: ToolDef[] = [
     input: {
       wine_id: wineId,
       changes: wineDetails.extend({ specs_verified: z.boolean() }).partial().strict().describe(
-        "Only the fields to change: producer, name, vintage, color, country, region, appellation, grapes, abv, style, drink_from, drink_until, pairings, description, specs_verified, ref_price, ref_price_currency, ref_price_source, ref_price_url, ref_price_checked_at.",
+        "Only the fields to change: producer, name, vintage, color, country, region, appellation, grapes, abv, style, drink_from, drink_until, pairings, description, specs_verified, ref_price, ref_price_currency, ref_price_source, ref_price_url, ref_price_checked_at, ref_price_vintage. Send a price as one set: ref_price replaces that shop's whole price, and the ref_price_ fields you leave out are emptied (the shop stays). The other shop's price is kept.",
       ),
     },
     run: async (ctx, i) => ({

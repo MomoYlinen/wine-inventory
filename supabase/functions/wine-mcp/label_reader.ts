@@ -43,6 +43,8 @@ export interface RefPriceFields {
   ref_price_source: "alko" | "tallink_silja";
   ref_price_url: string;
   ref_price_checked_at: string;
+  /** The vintage the shop's page states; missing when it states none. */
+  ref_price_vintage?: number;
 }
 /** A rectangle as fractions (0–1) of the photo's width and height. */
 export interface Box {
@@ -158,12 +160,14 @@ function cleanPrice(i: Obj, today: string): RefPriceFields | null {
     ? "tallink_silja"
     : null;
   if (!source) return null;
+  const vintage = wholeIn(i.price_vintage, 1900, Number(today.slice(0, 4)) + 1);
   return {
     ref_price: eur,
     ref_price_currency: "EUR",
     ref_price_source: source,
     ref_price_url: u.href,
     ref_price_checked_at: today,
+    ...(vintage === undefined ? {} : { ref_price_vintage: vintage }),
   };
 }
 
@@ -239,7 +243,8 @@ const SYSTEM = [
   "Read only what is printed on the label; never invent a producer, name or vintage.",
   "Fill the remaining specs (grapes, region, appellation, style, abv, drinking window, pairings, description) from your wine knowledge.",
   "Write style, pairings, description and country in Finnish. Keep grape, producer and place names in their original form.",
-  "Then search the web for the current price on alko.fi or Tallink Silja's shop pages. Use a price only if the page clearly shows this producer, wine and vintage (or the wine is non-vintage).",
+  "Then search the web for the current price on alko.fi or Tallink Silja's shop pages. Use a price only if the page clearly shows this producer, wine and bottle size. Prefer the same vintage; the price of another vintage is fine when no page has this one.",
+  "Give price_vintage only when the page states the year in text; a bottle picture does not prove it.",
   "Never guess a price: if you are not sure, leave price_eur and price_url out.",
   "Also look for a web page whose main picture is a clean bottle photo of exactly this producer and wine (the producer's own site or a shop). Give it as photo_page_url; if you did not find one, leave it out.",
   "Give label_box: where the label is in the photo, as fractions (0 to 1) of the photo's width and height, measured from its top left corner.",
@@ -296,6 +301,11 @@ const RECORD_WINE_TOOL = {
       price_url: {
         type: "string",
         description: "The shop page showing that price.",
+      },
+      price_vintage: {
+        type: "integer",
+        description:
+          "The vintage the shop page states for that price. Leave out if it states none.",
       },
       photo_page_url: {
         type: "string",

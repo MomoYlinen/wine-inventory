@@ -4,6 +4,7 @@
   import { drinkWindow, SOURCE, type Fact } from '../lib/facts';
   import { bottles, fiPercent, fiPrice, fiShortDate } from '../lib/format';
   import type { Draft } from '../lib/addFlow';
+  import { vintageMark } from '../lib/shopPrice';
   import type { RefPriceFields, ScanMatch } from '../lib/types';
   import { TYPES, typeFromDb } from '../lib/wineTypes';
   import FactsStrip from './FactsStrip.svelte';
@@ -55,7 +56,7 @@
       out.push({ label: 'Rypäleet', value: grapes[0].grape, sub: rest });
     }
     if (draft.abv != null) out.push({ label: 'Alkoholi', value: fiPercent(draft.abv), sub: '' });
-    if (price) out.push({ label: SOURCE[price.ref_price_source] ?? 'Hinta', value: fiPrice(price.ref_price), sub: 'Katso →', href: price.ref_price_url });
+    if (price) out.push({ label: SOURCE[price.ref_price_source] ?? 'Hinta', value: fiPrice(price.ref_price), sub: 'Katso →', href: price.ref_price_url, note: vintageMark(draft.vintage ?? null, price.ref_price_vintage ?? null)?.text });
     return out;
   });
   const win = $derived(drinkWindow(draft.drink_from, draft.drink_until, new Date().getFullYear()));

@@ -1,12 +1,12 @@
 <script lang="ts">
   import { tiedotView } from '../lib/tiedot';
-  import type { WineDetail } from '../lib/types';
+  import type { ShopId, WineDetail } from '../lib/types';
   import { TYPES } from '../lib/wineTypes';
 
-  let { wine, onverify }: { wine: WineDetail; onverify: () => void } = $props();
+  let { wine, shop = 'alko', onverify }: { wine: WineDetail; shop?: ShopId; onverify: () => void } = $props();
 
   let showAllGrapes = $state(false);
-  const v = $derived(tiedotView(wine, { showAllGrapes }));
+  const v = $derived(tiedotView(wine, { showAllGrapes, shop }));
   const tone = (t: number | 'rest' | null) => (t === 'rest' ? 'sgm' : t === null ? 'none' : `sg${t}`);
 </script>
 

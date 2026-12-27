@@ -966,6 +966,67 @@ test.describe('signed in', () => {
   });
 });
 
+test('(ar) two shop prices: a tap switches, the columns stay level and the page stays put', async ({ page }) => {
+  const producer = 'Hintatesti Kaksi Kauppaa';
+  const vintage = await freeVintage(producer, 'Riserva');
+  const c = await db();
+  const added = await c.rpc('add_bottles', { p_quantity: 1, p_confirm_new: true,
+    p_wine: { producer, name: 'Riserva', vintage, color: 'red', abv: 13.5, drink_from: 2025, drink_until: 2031 } });
+  if (added.error) throw added.error;
+  const id = (added.data as { wine_id: string }).wine_id;
+  try {
+    const save = async (changes: Record<string, unknown>) => {
+      const r = await c.rpc('update_wine', { p_wine_id: id, p_changes: changes });
+      if (r.error) throw r.error;
+    };
+    await save({ ref_price: 16.49, ref_price_source: 'alko', ref_price_vintage: vintage, ref_price_checked_at: '2026-12-27' });
+    await save({ ref_price: 14.5, ref_price_source: 'tallink_silja', ref_price_checked_at: '2026-12-27' });
+
+    await login(page);
+    await tab(page, 'Kellari').click();
+    await tile(page, producer).click();
+    const strip = page.locator('.facts');
+    /** Each column's text block: its middle, measured from the middle of the strip. */
+    const offsets = () => strip.evaluate((el) => {
+      const mid = (top: number, bottom: number) => (top + bottom) / 2;
+      const box = el.getBoundingClientRect();
+      return [...el.querySelectorAll('.fact')].map((f) => {
+        const lines = [...f.children].map((x) => x.getBoundingClientRect());
+        return Math.abs(mid(lines[0].top, lines.at(-1)!.bottom) - mid(box.top, box.bottom));
+      });
+    });
+    const level = async () => { for (const d of await offsets()) expect(d).toBeLessThan(1); };
+
+    const alko = page.getByRole('button', { name: /^Hinta 16,49 €, Alko\. Näytä Tallink Silja$/ });
+    await expect(alko).toBeVisible();
+    await page.waitForTimeout(1500); // the entrance motion
+    await level();
+    const height = (await strip.boundingBox())!.height;
+    expect((await alko.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await alko.click();
+    await expect(page.getByRole('button', { name: /^Hinta 14,50 €, Tallink Silja\. Vuosikerta ei tiedossa\. Näytä Alko$/ })).toBeVisible();
+    await expect(strip.getByText('vsk. ei tiedossa')).toBeVisible();
+    await level();
+    expect((await strip.boundingBox())!.height).toBe(height);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+    // the phone remembers the shop
+    await page.reload();
+    await expect(strip.getByText('Tallink Silja')).toBeVisible();
+
+    // one price, for another vintage: named, and nothing to tap
+    await save({ ref_price: null, ref_price_source: 'tallink_silja' });
+    await save({ ref_price: 14.99, ref_price_source: 'alko', ref_price_vintage: vintage + 1 });
+    await page.reload();
+    await expect(strip.getByText(`vsk. ${vintage + 1}`)).toBeVisible();
+    await expect(strip.getByRole('button')).toHaveCount(0);
+    await page.waitForTimeout(1500);
+    await level();
+  } finally {
+    await undoAdd(producer);
+  }
+});
+
 test('(g) offline: the list still shows with the banner and adding is blocked', async ({ page, context }) => {
   await login(page, BUILT);
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));

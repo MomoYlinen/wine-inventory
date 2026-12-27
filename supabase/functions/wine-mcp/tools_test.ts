@@ -275,6 +275,21 @@ Deno.test("update_wine rejects an unknown price source, before the database", as
   assertEquals(db.calls.length, 0);
 });
 
+Deno.test("update_wine passes the price's vintage on, and rejects one that is no year", async () => {
+  const { ctx, db } = ctxWith(ok({ changed: ["ref_price_vintage"] }));
+  const changes = { ref_price: 27.9, ref_price_source: "alko", ref_price_vintage: 2022 };
+  await runTool(ctx, tool("update_wine"), { wine_id: "w1", changes });
+  assertEquals(db.calls[0].args.p_changes, changes);
+  for (const bad of [22, 2022.5, "2022"]) {
+    const r = await runTool(ctx, tool("update_wine"), {
+      wine_id: "w1",
+      changes: { ref_price_vintage: bad },
+    });
+    assertEquals(r.isError, true);
+  }
+  assertEquals(db.calls.length, 1);
+});
+
 Deno.test("update_wine accepts a known price source and reaches the database", async () => {
   const { ctx, db } = ctxWith(ok({ changed: ["ref_price_source"] }));
   const r = await runTool(ctx, tool("update_wine"), {

@@ -92,6 +92,19 @@ describe('getWine', () => {
     expect(w.grapes).toEqual([{ grape: 'Nebbiolo', percent: 100 }, { grape: 'Barbera' }]);
     expect(f.singles).toEqual(['labels/w1.jpg']);
   });
+  it('maps the shop prices, and leaves them out for an older server', async () => {
+    const prices = [
+      { source: 'alko', price: '24.99', currency: 'EUR', url: 'https://a', checked_at: '2026-12-27', vintage: 2023 },
+      { source: 'tallink_silja', price: 15.95, currency: null, url: null, checked_at: null, vintage: null },
+    ];
+    const f = fake({ rpc: { get_wine: { data: { ...detail(), prices } } } });
+    expect((await createApi(f.client, cfg).getWine('w1')).prices).toEqual([
+      { source: 'alko', amount: 24.99, checkedAt: '2026-12-27', vintage: 2023 },
+      { source: 'tallink_silja', amount: 15.95, checkedAt: null, vintage: null },
+    ]);
+    const old = fake({ rpc: { get_wine: { data: detail() } } });
+    expect((await createApi(old.client, cfg).getWine('w1')).prices).toBeUndefined();
+  });
   it('gives refPrice null, and no photo, when the database has none', async () => {
     const f = fake({ rpc: { get_wine: { data: detail({ wine: { ref_price: null, label_photo_path: null } }) } } });
     const w = await createApi(f.client, cfg).getWine('w1');
@@ -481,12 +494,13 @@ describe('scans, wishes and tastings', () => {
   it('listWishes maps rows and signs photos in one call', async () => {
     const r = { wish_id: 'x', wine_id: 'w', producer: 'P', name: 'N', vintage: null, color: 'rosé', region: 'R', label_photo_path: 'w.jpg', label_photo_kind: 'web',
       ref_price: '12.50', ref_price_source: 'alko', ref_price_url: 'http://u', note: 'n', added_by: 'Anna', created_at: '2026-01-01T00:00:00Z', in_stock: 0 };
-    const f = fake({ rpc: { list_wishes: { data: [r, { ...r, wish_id: 'y', label_photo_path: null, label_photo_kind: null, ref_price: null, ref_price_source: null, ref_price_url: null, note: null }] } } });
+    const prices = [{ source: 'alko', price: 12.5, currency: 'EUR', url: 'http://u', checked_at: null, vintage: 2022 }];
+    const f = fake({ rpc: { list_wishes: { data: [{ ...r, prices }, { ...r, wish_id: 'y', label_photo_path: null, label_photo_kind: null, ref_price: null, ref_price_source: null, ref_price_url: null, note: null }] } } });
     const list = await createApi(f.client, cfg).listWishes();
     expect(f.calls[0]).toEqual({ fn: 'list_wishes', args: {} });
     expect(f.signed).toEqual([['w.jpg']]);
     expect(list[0]).toEqual({ wishId: 'x', wineId: 'w', producer: 'P', name: 'N', vintage: null, type: 'rose', region: 'R', photoUrl: 'https://signed/w.jpg', photoKind: 'web',
-      price: { amount: 12.5, source: 'alko', url: 'http://u' }, note: 'n', addedBy: 'Anna', createdAt: '2026-01-01T00:00:00Z', inStock: 0 });
+      price: { amount: 12.5, source: 'alko', url: 'http://u' }, prices: [{ source: 'alko', amount: 12.5, checkedAt: null, vintage: 2022 }], note: 'n', addedBy: 'Anna', createdAt: '2026-01-01T00:00:00Z', inStock: 0 });
     expect(list[1]).toMatchObject({ wishId: 'y', price: null, note: null, photoUrl: null, photoKind: null });
   });
   it('listDrunk maps rows, passes the paging arguments and signs photos', async () => {

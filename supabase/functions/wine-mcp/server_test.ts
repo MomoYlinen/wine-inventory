@@ -52,6 +52,14 @@ Deno.test("instructions ask for Finnish specs and forbid guessed prices", () => 
   assert(SERVER_INSTRUCTIONS.includes("Never guess a price"));
 });
 
+Deno.test("instructions ask for both shops' prices with the vintage the page states", () => {
+  const rule = SERVER_INSTRUCTIONS.split("\n").find((l) => l.startsWith("8."))!;
+  assert(rule.includes("alko.fi and in Tallink Silja's shop"));
+  assert(rule.includes("ref_price_vintage"));
+  assert(rule.includes("bottle size"));
+  assert(rule.includes("A bottle picture does not prove the vintage"));
+});
+
 Deno.test("instructions leave a new wine's photo to the server", () => {
   assert(SERVER_INSTRUCTIONS.includes('studio_photo "searching"'));
   assert(!SERVER_INSTRUCTIONS.includes("After creating a new wine, use your web search"));
